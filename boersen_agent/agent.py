@@ -273,6 +273,8 @@ class Agent:
                self.cfg.rule("kuv_normal_max"))
         return {k: v for k, v in out.items() if v}
 
+    CHARTED_ACTIONS = ("SELL", "REDUCE", "REVIEW", "BUY")
+
     def _idea_series(self, ctx, analysis) -> list[dict]:
         """The new ideas of the AI analysis, with their weekly closes where a market symbol exists."""
         if not analysis:

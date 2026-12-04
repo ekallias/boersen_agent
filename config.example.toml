@@ -94,3 +94,7 @@ user = "you@example.com"
 from = "you@example.com"
 to = ["you@example.com"]
 password_env = "SMTP_PASSWORD"
+# Daily brief: "pdf" attaches the one-page PDF (default); "html" sends the brief as the HTML
+# e-mail body instead, with no attachment. The PDF is still written to reports/ either way.
+# Weekly reports always go out as PDF.
+daily_format = "pdf"

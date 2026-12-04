@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
-from . import attachments, brief, charts, mailer, pdfreport, pricechart, report, weekly
+from . import attachments, brief, brief_email, charts, mailer, pdfreport, pricechart, report, weekly
 from . import rules as R
 from .i18n import _, num
 from .names import nice_name
@@ -493,7 +493,11 @@ class Agent:
         out = self.cfg.reports_dir / f"{day}_daily-brief.pdf"
         html = out.with_suffix(".html")
         brief.render_pdf(data, html, out)
-        self._publish(out, f"Börsen-Agent Tagesbrief {day}", html=html)
+        mail_html = None
+        if self.cfg.email_enabled and self.cfg.email_daily_format == "html":
+            mail_html = out.with_name(f"{day}_daily-brief-email.html")
+            mail_html.write_text(brief_email.render_email(data), encoding="utf-8")
+        self._publish(out, f"Börsen-Agent Tagesbrief {day}", html=mail_html)
         return out
 
     # ------------------------------------------------------------------ hand-off mode

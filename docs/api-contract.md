@@ -1,0 +1,215 @@
+# Web API contract (v1)
+
+Owner of this file: chunk 0. Consumers: chunk B (implements), C (pages), D (charts), E (auth).
+Change rule: any change here needs the same change in `tests/test_api_contract.py` (written by chunk B).
+
+Decisions behind it: LAN only, one owner account, English UI, desktop first, Phase 1 (read-only core) ships first.
+
+## Conventions
+
+- Base path `/api`. JSON, UTF-8. All endpoints are `GET` except `POST /api/login` and `POST /api/logout`.
+  The web app never writes to the portfolio, config or rules.
+- Auth: session cookie `ba_session` (HttpOnly, SameSite=Lax). Every endpoint except `/healthz`,
+  `/api/session` and `/api/login` answers `401 {"error":"unauthorized"}` without it.
+- Dates are ISO `YYYY-MM-DD`; timestamps ISO 8601 with offset. Numbers are JSON numbers, never formatted strings;
+  unknown is `null`, never `0` or `""`. Percentages are plain numbers (`4.2` = 4.2 %). Money is EUR unless a
+  `currency` field says otherwise.
+- Text fields (labels, rationales) are display-ready English. Codes (`action`, `state`, `key`) are stable and
+  untranslated. Raw German labels from storage are passed through `i18n._()` server-side.
+- Errors: `{"error": "<code>", "message": "<text>"}` with `400 bad_request`, `401 unauthorized`, `404 not_found`,
+  `429 too_many_attempts`, `500 internal`. No stack traces, no file paths.
+- Never returned: API keys, SMTP settings, env file contents, the password hash, anything from `config.toml`
+  other than the fields named here.
+- `run_date` is the run's date (`analyses.run_date`); `scope` is `daily` or `issue`. An issue run is addressed by
+  its `issue_key` (`2026-22`) in URLs and carries `run_date` in the body.
+- Unknown query parameters are ignored. No pagination in v1; list endpoints take `limit` (default 50, max 500).
+
+## Shared types
+
+```
+Action      "SELL"|"REDUCE"|"WATCH"|"REVIEW"|"HOLD"|"ADD"|"BUY"          (analyst.ACTIONS)
+Stance      "risk_on"|"neutral"|"cautious"|"risk_off"
+State       1 | -1 | null                                              (positive / negative / unknown)
+
+Series {                      // one weekly price chart; stored in chart_inputs
+  dates:   string[] | null    // weekly close dates; null for runs stored before dates were kept
+  closes:  number[]
+  stops:   number[]           // same length as closes; rolling 9-month stop
+  today:   number | null      // live price at run time, drawn after the last close
+}
+
+Call {                        // one security judgement
+  key: string                 // "isin:CH0000000017" | "name:beispiel"
+  name: string
+  isin: string | null
+  symbol: string | null
+  action: Action
+  confidence: number          // 0-100
+  rationale: string
+  rule_action: Action | null  // what the rule engine said
+  rule_agreement: "agrees"|"adds_nuance"|"overrides"|null
+  override_reason: string
+  series: Series | null       // null when no market symbol (e.g. Sasol, Equinor)
+  caption: string             // "Price 61.50 · stop 55.20" or ""
+  dist_to_stop_pct: number | null
+}
+
+RegimeRow {
+  key: string
+  label: string
+  now: State
+  newsletter: State
+  source: "computed"|"newsletter"|"missing"   // display text in `source_label`
+  source_label: string
+  marker: "V"|"I"|"U"
+  detail: string
+  diverges: boolean           // computed state differs from the printed one
+}
+
+Analysis {
+  headline: string
+  summary: string
+  market_view: { stance: Stance, confidence: number, reasoning: string }
+  risks: string[]
+  questions_for_user: string[]
+  notes_for_next_run: string
+  market_news: { headline: string, why_it_matters: string, watch_for: string }[]
+  newsletter_summary: string[]               // issue runs, else []
+  company_profiles: { key: string, profile: string }[]   // issue runs, else []
+}
+
+ReportFile { kind: "pdf"|"html"|"md", name: string, url: string, bytes: number }   // url = /api/reports/<name>
+```
+
+## Phase 1: read-only core
+
+### `GET /healthz` (no auth)
+`{"ok": true, "db": true, "version": "<package version>"}`. `db` is false if `agent.db` cannot be opened.
+
+### `GET /api/session` (no auth)
+`{"authenticated": boolean}`
+
+### `POST /api/login`
+Request `{"password": string}`. `200 {"ok": true}` and sets the cookie; `401 unauthorized` on a wrong password;
+`429 too_many_attempts` after 5 failures in 10 minutes from one address. Compare with a constant-time check.
+
+### `POST /api/logout`
+`204`, clears the cookie.
+
+### `GET /api/overview`
+```
+{
+  as_of: string                     // timestamp of the latest run
+  daily:  { run_date, headline, summary, market_view: {stance, confidence, reasoning} } | null
+  issue:  { issue_key, issue_date, run_date, headline } | null
+  total_eur: number | null
+  value_history: { date, total_eur }[]          // snapshots, oldest first
+  regime: { key, label, now: State, newsletter: State, diverges: boolean }[]
+  attention: { key, name, action: Action, confidence, caption }[]   // latest daily run: SELL, REDUCE, REVIEW, BUY
+  questions_for_user: string[]      // from the latest daily run
+}
+```
+Empty database: all objects `null`, all arrays `[]`; still `200`.
+
+### `GET /api/runs?scope=daily|issue&limit=`
+Newest first. Without `scope`, both.
+```
+{ runs: { scope, run_date, issue_key: string | null, model: string, created_at,
+          headline: string, has_chart_inputs: boolean, files: ReportFile[] }[] }
+```
+
+### `GET /api/daily/{run_date}`
+`404 not_found` if no daily run for that date.
+```
+{
+  run_date, created_at, model
+  analysis: Analysis
+  calls: Call[]                     // the brief's action cards, in report order
+  regime: RegimeRow[]
+  files: ReportFile[]
+}
+```
+
+### `GET /api/issues/{issue_key}`
+`404 not_found` if unknown.
+```
+{
+  issue_key, issue_date, run_date: string | null, created_at: string | null, model: string | null
+  analysis: Analysis | null         // null if the issue was ingested but no analysis was run
+  position_calls: Call[]
+  newsletter_picks: (Call & { verdict: "confirmed"|"questionable"|"contradicted" })[]
+  new_ideas: Call[]
+  regime: RegimeRow[]
+  files: ReportFile[]
+}
+```
+
+### `GET /api/archive?limit=`
+Every report on disk, grouped by run, newest first.
+```
+{ items: { scope, run_date, issue_key: string | null, title: string, files: ReportFile[] }[] }
+```
+
+### `GET /api/reports/{name}`
+Streams the file. `name` must match
+`^\d{4}-\d{2}(-\d{2})?_(daily-brief|newsletter-report)\.(pdf|html|md)$` and exist in the reports directory;
+anything else is `404 not_found` (no path traversal, no listing). `Content-Type` from the extension;
+PDFs `Content-Disposition: inline`.
+
+## Phase 2: charts
+
+### `GET /api/charts/{scope}/{run_key}`
+`run_key` is `run_date` for `daily`, `issue_key` for `issue`. Everything chunk A stores, normalized.
+In `chart_inputs` the scope is `daily` or `issue:<issue_key>` (as in `suggestions`); for an issue the newest
+`run_date` with that scope is used. `404 not_found` if the run has no stored chart inputs (runs made before
+2026-11-08 have none).
+```
+{
+  scope, run_date
+  stock_series:  { key, name, action: Action, rule_action, rule_confidence: number, caption, series: Series }[]
+  idea_series:   same shape, new ideas
+  brief_actions: same shape, the daily brief's cards
+  gesamt:  { date, score: number | null }[]                 // Gesamtsystem score per issue; issue runs
+  zins:    { date, published: number | null, computed: number | null }[]   // yield-curve value; issue runs
+  scatter: { universe: { name, list, rs, kuv, kbv }[], highlights: { [group: string]: {name, rs, kuv}[] },
+             top_n: number, kuv_max: number } | null          // issue runs
+  regime:  RegimeRow[]
+}
+```
+Arrays are `[]` and `scatter` is `null` when the run has none of that kind.
+
+### `GET /api/history/value`
+`{ points: { date, total_eur }[] }` from snapshots, oldest first.
+
+## Phase 3: positions and detail (shapes final at the start of Phase 3)
+
+### `GET /api/positions`
+```
+{
+  as_of, total_eur
+  rows: { key, name, isin, symbol, asset: "stock"|"fund"|"bond"|"cash", quantity, price, currency,
+          value_eur, weight_pct, pnl_pct, action: Action | null, confidence: number | null,
+          stop: number | null, dist_to_stop_pct: number | null }[]
+  strategy: { actual_pct: {[asset]: number}, target_pct: {[asset]: number} }
+  notes: string[]
+}
+```
+
+### `GET /api/securities/{key}`
+`{ call: Call, history: { run_date, scope, action: Action, confidence: number }[],
+   rule_reasons: { text: string }[], universe: { rs, kuv, kbv, list } | null }`
+
+### `GET /api/strategy/whatif?stocks=&bonds=&cash=`
+Display only: the allocation that results from the given target percentages, against the current one.
+`{ target_pct: {...}, actual_pct: {...}, delta_pct: {...} }`. Never stores the inputs.
+
+## Mapping to storage
+
+| Response part | Source |
+|---|---|
+| `analysis`, `model`, `created_at` | `analyses` (`data` JSON, per `run_date` and `scope`) |
+| `calls`, `position_calls`, `new_ideas`, rule fields | `analyses.data` joined with `suggestions.detail` by `key` |
+| `series`, `regime`, `gesamt`, `zins`, `scatter` | `chart_inputs` via `chart_data.load()` |
+| `value_history`, `total_eur` | `snapshots` |
+| issue fields | `issues` |
+| `files` | the reports directory, matched by name |

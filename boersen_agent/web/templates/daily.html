@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Daily brief {{ d.run_date }}</h1>
+<p class="muted">Model {{ d.model }} · created {{ d.created_at }}</p>
+<div class="card">
+  <p><strong>{{ d.analysis.headline }}</strong></p>
+  <p>{{ d.analysis.summary }}</p>
+  <p class="muted">Market view: {{ d.analysis.market_view.stance }} (confidence {{ d.analysis.market_view.confidence }}). {{ d.analysis.market_view.reasoning }}</p>
+  {% if d.analysis.risks %}<h2>Risks</h2><ul>{% for r in d.analysis.risks %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+  {% if d.analysis.questions_for_user %}<h2>Questions for you</h2><ul>{% for q in d.analysis.questions_for_user %}<li>{{ q }}</li>{% endfor %}</ul>{% endif %}
+</div>
+
+<h2>Action cards</h2>
+{% if d.calls %}
+<table>
+  <tr><th>Security</th><th>Call</th><th>Rules said</th><th>Confidence</th><th>Rationale</th></tr>
+  {% for c in d.calls %}
+  <tr><td>{{ c.name }}</td><td class="{{ c.action }}">{{ c.action }}</td><td>{{ c.rule_action or "" }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}{% if c.override_reason %} <span class="muted">({{ c.override_reason }})</span>{% endif %}</td></tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="muted">No action cards in this brief.</p>
+{% endif %}
+
+<h2>Market regime</h2>
+<table>
+  <tr><th>Component</th><th>Computed</th><th>Newsletter</th><th>Source</th><th>Diverges</th></tr>
+  {% for r in d.regime %}
+  <tr><td>{{ r.label }}</td><td>{{ r.now }}</td><td>{{ r.newsletter }}</td><td>{{ r.source_label }}</td><td>{{ "yes" if r.diverges else "no" }}</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Files</h2>
+{% for f in d.files %}<a class="button" href="{{ f.url }}">{{ f.kind | upper }}</a>{% else %}<p class="muted">No report files for this date.</p>{% endfor %}
+{% endblock %}

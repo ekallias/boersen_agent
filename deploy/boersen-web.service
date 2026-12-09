@@ -1,0 +1,31 @@
+# systemd USER service for the read-only web view (chunk E).
+# Install only after the owner approves: copy to ~/.config/systemd/user/, then
+#   systemctl --user daemon-reload && systemctl --user enable --now boersen-web.service
+#
+# Secrets stay out of the repo. ~/.config/boersen-web.env (chmod 600) holds, for example:
+#   BOERSEN_WEB_PASSWORD_HASH=scrypt$...        (create with: python -m boersen_agent.web hash-password)
+#   BOERSEN_WEB_SECRET=<long random string>     (optional; keeps sign-ins alive across restarts)
+#   BOERSEN_WEB_HOST=<this host's LAN address>  (the web view is LAN only; never a public address)
+# Replace the paths below with the real checkout and virtualenv on the host.
+
+[Unit]
+Description=Börsen Agent web view (read-only, LAN only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/boersen_agent
+EnvironmentFile=%h/.config/boersen-web.env
+ExecStart=%h/boersen-venv/bin/python -m boersen_agent.web serve --config config.toml --host ${BOERSEN_WEB_HOST} --port 8080
+Restart=on-failure
+RestartSec=10
+# Hardening: the web view only reads agent.db and the reports folder.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/boersen_agent/data
+
+[Install]
+WantedBy=default.target

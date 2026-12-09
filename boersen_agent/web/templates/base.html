@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} · Börsen Agent</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 0; background: #f6f6f3; color: #1d1d1b; }
+header { background: #1f3a5f; color: #fff; padding: 12px 24px; display: flex; gap: 20px; align-items: center; }
+header a { color: #fff; text-decoration: none; }
+header .spacer { flex: 1; }
+header button { background: none; border: 1px solid #fff; color: #fff; padding: 4px 10px; cursor: pointer; }
+main { max-width: 1100px; margin: 24px auto; padding: 0 24px; }
+h1 { font-size: 24px; margin: 0 0 12px; }
+h2 { font-size: 18px; margin: 24px 0 8px; }
+.card { background: #fff; border: 1px solid #e2e2de; padding: 16px 20px; margin-bottom: 16px; }
+.muted { color: #666; font-size: 13px; }
+table { width: 100%; border-collapse: collapse; background: #fff; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #e2e2de; font-size: 14px; vertical-align: top; }
+.SELL { color: #a11d1d; font-weight: 600; }
+.REDUCE, .REVIEW { color: #8a5a00; font-weight: 600; }
+.BUY, .ADD { color: #17703a; font-weight: 600; }
+.error { color: #a11d1d; }
+a.button { display: inline-block; margin-right: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <strong>Börsen Agent</strong>
+  {% if authenticated %}
+  <a href="/">Overview</a>
+  <a href="/archive">Archive</a>
+  <span class="spacer"></span>
+  <form method="post" action="/logout" style="margin: 0"><button type="submit">Sign out</button></form>
+  {% endif %}
+</header>
+<main>{% block content %}{% endblock %}</main>
+</body>
+</html>

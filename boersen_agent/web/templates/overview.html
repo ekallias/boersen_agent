@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Overview</h1>
+<p class="muted">Latest run: {{ o.as_of or "no runs yet" }}{% if o.total_eur is not none %} · Portfolio value: {{ "{:,.2f}".format(o.total_eur) }} EUR{% endif %}</p>
+
+<div class="card">
+  <h2 style="margin-top:0">Daily brief</h2>
+  {% if o.daily %}
+    <p><strong>{{ o.daily.headline }}</strong></p>
+    <p>{{ o.daily.summary }}</p>
+    <p class="muted">Market view: {{ o.daily.market_view.stance }} (confidence {{ o.daily.market_view.confidence }}). {{ o.daily.market_view.reasoning }}</p>
+    <a href="/daily/{{ o.daily.run_date }}">Open the brief for {{ o.daily.run_date }}</a>
+  {% else %}
+    <p class="muted">No daily brief yet.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0">Newsletter issue</h2>
+  {% if o.issue %}
+    <p>Issue {{ o.issue.issue_key }} ({{ o.issue.issue_date }}){% if o.issue.headline %}: {{ o.issue.headline }}{% endif %}</p>
+    <a href="/issues/{{ o.issue.issue_key }}">Open issue {{ o.issue.issue_key }}</a>
+  {% else %}
+    <p class="muted">No newsletter issue ingested yet.</p>
+  {% endif %}
+</div>
+
+<h2>Attention</h2>
+{% if o.attention %}
+<table>
+  <tr><th>Security</th><th>Call</th><th>Confidence</th><th>Caption</th></tr>
+  {% for a in o.attention %}
+  <tr><td>{{ a.name }}</td><td class="{{ a.action }}">{{ a.action }}</td><td>{{ a.confidence }}</td><td>{{ a.caption }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="muted">Nothing flagged in the latest brief.</p>
+{% endif %}
+
+<h2>Market regime</h2>
+{% if o.regime %}
+<table>
+  <tr><th>Component</th><th>Computed</th><th>Newsletter</th><th>Diverges</th></tr>
+  {% for r in o.regime %}
+  <tr><td>{{ r.label }}</td><td>{{ r.now }}</td><td>{{ r.newsletter }}</td><td>{{ "yes" if r.diverges else "no" }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="muted">No regime data yet.</p>
+{% endif %}
+
+{% if o.questions_for_user %}
+<h2>Questions for you</h2>
+<ul>{% for q in o.questions_for_user %}<li>{{ q }}</li>{% endfor %}</ul>
+{% endif %}
+
+<h2>Value history</h2>
+{% if o.value_history %}
+<table>
+  <tr><th>Date</th><th>Total (EUR)</th></tr>
+  {% for p in o.value_history %}
+  <tr><td>{{ p.date }}</td><td>{{ "{:,.2f}".format(p.total_eur) if p.total_eur is not none else "unknown" }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="muted">No snapshots yet.</p>
+{% endif %}
+{% endblock %}

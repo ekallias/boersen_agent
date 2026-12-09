@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
-from . import attachments, brief, charts, mailer, pdfreport, pricechart, report, weekly
+from . import attachments, brief, brief_email, charts, mailer, pdfreport, pricechart, report, weekly
 from . import rules as R
 from .i18n import _, num
 from .names import nice_name
@@ -273,6 +273,8 @@ class Agent:
                self.cfg.rule("kuv_normal_max"))
         return {k: v for k, v in out.items() if v}
 
+    CHARTED_ACTIONS = ("SELL", "REDUCE", "REVIEW", "BUY")
+
     def _idea_series(self, ctx, analysis) -> list[dict]:
         """The new ideas of the AI analysis, with their weekly closes where a market symbol exists."""
         if not analysis:
@@ -385,7 +387,7 @@ class Agent:
         return paths
 
     # ------------------------------------------------------------------ outputs
-    def _publish(self, pdf: Path, title: str) -> None:
+    def _publish(self, pdf: Path, title: str, html: Path | None = None) -> None:
         if self.cfg.upload_reports and self.paperless is not None:
             try:
                 self.paperless.upload_document(pdf, title=title, tags=self.cfg.report_tags or None)
@@ -393,7 +395,7 @@ class Agent:
                 self.notes.append(f"upload to Paperless failed: {e}")
         if self.cfg.email_enabled:
             try:
-                mailer.send_report(self.cfg, pdf, title)
+                mailer.send_report(self.cfg, pdf, title, html=html)
             except Exception as e:  # noqa: BLE001
                 self.notes.append(f"e-mail failed: {e}")
 
@@ -489,8 +491,13 @@ class Agent:
                                 market=brief.market_quotes(self.market.quote, self.now, self.cfg.market_items),
                                 dates_for=dates_for)
         out = self.cfg.reports_dir / f"{day}_daily-brief.pdf"
-        brief.render_pdf(data, out.with_suffix(".html"), out)
-        self._publish(out, f"Börsen-Agent Tagesbrief {day}")
+        html = out.with_suffix(".html")
+        brief.render_pdf(data, html, out)
+        mail_html = None
+        if self.cfg.email_enabled and self.cfg.email_daily_format == "html":
+            mail_html = out.with_name(f"{day}_daily-brief-email.html")
+            mail_html.write_text(brief_email.render_email(data), encoding="utf-8")
+        self._publish(out, f"Börsen-Agent Tagesbrief {day}", html=mail_html)
         return out
 
     # ------------------------------------------------------------------ hand-off mode

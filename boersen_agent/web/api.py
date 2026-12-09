@@ -1,0 +1,399 @@
+"""Phase 1 JSON API (docs/api-contract.md): read-only, except login and logout.
+
+Every response is built from the same payload functions the HTML pages use, so the two cannot drift apart.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
+from pydantic import BaseModel
+
+from .. import __version__, chart_data, i18n
+from . import auth
+from .store_ro import ReadOnlyStore
+
+router = APIRouter()
+
+REPORT_NAME = re.compile(r"^\d{4}-\d{2}(-\d{2})?_(daily-brief|newsletter-report)\.(pdf|html|md)$")
+FILE_KINDS = ("pdf", "html", "md")
+OPEN_ACTIONS = ("SELL", "REDUCE", "REVIEW", "BUY")
+CONTENT_TYPES = {"pdf": "application/pdf", "html": "text/html; charset=utf-8",
+                 "md": "text/markdown; charset=utf-8"}
+
+
+class ApiError(Exception):
+    STATUS = {"bad_request": 400, "unauthorized": 401, "not_found": 404, "too_many_attempts": 429,
+              "internal": 500}
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.status = self.STATUS[code]
+        self.message = message
+
+
+def error_response(code: str, message: str) -> JSONResponse:
+    status = ApiError.STATUS.get(code, 500)
+    return JSONResponse(status_code=status, content={"error": code, "message": message})
+
+
+# ---------------------------------------------------------------- dependencies
+def get_store(request: Request):
+    store = ReadOnlyStore.open(request.app.state.cfg.db_path)
+    try:
+        yield store
+    finally:
+        store.close()
+
+
+def require_session(request: Request) -> None:
+    if not request.app.state.sessions.valid(request.cookies.get(auth.COOKIE)):
+        raise ApiError("unauthorized", "Sign in first.")
+
+
+def reports_dir(request: Request) -> Path:
+    return Path(request.app.state.cfg.reports_dir)
+
+
+def do_login(state, ip: str, password: str) -> str:
+    """Returns a session token. Raises ApiError on a rate-limited address or a wrong password."""
+    if state.limiter.blocked(ip):
+        raise ApiError("too_many_attempts", "Too many failed sign-ins. Try again in 10 minutes.")
+    if not auth.check_password(password, state.password_hash):
+        state.limiter.fail(ip)
+        raise ApiError("unauthorized", "Wrong password.")
+    state.limiter.reset(ip)
+    return state.sessions.issue()
+
+
+# ---------------------------------------------------------------- shape helpers
+def _label(text: str | None) -> str | None:
+    return i18n._(text) if text else text
+
+
+def _series(data: dict) -> dict | None:
+    if not data.get("closes"):
+        return None
+    return {"dates": data.get("dates"), "closes": data["closes"], "stops": data.get("stops", []),
+            "today": data.get("today")}
+
+
+def _call(key: str, analysis_call: dict | None, sugg: dict | None, chart: dict | None) -> dict:
+    c = analysis_call or {}
+    s = sugg or {}
+    detail = s.get("detail") or {}
+    chart = chart or {}
+    return {
+        "key": key,
+        "name": c.get("name") or s.get("name") or chart.get("name") or key,
+        "isin": detail.get("isin"),
+        "symbol": detail.get("symbol"),
+        "action": c.get("action") or s.get("action"),
+        "confidence": c.get("confidence", s.get("confidence")),
+        "rationale": c.get("rationale", ""),
+        "rule_action": c.get("rule_action") or s.get("action"),
+        "rule_agreement": c.get("rule_agreement"),
+        "override_reason": c.get("override_reason", ""),
+        "series": _series(chart),
+        "caption": chart.get("caption") or "",
+        "dist_to_stop_pct": chart.get("dist_to_stop_pct"),
+    }
+
+
+def _analysis_out(data: dict | None) -> dict | None:
+    if data is None:
+        return None
+    return {
+        "headline": data.get("headline", ""),
+        "summary": data.get("summary", ""),
+        "market_view": data.get("market_view") or {"stance": None, "confidence": None, "reasoning": ""},
+        "risks": data.get("risks", []),
+        "questions_for_user": data.get("questions_for_user", []),
+        "notes_for_next_run": data.get("notes_for_next_run", ""),
+        "market_news": data.get("market_news", []),
+        "newsletter_summary": data.get("newsletter_summary", []),
+        "company_profiles": data.get("company_profiles", []),
+    }
+
+
+def _regime_rows(store: ReadOnlyStore, run_date: str | None, scope: str) -> list[dict]:
+    if not run_date:
+        return []
+    return [{"key": r["key"], "label": _label(r["label"]), "now": r["now"], "newsletter": r["newsletter"],
+             "source": r["source"], "source_label": _label(r.get("source_label") or r["source"]),
+             "marker": r.get("marker"), "detail": _label(r.get("detail") or ""),
+             "diverges": bool(r.get("diverges"))}
+            for r in chart_data.load(store, run_date, scope)["regime"]]
+
+
+def _files(reports: Path, stem: str) -> list[dict]:
+    out = []
+    for kind in FILE_KINDS:
+        name = f"{stem}.{kind}"
+        p = reports / name
+        if p.is_file():
+            out.append({"kind": kind, "name": name, "url": f"/api/reports/{name}", "bytes": p.stat().st_size})
+    return out
+
+
+def _daily_files(reports: Path, run_date: str) -> list[dict]:
+    return _files(reports, f"{run_date}_daily-brief")
+
+
+def _issue_files(reports: Path, issue_key: str) -> list[dict]:
+    return _files(reports, f"{issue_key}_newsletter-report")
+
+
+def _chart_map(store: ReadOnlyStore, run_date: str | None, scope: str) -> dict[str, dict]:
+    """key -> chart entry (series, caption, name) for stock, idea and brief items of one run."""
+    if not run_date:
+        return {}
+    loaded = chart_data.load(store, run_date, scope)
+    out: dict[str, dict] = {}
+    for group in ("brief_actions", "stock_series", "idea_series"):
+        for item in loaded[group]:
+            out.setdefault(str(item.get("key")), item)
+    return out
+
+
+def _sugg_map(store: ReadOnlyStore, run_date: str | None, scope: str) -> dict[str, dict]:
+    if not run_date:
+        return {}
+    return {s["key"]: s for s in store.suggestions(run_date, scope)}
+
+
+# ---------------------------------------------------------------- payloads
+def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
+    daily = store.latest_analysis("daily")
+    issue_row = store.issues(1)
+    issue = None
+    if issue_row:
+        iss = issue_row[0]
+        run = store.issue_suggestion_run(iss["issue_key"])
+        analysis = store.analysis(run, "issue") if run else None
+        issue = {"issue_key": iss["issue_key"], "issue_date": iss["issue_date"],
+                 "run_date": run if analysis else None,
+                 "headline": (analysis or {}).get("data", {}).get("headline")}
+    snap = store.latest_snapshot()
+    daily_chart_run = store.latest_chart_run("daily")
+    attention = []
+    if daily:
+        chart = _chart_map(store, daily["run_date"], "daily")
+        calls = {c["key"]: c for c in daily["data"].get("position_calls", [])}
+        for s in store.suggestions(daily["run_date"], "daily"):
+            action = (calls.get(s["key"]) or {}).get("action") or s["action"]
+            if action in OPEN_ACTIONS:
+                attention.append({"key": s["key"], "name": s["name"], "action": action,
+                                  "confidence": s["confidence"],
+                                  "caption": (chart.get(s["key"]) or {}).get("caption") or ""})
+    return {
+        "as_of": (daily or {}).get("created_at") or (issue_row[0]["ingested_at"] if issue_row else None),
+        "daily": {"run_date": daily["run_date"], "headline": daily["data"].get("headline", ""),
+                  "summary": daily["data"].get("summary", ""),
+                  "market_view": _analysis_out(daily["data"])["market_view"]} if daily else None,
+        "issue": issue,
+        "total_eur": snap["total_eur"] if snap else None,
+        "value_history": [{"date": r["date"], "total_eur": r["total_eur"]} for r in store.snapshots()],
+        "regime": [{"key": r["key"], "label": r["label"], "now": r["now"], "newsletter": r["newsletter"],
+                    "diverges": r["diverges"]}
+                   for r in _regime_rows(store, daily_chart_run, "daily")],
+        "attention": attention,
+        "questions_for_user": (daily["data"].get("questions_for_user", []) if daily else []),
+    }
+
+
+def runs_payload(store: ReadOnlyStore, reports: Path, scope: str | None, limit: int) -> dict:
+    runs = []
+    if scope in (None, "daily"):
+        for a in store.analysis_runs("daily"):
+            runs.append({"scope": "daily", "run_date": a["run_date"], "issue_key": None, "model": a["model"],
+                         "created_at": a["created_at"], "headline": a["data"].get("headline", ""),
+                         "has_chart_inputs": store.has_chart_inputs(a["run_date"], "daily"),
+                         "files": _daily_files(reports, a["run_date"])})
+    if scope in (None, "issue"):
+        for iss in store.issues(500):
+            run = store.issue_suggestion_run(iss["issue_key"])
+            a = store.analysis(run, "issue") if run else None
+            if a is None:
+                continue
+            runs.append({"scope": "issue", "run_date": a["run_date"], "issue_key": iss["issue_key"],
+                         "model": a["model"], "created_at": a["created_at"],
+                         "headline": a["data"].get("headline", ""),
+                         "has_chart_inputs": store.has_chart_inputs(a["run_date"], f"issue:{iss['issue_key']}"),
+                         "files": _issue_files(reports, iss["issue_key"])})
+    runs.sort(key=lambda r: (r["run_date"], r["created_at"] or ""), reverse=True)
+    return {"runs": runs[:limit]}
+
+
+def daily_payload(store: ReadOnlyStore, reports: Path, run_date: str) -> dict | None:
+    a = store.analysis(run_date, "daily")
+    if a is None:
+        return None
+    chart = _chart_map(store, run_date, "daily")
+    sugg = _sugg_map(store, run_date, "daily")
+    calls_by_key = {c["key"]: c for c in a["data"].get("position_calls", [])}
+    order = [it["key"] for it in chart_data.load(store, run_date, "daily")["brief_actions"]]
+    if not order:
+        order = [c["key"] for c in a["data"].get("position_calls", [])]
+    calls = [_call(k, calls_by_key.get(k), sugg.get(k), chart.get(k)) for k in order]
+    return {
+        "run_date": run_date, "created_at": a["created_at"], "model": a["model"],
+        "analysis": _analysis_out(a["data"]),
+        "calls": calls,
+        "regime": _regime_rows(store, run_date, "daily"),
+        "files": _daily_files(reports, run_date),
+    }
+
+
+def issue_payload(store: ReadOnlyStore, reports: Path, issue_key: str) -> dict | None:
+    iss = store.issue(issue_key)
+    if iss is None:
+        return None
+    run = store.issue_suggestion_run(issue_key)
+    a = store.analysis(run, "issue") if run else None
+    scope = f"issue:{issue_key}"
+    chart = _chart_map(store, run, scope)
+    sugg = _sugg_map(store, run, scope)
+    data = a["data"] if a else {}
+    calls_by_key = {}
+    for section in ("position_calls", "newsletter_picks", "new_ideas"):
+        for c in data.get(section, []):
+            calls_by_key.setdefault(c["key"], c)
+
+    def calls(section: str) -> list[dict]:
+        return [_call(c["key"], c, sugg.get(c["key"]), chart.get(c["key"])) for c in data.get(section, [])]
+
+    picks = []
+    for c in data.get("newsletter_picks", []):
+        out = _call(c["key"], c, sugg.get(c["key"]), chart.get(c["key"]))
+        out["verdict"] = c.get("verdict")
+        picks.append(out)
+    return {
+        "issue_key": iss["issue_key"], "issue_date": iss["issue_date"], "run_date": run if a else None,
+        "created_at": a["created_at"] if a else None, "model": a["model"] if a else None,
+        "analysis": _analysis_out(data) if a else None,
+        "position_calls": calls("position_calls"),
+        "newsletter_picks": picks,
+        "new_ideas": calls("new_ideas"),
+        "regime": _regime_rows(store, run, scope),
+        "files": _issue_files(reports, issue_key),
+    }
+
+
+def archive_payload(reports: Path, limit: int) -> dict:
+    groups: dict[tuple[str, str], dict] = {}
+    if reports.is_dir():
+        for p in reports.iterdir():
+            m = REPORT_NAME.match(p.name)
+            if not m or not p.is_file():
+                continue
+            ident, kind = p.name.split("_", 1)[0], m.group(2)
+            if kind == "daily-brief":
+                key = ("daily", ident)
+                entry = {"scope": "daily", "run_date": ident, "issue_key": None,
+                         "title": f"Daily brief {ident}"}
+            else:
+                key = ("issue", ident)
+                entry = {"scope": "issue", "run_date": None, "issue_key": ident,
+                         "title": f"Newsletter report {ident}"}
+            groups.setdefault(key, entry)
+            groups[key].setdefault("files", [])
+            groups[key]["files"].append({"kind": p.suffix[1:], "name": p.name,
+                                         "url": f"/api/reports/{p.name}", "bytes": p.stat().st_size})
+    items = []
+    for g in groups.values():
+        g["files"].sort(key=lambda f: FILE_KINDS.index(f["kind"]))
+        items.append(g)
+    # daily briefs first, then newsletter reports; newest first within each group
+    items.sort(key=lambda g: (g["scope"] == "daily", g["run_date"] or g["issue_key"]), reverse=True)
+    return {"items": items[:limit]}
+
+
+# ---------------------------------------------------------------- routes
+@router.get("/healthz")
+def healthz(request: Request):
+    try:
+        ReadOnlyStore.open(request.app.state.cfg.db_path).close()
+        db_ok = True
+    except Exception:  # noqa: BLE001 - any failure to open the database means db is false
+        db_ok = False
+    return {"ok": True, "db": db_ok, "version": __version__}
+
+
+@router.get("/api/session")
+def session(request: Request):
+    return {"authenticated": request.app.state.sessions.valid(request.cookies.get(auth.COOKIE))}
+
+
+class LoginIn(BaseModel):
+    password: str
+
+
+@router.post("/api/login")
+def login(body: LoginIn, request: Request):
+    ip = request.client.host if request.client else "unknown"
+    token = do_login(request.app.state, ip, body.password)
+    response = JSONResponse({"ok": True})
+    response.set_cookie(auth.COOKIE, token, httponly=True, samesite="lax", max_age=auth.SESSION_SECONDS,
+                        path="/")
+    return response
+
+
+@router.post("/api/logout")
+def logout():
+    response = Response(status_code=204)
+    response.delete_cookie(auth.COOKIE, path="/")
+    return response
+
+
+@router.get("/api/overview", dependencies=[Depends(require_session)])
+def overview(store: ReadOnlyStore = Depends(get_store), reports: Path = Depends(reports_dir)):
+    return overview_payload(store, reports)
+
+
+@router.get("/api/runs", dependencies=[Depends(require_session)])
+def runs(scope: str | None = None, limit: int = 50, store: ReadOnlyStore = Depends(get_store),
+         reports: Path = Depends(reports_dir)):
+    if scope not in (None, "daily", "issue"):
+        raise ApiError("bad_request", "scope must be daily or issue.")
+    return runs_payload(store, reports, scope, _limit(limit))
+
+
+@router.get("/api/daily/{run_date}", dependencies=[Depends(require_session)])
+def daily(run_date: str, store: ReadOnlyStore = Depends(get_store), reports: Path = Depends(reports_dir)):
+    payload = daily_payload(store, reports, run_date)
+    if payload is None:
+        raise ApiError("not_found", "No daily run for that date.")
+    return payload
+
+
+@router.get("/api/issues/{issue_key}", dependencies=[Depends(require_session)])
+def issue(issue_key: str, store: ReadOnlyStore = Depends(get_store), reports: Path = Depends(reports_dir)):
+    payload = issue_payload(store, reports, issue_key)
+    if payload is None:
+        raise ApiError("not_found", "Unknown issue.")
+    return payload
+
+
+@router.get("/api/archive", dependencies=[Depends(require_session)])
+def archive(limit: int = 50, reports: Path = Depends(reports_dir)):
+    return archive_payload(reports, _limit(limit))
+
+
+@router.get("/api/reports/{name}", dependencies=[Depends(require_session)])
+def report(name: str, reports: Path = Depends(reports_dir)):
+    if not REPORT_NAME.match(name):
+        raise ApiError("not_found", "No such report.")
+    path = reports / name
+    if not path.is_file():
+        raise ApiError("not_found", "No such report.")
+    kind = name.rsplit(".", 1)[1]
+    headers = {"Content-Disposition": f'inline; filename="{name}"'} if kind == "pdf" else None
+    return FileResponse(path, media_type=CONTENT_TYPES[kind], headers=headers)
+
+
+def _limit(limit: int) -> int:
+    return max(1, min(int(limit), 500))

@@ -1,0 +1,105 @@
+"""Read-only access to agent.db for the web view. Never writes.
+
+If the database file does not exist yet, the view runs on an empty in-memory copy of the schema, so every
+endpoint answers with its empty shape instead of failing (docs/api-contract.md, "Empty database").
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+
+from ..store import SCHEMA
+
+
+def _decode(row: dict | None, field: str = "data") -> dict | None:
+    if row is not None and isinstance(row.get(field), str):
+        row[field] = json.loads(row[field])
+    return row
+
+
+class ReadOnlyStore:
+    def __init__(self, db: sqlite3.Connection):
+        self.db = db
+        self.db.row_factory = sqlite3.Row
+
+    @classmethod
+    def open(cls, path: Path) -> "ReadOnlyStore":
+        path = Path(path)
+        if path.is_file():
+            return cls(sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True, check_same_thread=False))
+        mem = sqlite3.connect(":memory:", check_same_thread=False)
+        mem.executescript(SCHEMA)
+        return cls(mem)
+
+    def close(self) -> None:
+        self.db.close()
+
+    def _rows(self, sql: str, args: tuple = ()) -> list[dict]:
+        return [dict(r) for r in self.db.execute(sql, args)]
+
+    def _one(self, sql: str, args: tuple = ()) -> dict | None:
+        r = self.db.execute(sql, args).fetchone()
+        return dict(r) if r else None
+
+    # ---------------------------------------------------------------- analyses
+    def analysis(self, run_date: str, scope: str) -> dict | None:
+        return _decode(self._one("SELECT run_date, scope, model, data, created_at FROM analyses "
+                                 "WHERE run_date=? AND scope=?", (run_date, scope)))
+
+    def analysis_runs(self, scope: str) -> list[dict]:
+        return [_decode(r) for r in self._rows(
+            "SELECT run_date, scope, model, data, created_at FROM analyses WHERE scope=? "
+            "ORDER BY run_date DESC, created_at DESC", (scope,))]
+
+    def latest_analysis(self, scope: str) -> dict | None:
+        rows = self.analysis_runs(scope)
+        return rows[0] if rows else None
+
+    # ---------------------------------------------------------------- suggestions
+    def suggestions(self, run_date: str, scope: str) -> list[dict]:
+        out = []
+        for r in self._rows("SELECT key, name, action, confidence, detail FROM suggestions "
+                            "WHERE run_date=? AND scope=?", (run_date, scope)):
+            r["detail"] = json.loads(r["detail"]) if r["detail"] else {}
+            out.append(r)
+        return out
+
+    def latest_suggestion_run(self, scope: str) -> str | None:
+        r = self._one("SELECT MAX(run_date) AS d FROM suggestions WHERE scope=?", (scope,))
+        return r["d"] if r else None
+
+    def issue_suggestion_run(self, issue_key: str) -> str | None:
+        return self.latest_suggestion_run(f"issue:{issue_key}")
+
+    # ---------------------------------------------------------------- issues
+    def issues(self, limit: int = 500) -> list[dict]:
+        return self._rows("SELECT issue_key, issue_date, ingested_at FROM issues "
+                          "ORDER BY issue_date DESC LIMIT ?", (limit,))
+
+    def issue(self, issue_key: str) -> dict | None:
+        return self._one("SELECT issue_key, issue_date, ingested_at FROM issues WHERE issue_key=?", (issue_key,))
+
+    # ---------------------------------------------------------------- snapshots
+    def snapshots(self) -> list[dict]:
+        return self._rows("SELECT date, total_eur FROM snapshots ORDER BY date")
+
+    def latest_snapshot(self) -> dict | None:
+        return self._one("SELECT date, total_eur FROM snapshots ORDER BY date DESC LIMIT 1")
+
+    # ---------------------------------------------------------------- chart inputs
+    def chart_inputs(self, run_date: str, scope: str) -> list[dict]:
+        out = []
+        for r in self._rows("SELECT kind, key, position, data FROM chart_inputs "
+                            "WHERE run_date=? AND scope=? ORDER BY kind, position", (run_date, scope)):
+            out.append({"kind": r["kind"], "key": r["key"], "position": r["position"],
+                        "data": json.loads(r["data"])})
+        return out
+
+    def has_chart_inputs(self, run_date: str, scope: str) -> bool:
+        return self._one("SELECT 1 AS x FROM chart_inputs WHERE run_date=? AND scope=? LIMIT 1",
+                         (run_date, scope)) is not None
+
+    def latest_chart_run(self, scope: str) -> str | None:
+        r = self._one("SELECT MAX(run_date) AS d FROM chart_inputs WHERE scope=?", (scope,))
+        return r["d"] if r else None

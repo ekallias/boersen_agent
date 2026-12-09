@@ -1,0 +1,84 @@
+"""Owner login for the web view: scrypt password hash, signed session token, login rate limit.
+
+The password hash comes from the environment variable BOERSEN_WEB_PASSWORD_HASH (never from the repo).
+Create one with: python -m boersen_agent.web hash-password
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import secrets
+import time
+from collections import defaultdict, deque
+
+COOKIE = "ba_session"
+SESSION_SECONDS = 12 * 3600
+WINDOW_SECONDS = 600
+MAX_FAILURES = 5
+
+
+def hash_password(password: str, n: int = 2 ** 14, r: int = 8, p: int = 1) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode(), salt=salt, n=n, r=r, p=p, dklen=32)
+    return f"scrypt${n}${r}${p}${salt.hex()}${digest.hex()}"
+
+
+def check_password(password: str, stored: str | None) -> bool:
+    if not stored:
+        return False
+    try:
+        scheme, n, r, p, salt, digest = stored.split("$")
+        if scheme != "scrypt":
+            return False
+        candidate = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=int(n), r=int(r),
+                                   p=int(p), dklen=32)
+        return hmac.compare_digest(candidate, bytes.fromhex(digest))
+    except (ValueError, TypeError):
+        return False
+
+
+class Sessions:
+    """Stateless signed tokens: '<expiry unix time>.<hmac>'. Restarting the service signs everyone out
+    only when no fixed secret is set in BOERSEN_WEB_SECRET."""
+
+    def __init__(self, secret: bytes):
+        self.secret = secret
+
+    def _sig(self, exp: str) -> str:
+        return hmac.new(self.secret, exp.encode(), hashlib.sha256).hexdigest()
+
+    def issue(self, now: float | None = None) -> str:
+        exp = str(int((time.time() if now is None else now) + SESSION_SECONDS))
+        return f"{exp}.{self._sig(exp)}"
+
+    def valid(self, token: str | None, now: float | None = None) -> bool:
+        if not token or "." not in token:
+            return False
+        exp_s, sig = token.split(".", 1)
+        if not exp_s.isdigit() or not hmac.compare_digest(sig, self._sig(exp_s)):
+            return False
+        return int(exp_s) > (time.time() if now is None else now)
+
+
+class LoginLimiter:
+    """Blocks an address after MAX_FAILURES failed logins within WINDOW_SECONDS."""
+
+    def __init__(self):
+        self.failures: dict[str, deque] = defaultdict(deque)
+
+    def _trim(self, ip: str, now: float) -> deque:
+        dq = self.failures[ip]
+        while dq and dq[0] <= now - WINDOW_SECONDS:
+            dq.popleft()
+        return dq
+
+    def blocked(self, ip: str, now: float | None = None) -> bool:
+        t = time.time() if now is None else now
+        return len(self._trim(ip, t)) >= MAX_FAILURES
+
+    def fail(self, ip: str, now: float | None = None) -> None:
+        t = time.time() if now is None else now
+        self._trim(ip, t).append(t)
+
+    def reset(self, ip: str) -> None:
+        self.failures.pop(ip, None)

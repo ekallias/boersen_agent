@@ -1,0 +1,60 @@
+"""FastAPI app for the web view: JSON API and HTML pages on one origin, read-only except login and logout.
+
+Secrets come from the environment: BOERSEN_WEB_PASSWORD_HASH (required to sign in) and BOERSEN_WEB_SECRET
+(optional; a random key is used when unset, so sessions end when the service restarts).
+"""
+from __future__ import annotations
+
+import logging
+import os
+import secrets
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from .. import __version__, i18n
+from . import api, auth, pages
+
+log = logging.getLogger(__name__)
+PASSWORD_ENV = "BOERSEN_WEB_PASSWORD_HASH"
+SECRET_ENV = "BOERSEN_WEB_SECRET"
+
+
+def create_app(cfg, password_hash: str | None = None, secret: bytes | None = None) -> FastAPI:
+    i18n.set_lang("en")
+    app = FastAPI(title="Börsen Agent web view", version=__version__,
+                  docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.cfg = cfg
+    app.state.password_hash = password_hash if password_hash is not None else os.environ.get(PASSWORD_ENV)
+    if not app.state.password_hash:
+        log.warning("%s is not set: sign-in is disabled until it is", PASSWORD_ENV)
+    app.state.sessions = auth.Sessions(secret or os.environ.get(SECRET_ENV, "").encode() or secrets.token_bytes(32))
+    app.state.limiter = auth.LoginLimiter()
+
+    @app.exception_handler(api.ApiError)
+    async def api_error(_request: Request, exc: api.ApiError):
+        return api.error_response(exc.code, exc.message)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, exc: StarletteHTTPException):
+        if exc.status_code == 404:
+            return api.error_response("not_found", "Not found.")
+        if request.url.path.startswith("/api/") or request.url.path == "/healthz":
+            return api.error_response("bad_request", str(exc.detail))
+        return JSONResponse(status_code=exc.status_code,
+                            content={"error": "bad_request", "message": str(exc.detail)})
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_request: Request, _exc: RequestValidationError):
+        return api.error_response("bad_request", "Invalid request.")
+
+    @app.exception_handler(Exception)
+    async def unexpected(_request: Request, exc: Exception):
+        log.exception("web request failed: %s", exc)
+        return api.error_response("internal", "Internal error.")
+
+    app.include_router(api.router)
+    app.include_router(pages.router)
+    return app

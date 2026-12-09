@@ -1,0 +1,191 @@
+"""Web view behaviour: sign-in, session cookie, JSON endpoints, HTML pages, report files."""
+import unittest
+
+from fastapi.testclient import TestClient
+
+from boersen_agent.web import auth
+from tests import web_support as ws
+
+
+class ApiTestCase(unittest.TestCase):
+    def setUp(self):
+        self.root = ws.make_root()
+        self.addCleanup(ws.cleanup, self.root)
+        self.client = TestClient(ws.make_app(self.root))
+
+    def login(self):
+        r = self.client.post("/api/login", json={"password": ws.PASSWORD})
+        self.assertEqual(r.status_code, 200, r.text)
+        return r
+
+    def assert_error(self, r, status, code):
+        self.assertEqual(r.status_code, status, r.text)
+        body = r.json()
+        self.assertEqual(body["error"], code)
+        self.assertIsInstance(body["message"], str)
+        self.assertNotIn("Traceback", r.text)
+        self.assertNotIn(str(self.root), r.text)
+
+
+class PublicEndpointTests(ApiTestCase):
+    def test_healthz_is_public(self):
+        r = self.client.get("/healthz")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["ok"])
+        self.assertIsInstance(r.json()["db"], bool)
+
+    def test_session_starts_unauthenticated(self):
+        self.assertEqual(self.client.get("/api/session").json(), {"authenticated": False})
+
+    def test_protected_endpoints_need_a_session(self):
+        for path in ("/api/overview", "/api/runs", "/api/daily/2026-11-05", "/api/issues/2026-22",
+                     "/api/archive", "/api/reports/2026-11-05_daily-brief.pdf"):
+            self.assert_error(self.client.get(path), 401, "unauthorized")
+
+
+class LoginTests(ApiTestCase):
+    def test_correct_password_sets_session_cookie(self):
+        r = self.login()
+        self.assertEqual(r.json(), {"ok": True})
+        self.assertIn(auth.COOKIE, r.cookies)
+        self.assertEqual(self.client.get("/api/session").json(), {"authenticated": True})
+
+    def test_wrong_password_is_401(self):
+        r = self.client.post("/api/login", json={"password": "not-the-password"})
+        self.assert_error(r, 401, "unauthorized")
+        self.assertNotIn(auth.COOKIE, r.cookies)
+
+    def test_five_failures_block_the_address(self):
+        for _ in range(auth.MAX_FAILURES):
+            self.client.post("/api/login", json={"password": "wrong"})
+        r = self.client.post("/api/login", json={"password": ws.PASSWORD})
+        self.assert_error(r, 429, "too_many_attempts")
+
+    def test_sign_in_disabled_without_hash(self):
+        client = TestClient(ws.make_app(ws.make_root(), password_hash=""))
+        self.assert_error(client.post("/api/login", json={"password": "anything"}), 401, "unauthorized")
+
+    def test_logout_ends_the_session(self):
+        self.login()
+        self.assertEqual(self.client.post("/api/logout").status_code, 204)
+        self.assertEqual(self.client.get("/api/session").json(), {"authenticated": False})
+
+
+class DataEndpointTests(ApiTestCase):
+    def test_empty_database_gives_empty_shapes(self):
+        self.login()
+        overview = self.client.get("/api/overview").json()
+        self.assertIsNone(overview["daily"])
+        self.assertIsNone(overview["issue"])
+        self.assertIsNone(overview["total_eur"])
+        self.assertEqual(overview["value_history"], [])
+        self.assertEqual(overview["attention"], [])
+        self.assertEqual(self.client.get("/api/runs").json(), {"runs": []})
+        self.assertEqual(self.client.get("/api/archive").json(), {"items": []})
+
+    def test_overview_and_daily_with_seeded_run(self):
+        ws.seed(self.root)
+        self.login()
+        overview = self.client.get("/api/overview").json()
+        self.assertEqual(overview["daily"]["run_date"], ws.DAILY_DATE)
+        self.assertEqual(overview["total_eur"], 1000.0)
+        self.assertEqual(overview["attention"][0]["action"], "SELL")
+        daily = self.client.get(f"/api/daily/{ws.DAILY_DATE}")
+        self.assertEqual(daily.status_code, 200)
+        self.assertEqual(daily.json()["calls"][0]["name"], "Beispiel AG")
+
+    def test_unknown_daily_and_issue_are_404(self):
+        self.login()
+        self.assert_error(self.client.get("/api/daily/1999-01-01"), 404, "not_found")
+        self.assert_error(self.client.get("/api/issues/1999-01"), 404, "not_found")
+
+    def test_runs_scope_must_be_known(self):
+        self.login()
+        self.assert_error(self.client.get("/api/runs?scope=weekly"), 400, "bad_request")
+
+    def test_limit_is_clamped(self):
+        self.login()
+        self.assertEqual(self.client.get("/api/runs?limit=0").status_code, 200)
+        self.assertEqual(self.client.get("/api/runs?limit=100000").status_code, 200)
+
+    def test_archive_lists_report_files(self):
+        ws.write_reports(self.root)
+        self.login()
+        items = self.client.get("/api/archive").json()["items"]
+        titles = sorted(i["title"] for i in items)
+        self.assertEqual(titles, ["Daily brief 2026-11-05", "Newsletter report 2026-22"])
+
+
+class ReportFileTests(ApiTestCase):
+    def test_pdf_is_served_inline(self):
+        ws.write_reports(self.root)
+        self.login()
+        r = self.client.get("/api/reports/2026-11-05_daily-brief.pdf")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["content-type"], "application/pdf")
+        self.assertIn("inline", r.headers["content-disposition"])
+
+    def test_names_outside_the_pattern_are_404(self):
+        ws.write_reports(self.root)
+        (self.root / "secret.txt").write_text("nope", encoding="utf-8")
+        self.login()
+        for name in ("secret.txt", "..%2Fsecret.txt", "2026-11-05_daily-brief.exe",
+                     "2026-11-05_daily-brief.pdf.bak", "2026-11-05_other.pdf"):
+            self.assert_error(self.client.get(f"/api/reports/{name}"), 404, "not_found")
+
+    def test_pattern_match_without_file_is_404(self):
+        self.login()
+        self.assert_error(self.client.get("/api/reports/2030-01-01_daily-brief.pdf"), 404, "not_found")
+
+
+class PageTests(ApiTestCase):
+    def test_pages_redirect_to_login_without_session(self):
+        for path in ("/", "/archive", "/daily/2026-11-05", "/issues/2026-22"):
+            r = self.client.get(path, follow_redirects=False)
+            self.assertEqual(r.status_code, 303, path)
+            self.assertEqual(r.headers["location"], "/login")
+
+    def test_login_page_renders(self):
+        r = self.client.get("/login")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Sign in", r.text)
+
+    def test_wrong_password_shows_message_on_login_page(self):
+        r = self.client.post("/login", data={"password": "wrong"})
+        self.assertEqual(r.status_code, 401)
+        self.assertIn("Wrong password.", r.text)
+
+    def test_form_login_redirects_home(self):
+        r = self.client.post("/login", data={"password": ws.PASSWORD}, follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(r.headers["location"], "/")
+
+    def test_overview_daily_issue_archive_render_with_data(self):
+        ws.seed(self.root)
+        ws.write_reports(self.root)
+        self.client.post("/login", data={"password": ws.PASSWORD})
+        overview = self.client.get("/")
+        self.assertEqual(overview.status_code, 200)
+        self.assertIn("Testlauf Tagesbericht", overview.text)
+        daily = self.client.get(f"/daily/{ws.DAILY_DATE}")
+        self.assertEqual(daily.status_code, 200)
+        self.assertIn("Beispiel AG", daily.text)
+        issue = self.client.get(f"/issues/{ws.ISSUE_KEY}")
+        self.assertEqual(issue.status_code, 200)
+        self.assertIn("Testpick", issue.text)
+        self.assertEqual(self.client.get("/archive").status_code, 200)
+
+    def test_missing_pages_are_404(self):
+        self.client.post("/login", data={"password": ws.PASSWORD})
+        self.assertEqual(self.client.get("/daily/1999-01-01").status_code, 404)
+        self.assertEqual(self.client.get("/issues/1999-01").status_code, 404)
+
+    def test_logout_form_returns_to_login(self):
+        self.client.post("/login", data={"password": ws.PASSWORD})
+        r = self.client.post("/logout", follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(r.headers["location"], "/login")
+
+
+if __name__ == "__main__":
+    unittest.main()

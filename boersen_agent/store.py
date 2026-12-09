@@ -57,6 +57,13 @@ CREATE TABLE IF NOT EXISTS suggestions (
     run_date TEXT, scope TEXT, key TEXT, name TEXT, action TEXT, confidence INTEGER, detail TEXT,
     PRIMARY KEY (run_date, scope, key)
 );
+CREATE TABLE IF NOT EXISTS chart_inputs (
+    run_date TEXT, scope TEXT,          -- as in suggestions: 'daily' | 'issue:<issue_key>'
+    kind TEXT, key TEXT,                -- see chart_data.KINDS
+    position INTEGER NOT NULL,          -- order within the kind
+    data TEXT NOT NULL,                 -- JSON
+    PRIMARY KEY (run_date, scope, kind, key)
+);
 """
 
 
@@ -217,3 +224,28 @@ class Store:
             return {}
         return {row["key"]: dict(row) for row in self.db.execute(
             "SELECT * FROM suggestions WHERE scope=? AND run_date=?", (scope, r[0]))}
+
+    # ---------------------------------------------------------------- chart inputs
+    def save_chart_inputs(self, run_date: str, scope: str, items: list[dict]) -> None:
+        """Replace one run's chart inputs. Each item: {kind, key, data}; order within a kind is kept."""
+        counts: dict[str, int] = {}
+        rows = []
+        for it in items:
+            pos = counts.get(it["kind"], 0)
+            counts[it["kind"]] = pos + 1
+            rows.append((run_date, scope, it["kind"], str(it["key"]), pos,
+                         json.dumps(it["data"], ensure_ascii=False, default=str)))
+        with self.db:
+            self.db.execute("DELETE FROM chart_inputs WHERE run_date=? AND scope=?", (run_date, scope))
+            self.db.executemany("INSERT OR REPLACE INTO chart_inputs VALUES (?,?,?,?,?,?)", rows)
+
+    def chart_inputs(self, run_date: str, scope: str) -> list[dict]:
+        out = []
+        for r in self.db.execute("SELECT kind, key, position, data FROM chart_inputs "
+                                 "WHERE run_date=? AND scope=? ORDER BY kind, position", (run_date, scope)):
+            out.append({"kind": r[0], "key": r[1], "position": r[2], "data": json.loads(r[3])})
+        return out
+
+    def chart_runs(self) -> list[tuple[str, str]]:
+        return [(r[0], r[1]) for r in self.db.execute(
+            "SELECT DISTINCT run_date, scope FROM chart_inputs ORDER BY run_date DESC, scope")]

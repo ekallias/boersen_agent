@@ -209,6 +209,7 @@ def daily_action_items(ctx, analysis=None) -> list[tuple[object, dict | None, st
 def daily(ctx, cfg, now: datetime, analysis=None, err=None) -> str:
     ms, iss = ctx.market, ctx.issue
     lines = [f"# Daily brief — {now:%Y-%m-%d %H:%M}", ""]
+    lines += ["## " + _("AI analyst"), ""]
     if analysis:
         data = analysis.data
         lines += [f"**{data['headline']}**", "", data["summary"], ""]

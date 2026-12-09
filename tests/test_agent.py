@@ -280,5 +280,6 @@ class GermanReports(AgentEndToEnd):
         self.assertIn("EMPFEHLUNGENDERAUSGABE,GEPRÜFT", issue_text)
         md = (self.cfg.reports_dir / "2026-11-05_daily-brief.md").read_text()
         self.assertIn("## KI-Analyse", md)
-        self.assertIn("Wochenschluss unter dem 9-Monats-Tief", md)
+        self.assertIn("**Test headline**", md)
+        self.assertIn("test rationale for Testwerk", md)
         self.assertIn("German (Deutsch)", ai.requests[0]["system"][0]["text"])

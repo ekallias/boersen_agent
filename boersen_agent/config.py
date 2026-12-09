@@ -145,6 +145,35 @@ def _fund_allocations(raw: dict) -> dict[str, dict[str, float]]:
     return out
 
 
+# Keys each table reads. A misspelt key used to be ignored without a word; now the load fails and names it.
+# [rules], [strategy] and [fund_allocations] check their own keys below.
+SECTION_KEYS: dict[str, set[str]] = {
+    "paths": {"data_dir", "reports_dir", "keep_markdown"},
+    "paperless": {"url", "url_env", "token_env", "correspondent", "upload_reports", "report_tags"},
+    "market": {"provider", "symbols", "token_env", "auto_lookup", "history_years"},
+    "ai": {"enabled", "mode", "model", "model_daily", "model_issue", "effort_daily", "effort_issue",
+           "max_tokens", "base_url", "server_fallbacks"},
+    "report": {"language", "conclusion_page"},
+    "email": {"enabled", "to", "from", "user", "daily_format", "smtp_host", "smtp_port", "password_env"},
+    "brief": {"market_items"},
+}
+CHECKED_ELSEWHERE = {"rules", "strategy", "fund_allocations"}
+
+
+def _check_sections(raw: dict[str, Any]) -> None:
+    unknown_sections = set(raw) - set(SECTION_KEYS) - CHECKED_ELSEWHERE
+    if unknown_sections:
+        raise ValueError(f"unknown config sections: {sorted(unknown_sections)}")
+    for name, allowed in SECTION_KEYS.items():
+        if name not in raw:
+            continue
+        if not isinstance(raw[name], dict):
+            raise ValueError(f"[{name}] must be a table")
+        unknown = set(raw[name]) - allowed
+        if unknown:
+            raise ValueError(f"unknown keys in [{name}]: {sorted(unknown)}")
+
+
 def load(path: str | Path | None) -> Config:
     raw: dict[str, Any] = {}
     base = Path.cwd()
@@ -152,6 +181,7 @@ def load(path: str | Path | None) -> Config:
         p = Path(path)
         raw = tomllib.loads(p.read_text(encoding="utf-8"))
         base = p.resolve().parent
+    _check_sections(raw)
     paths = raw.get("paths", {})
     pl = raw.get("paperless", {})
     mk = raw.get("market", {})

@@ -7,14 +7,40 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
+import os
 import secrets
 import time
 from collections import defaultdict, deque
 
+log = logging.getLogger(__name__)
 COOKIE = "ba_session"
+COOKIE_SECURE_ENV = "BOERSEN_WEB_COOKIE_SECURE"
 SESSION_SECONDS = 12 * 3600
 WINDOW_SECONDS = 600
 MAX_FAILURES = 5
+
+
+COOKIE_SECURE_ON = ("1", "true", "yes", "on")
+COOKIE_SECURE_OFF = ("", "0", "false", "no", "off")
+
+
+def cookie_secure_from_env() -> bool:
+    """The Secure switch: off unless BOERSEN_WEB_COOKIE_SECURE is 1 (turn it on once HTTPS is in place).
+
+    An unknown value stays off and logs a warning, so a typo is visible in the log.
+    """
+    raw = os.environ.get(COOKIE_SECURE_ENV, "").strip().lower()
+    if raw in COOKIE_SECURE_ON:
+        return True
+    if raw not in COOKIE_SECURE_OFF:
+        log.warning("%s has an unknown value; the cookie Secure flag stays off. Use 1 or 0.", COOKIE_SECURE_ENV)
+    return False
+
+
+def set_session_cookie(response, token: str, secure: bool) -> None:
+    response.set_cookie(COOKIE, token, httponly=True, samesite="lax", max_age=SESSION_SECONDS, path="/",
+                        secure=secure)
 
 
 def hash_password(password: str, n: int = 2 ** 14, r: int = 8, p: int = 1) -> str:

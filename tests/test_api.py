@@ -1,10 +1,19 @@
 """Web view behaviour: sign-in, session cookie, JSON endpoints, HTML pages, report files."""
+import os
+import re
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
+from boersen_agent.store import Store
 from boersen_agent.web import auth
+from boersen_agent.web.app import create_app
+from boersen_agent.web.store_ro import database_ok
 from tests import web_support as ws
+
+SECURE_FLAG = re.compile(r";\s*secure\b", re.IGNORECASE)
 
 
 class ApiTestCase(unittest.TestCase):
@@ -34,6 +43,53 @@ class PublicEndpointTests(ApiTestCase):
         self.assertTrue(r.json()["ok"])
         self.assertIsInstance(r.json()["db"], bool)
 
+    def test_healthz_db_false_when_file_is_missing_and_does_not_create_it(self):
+        r = self.client.get("/healthz")
+        self.assertEqual(r.status_code, 200)
+        self.assertIs(r.json()["ok"], True)
+        self.assertIs(r.json()["db"], False)
+        self.assertFalse((self.root / "data" / "agent.db").exists())
+
+    def test_healthz_db_false_when_file_is_not_a_database(self):
+        (self.root / "data" / "agent.db").write_bytes(b"this is not an sqlite database" * 64)
+        r = self.client.get("/healthz")
+        self.assertEqual(r.status_code, 200)
+        self.assertIs(r.json()["ok"], True)
+        self.assertIs(r.json()["db"], False)
+
+    def test_healthz_db_true_for_valid_database(self):
+        ws.seed(self.root)
+        r = self.client.get("/healthz")
+        self.assertEqual(r.status_code, 200)
+        self.assertIs(r.json()["ok"], True)
+        self.assertIs(r.json()["db"], True)
+
+    def test_healthz_db_false_when_data_folder_is_not_searchable(self):
+        data = self.root / "data"
+        ws.seed(self.root)
+        os.chmod(data, 0o600)  # readable but not searchable: the file cannot be checked
+        self.addCleanup(os.chmod, data, 0o700)  # restored before the temp folder is removed
+        r = self.client.get("/healthz")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIs(r.json()["ok"], True)
+        self.assertIs(r.json()["db"], False)
+
+    def test_healthz_db_false_when_data_folder_is_missing_and_does_not_create_it(self):
+        ws.cleanup(self.root / "data")  # remove the folder only
+        r = self.client.get("/healthz")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIs(r.json()["db"], False)
+        self.assertFalse((self.root / "data").exists())
+
+    def test_healthz_db_false_when_file_is_unreadable(self):
+        ws.seed(self.root)
+        db_file = self.root / "data" / "agent.db"
+        os.chmod(db_file, 0o000)
+        self.addCleanup(os.chmod, db_file, 0o600)
+        r = self.client.get("/healthz")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIs(r.json()["db"], False)
+
     def test_session_starts_unauthenticated(self):
         self.assertEqual(self.client.get("/api/session").json(), {"authenticated": False})
 
@@ -49,6 +105,18 @@ class LoginTests(ApiTestCase):
         self.assertEqual(r.json(), {"ok": True})
         self.assertIn(auth.COOKIE, r.cookies)
         self.assertEqual(self.client.get("/api/session").json(), {"authenticated": True})
+
+    def test_cookie_has_no_secure_flag_by_default(self):
+        r = self.login()
+        self.assertFalse(SECURE_FLAG.search(r.headers["set-cookie"]), r.headers["set-cookie"])
+        self.assertIn("httponly", r.headers["set-cookie"].lower())
+        self.assertIn("samesite=lax", r.headers["set-cookie"].lower())
+
+    def test_cookie_is_secure_when_switch_is_on(self):
+        client = TestClient(ws.make_app(self.root, cookie_secure=True))
+        r = client.post("/api/login", json={"password": ws.PASSWORD})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(SECURE_FLAG.search(r.headers["set-cookie"]), r.headers["set-cookie"])
 
     def test_wrong_password_is_401(self):
         r = self.client.post("/api/login", json={"password": "not-the-password"})
@@ -160,6 +228,18 @@ class PageTests(ApiTestCase):
         self.assertEqual(r.status_code, 303)
         self.assertEqual(r.headers["location"], "/")
 
+    def test_form_login_cookie_has_no_secure_flag_by_default(self):
+        r = self.client.post("/login", data={"password": ws.PASSWORD}, follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+        self.assertIn(auth.COOKIE, r.headers["set-cookie"])
+        self.assertFalse(SECURE_FLAG.search(r.headers["set-cookie"]), r.headers["set-cookie"])
+
+    def test_form_login_cookie_is_secure_when_switch_is_on(self):
+        client = TestClient(ws.make_app(self.root, cookie_secure=True))
+        r = client.post("/login", data={"password": ws.PASSWORD}, follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+        self.assertTrue(SECURE_FLAG.search(r.headers["set-cookie"]), r.headers["set-cookie"])
+
     def test_overview_daily_issue_archive_render_with_data(self):
         ws.seed(self.root)
         ws.write_reports(self.root)
@@ -185,6 +265,63 @@ class PageTests(ApiTestCase):
         r = self.client.post("/logout", follow_redirects=False)
         self.assertEqual(r.status_code, 303)
         self.assertEqual(r.headers["location"], "/login")
+
+
+class DatabaseCheckTests(unittest.TestCase):
+    """database_ok opens exactly the file it is given, even when its name holds URI characters."""
+
+    def setUp(self):
+        self.root = ws.make_root()
+        self.addCleanup(ws.cleanup, self.root)
+        self.data = self.root / "data"
+
+    def test_valid_database_with_uri_characters_in_its_name(self):
+        db = self.data / "agent #1 ?x %41.db"
+        Store(db).close()
+        self.assertTrue(database_ok(db))
+
+    def test_hash_in_name_does_not_open_a_different_file(self):
+        Store(self.data / "agent").close()  # a valid database under the name before the '#'
+        missing = self.data / "agent#1.db"
+        self.assertFalse(database_ok(missing))
+        self.assertFalse(missing.exists())
+
+    def test_percent_escape_in_name_is_read_literally(self):
+        db = self.data / "agent%41.db"  # a literal '%41' in the name, not the letter 'A'
+        Store(db).close()
+        self.assertTrue(database_ok(db))
+
+    def test_missing_and_non_database_files(self):
+        self.assertFalse(database_ok(self.data / "missing.db"))
+        junk = self.data / "junk.db"
+        junk.write_bytes(b"not a database" * 64)
+        self.assertFalse(database_ok(junk))
+
+
+class CookieEnvTests(unittest.TestCase):
+    """The BOERSEN_WEB_COOKIE_SECURE environment variable reaches the cookie through create_app."""
+
+    def setUp(self):
+        self.root = ws.make_root()
+        self.addCleanup(ws.cleanup, self.root)
+
+    def login_cookie(self, value: str | None) -> str:
+        env = {} if value is None else {auth.COOKIE_SECURE_ENV: value}
+        with mock.patch.dict(os.environ, env):
+            app = create_app(ws.make_cfg(self.root), password_hash=auth.hash_password(ws.PASSWORD, n=2 ** 10),
+                             secret=ws.TEST_SECRET)
+        r = TestClient(app).post("/api/login", json={"password": ws.PASSWORD})
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.headers["set-cookie"]
+
+    def test_env_one_sets_secure_flag(self):
+        self.assertTrue(SECURE_FLAG.search(self.login_cookie("1")))
+
+    def test_env_unset_has_no_secure_flag(self):
+        self.assertFalse(SECURE_FLAG.search(self.login_cookie(None)))
+
+    def test_env_zero_has_no_secure_flag(self):
+        self.assertFalse(SECURE_FLAG.search(self.login_cookie("0")))
 
 
 if __name__ == "__main__":

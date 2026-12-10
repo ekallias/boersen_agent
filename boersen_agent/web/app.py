@@ -22,7 +22,8 @@ PASSWORD_ENV = "BOERSEN_WEB_PASSWORD_HASH"
 SECRET_ENV = "BOERSEN_WEB_SECRET"
 
 
-def create_app(cfg, password_hash: str | None = None, secret: bytes | None = None) -> FastAPI:
+def create_app(cfg, password_hash: str | None = None, secret: bytes | None = None,
+               cookie_secure: bool | None = None) -> FastAPI:
     i18n.set_lang("en")
     app = FastAPI(title="Börsen Agent web view", version=__version__,
                   docs_url=None, redoc_url=None, openapi_url=None)
@@ -32,6 +33,7 @@ def create_app(cfg, password_hash: str | None = None, secret: bytes | None = Non
         log.warning("%s is not set: sign-in is disabled until it is", PASSWORD_ENV)
     app.state.sessions = auth.Sessions(secret or os.environ.get(SECRET_ENV, "").encode() or secrets.token_bytes(32))
     app.state.limiter = auth.LoginLimiter()
+    app.state.cookie_secure = auth.cookie_secure_from_env() if cookie_secure is None else cookie_secure
 
     @app.exception_handler(api.ApiError)
     async def api_error(_request: Request, exc: api.ApiError):

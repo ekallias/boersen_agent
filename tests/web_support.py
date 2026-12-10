@@ -29,11 +29,12 @@ def make_cfg(root: Path) -> Config:
                   provider="test", provider_token=None, auto_lookup=False, history_years=1, symbols={})
 
 
-def make_app(root: Path, password_hash: str | None = None):
-    """password_hash None: a hash of PASSWORD. Pass "" to disable sign-in."""
+def make_app(root: Path, password_hash: str | None = None, cookie_secure: bool = False):
+    """password_hash None: a hash of PASSWORD. Pass "" to disable sign-in. cookie_secure: the Secure switch."""
     if password_hash is None:
         password_hash = auth.hash_password(PASSWORD, n=2 ** 10)
-    return create_app(make_cfg(root), password_hash=password_hash, secret=TEST_SECRET)
+    return create_app(make_cfg(root), password_hash=password_hash, secret=TEST_SECRET,
+                      cookie_secure=cookie_secure)
 
 
 def seed(root: Path) -> None:

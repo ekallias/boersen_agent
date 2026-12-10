@@ -8,8 +8,31 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
+from urllib.parse import quote
 
 from ..store import SCHEMA
+
+
+def database_ok(path: Path) -> bool:
+    """True only when agent.db exists and answers a real query. Never creates the file.
+
+    A missing file, a folder, an unreadable file or a file that is not SQLite gives False. (sqlite3 opens
+    a non-database file without error; only a query reveals it.)
+    """
+    try:
+        path = Path(path)
+        if not path.is_file():  # raises PermissionError in an unsearchable folder: handled below
+            return False
+        # Percent-encode the whole path so that '#', '?' or '%' in a folder or file name cannot change the target.
+        uri = "file:" + quote(str(path.resolve()), safe="/") + "?mode=ro"
+        db = sqlite3.connect(uri, uri=True)
+        try:
+            db.execute("PRAGMA schema_version").fetchone()
+        finally:
+            db.close()
+        return True
+    except (OSError, sqlite3.Error):
+        return False
 
 
 def _decode(row: dict | None, field: str = "data") -> dict | None:

@@ -53,7 +53,7 @@ def login_submit(request: Request, password: str = Form(...)):
                                           {"title": "Sign in", "authenticated": False, "error": e.message},
                                           status_code=e.status)
     response = RedirectResponse("/", status_code=303)
-    response.set_cookie(auth.COOKIE, token, httponly=True, samesite="lax", max_age=auth.SESSION_SECONDS, path="/")
+    auth.set_session_cookie(response, token, secure=request.app.state.cookie_secure)
     return response
 
 

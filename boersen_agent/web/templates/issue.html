@@ -24,8 +24,8 @@
 <h2>Newsletter picks</h2>
 {% if i.newsletter_picks %}
 <table>
-  <tr><th>Security</th><th>Newsletter</th><th>Verdict</th><th>Confidence</th><th>Rationale</th></tr>
-  {% for c in i.newsletter_picks %}<tr><td>{{ c.name }}</td><td class="{{ c.action }}">{{ c.action }}</td><td>{{ c.verdict or "" }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
+  <tr><th>Security</th><th>Newsletter</th><th>AI call</th><th>Verdict</th><th>Confidence</th><th>Rationale</th></tr>
+  {% for c in i.newsletter_picks %}<tr><td>{{ c.name }}</td><td class="{{ c.newsletter_rec or '' }}">{{ c.newsletter_rec or "–" }}</td><td class="{{ c.action }}">{{ c.action }}</td><td>{{ c.verdict or "" }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table>
 {% else %}<p class="muted">No newsletter picks.</p>{% endif %}
 

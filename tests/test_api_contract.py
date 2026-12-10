@@ -68,8 +68,11 @@ class ContractTests(ApiTestCase):
         self.assertEqual(keys(body), {"issue_key", "issue_date", "run_date", "created_at", "model", "analysis",
                                       "position_calls", "newsletter_picks", "new_ideas", "regime", "files"})
         self.assertEqual(keys(body["analysis"]), ANALYSIS_KEYS)
-        self.assertEqual(keys(body["newsletter_picks"][0]), CALL_KEYS | {"verdict"})
+        self.assertEqual(keys(body["newsletter_picks"][0]), CALL_KEYS | {"verdict", "newsletter_rec"})
         self.assertEqual(body["newsletter_picks"][0]["verdict"], "confirmed")
+        self.assertEqual(body["newsletter_picks"][0]["newsletter_rec"], "BUY")
+        self.assertEqual(body["newsletter_picks"][0]["action"], "SELL")
+        self.assertIsNone(body["newsletter_picks"][1]["newsletter_rec"])
         self.assertEqual(keys(body["new_ideas"][0]), CALL_KEYS)
 
     def test_archive_shape(self):

@@ -59,8 +59,10 @@ def seed(root: Path) -> None:
         "market_view": {"stance": "cautious", "confidence": 40, "reasoning": "Test."},
         "position_calls": [], "new_ideas": [{"key": "name:testwert", "name": "Testwert", "action": "WATCH",
                                              "confidence": 55, "rationale": "Testidee"}],
-        "newsletter_picks": [{"key": "name:testpick", "name": "Testpick", "action": "BUY", "confidence": 60,
-                              "rationale": "Testpick-Begründung", "verdict": "confirmed"}],
+        "newsletter_picks": [{"key": "name:testpick", "name": "Testpick", "action": "SELL", "confidence": 60,
+                              "rationale": "Testpick-Begründung", "verdict": "confirmed"},
+                             {"key": "name:norec", "name": "Ohneempfehlung", "action": "BUY", "confidence": 45,
+                              "rationale": "Ohne gespeicherte Empfehlung", "verdict": "questionable"}],
     }
     with store.db:
         store.db.execute("INSERT INTO issues VALUES (?,?,?,?,?,?,?)",
@@ -70,7 +72,9 @@ def seed(root: Path) -> None:
     store.save_suggestions(ISSUE_RUN, f"issue:{ISSUE_KEY}", [
         {"key": "name:testwert", "name": "Testwert", "action": "WATCH", "confidence": 55,
          "isin": None, "symbol": None},
-        {"key": "name:testpick", "name": "Testpick", "action": "BUY", "confidence": 60,
+        {"key": "name:testpick", "name": "Testpick", "action": "SELL", "confidence": 60,
+         "isin": None, "symbol": None, "newsletter_rec": "K"},
+        {"key": "name:norec", "name": "Ohneempfehlung", "action": "BUY", "confidence": 45,
          "isin": None, "symbol": None},
     ])
     store.close()

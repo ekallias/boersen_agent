@@ -378,6 +378,31 @@ def security_payload(store: ReadOnlyStore, key: str) -> dict | None:
     }
 
 
+WHATIF_ROW_CLASS = {"stock": "stocks", "bond": "bonds", "cash": "cash", "fund": "funds"}
+
+
+def whatif_payload(store: ReadOnlyStore, stocks: float, bonds: float, cash: float) -> dict:
+    """Display only: the shares that the given stocks/bonds/cash targets would replace, against the latest
+    snapshot's actual shares. Nothing is stored. Funds are shown as they are; they are not a target."""
+    if min(stocks, bonds, cash) < 0:
+        raise ApiError("bad_request", "Targets cannot be negative.")
+    if abs(stocks + bonds + cash - 100) > 0.05:
+        raise ApiError("bad_request", "stocks, bonds and cash must add up to 100.")
+    snap = store.latest_snapshot()
+    values = {"stocks": 0.0, "bonds": 0.0, "cash": 0.0, "funds": 0.0}
+    total = (snap or {}).get("total_eur") or 0.0
+    if snap:
+        for r in store.snapshot_detail(snap["date"]).get("rows", []):
+            cls = WHATIF_ROW_CLASS.get(r.get("asset") or ("cash" if r.get("cash") else ""))
+            if cls and r.get("value_eur"):
+                values[cls] += r["value_eur"]
+    actual = {c: (values[c] / total * 100 if total else None) for c in values}
+    target = {"stocks": float(stocks), "bonds": float(bonds), "cash": float(cash)}
+    delta = {c: (target[c] - actual[c] if actual[c] is not None else None) for c in target}
+    return {"as_of": snap["date"] if snap else None, "target_pct": target, "actual_pct": actual,
+            "delta_pct": delta, "notes": ["Funds are part of the current shares but not of the target."]}
+
+
 def archive_payload(reports: Path, limit: int) -> dict:
     groups: dict[tuple[str, str], dict] = {}
     if reports.is_dir():
@@ -486,6 +511,11 @@ def security(key: str, store: ReadOnlyStore = Depends(get_store)):
     if payload is None:
         raise ApiError("not_found", "No such security.")
     return payload
+
+
+@router.get("/api/strategy/whatif", dependencies=[Depends(require_session)])
+def strategy_whatif(stocks: float, bonds: float, cash: float, store: ReadOnlyStore = Depends(get_store)):
+    return whatif_payload(store, stocks, bonds, cash)
 
 
 @router.get("/api/archive", dependencies=[Depends(require_session)])

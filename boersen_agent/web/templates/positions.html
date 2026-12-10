@@ -18,7 +18,7 @@
 </p>
 
 {% if p.rows %}
-<table>
+<div class="table-wrap"><table>
   <tr><th>Security</th><th>Asset</th><th>Value EUR</th><th>Weight</th><th>P&amp;L</th><th>Call</th><th>Confidence</th><th>Stop</th><th>Distance to stop</th></tr>
   {% for r in p.rows %}
   <tr>
@@ -33,13 +33,13 @@
     <td>{{ "%.1f %%"|format(r.dist_to_stop_pct) if r.dist_to_stop_pct is not none else "–" }}</td>
   </tr>
   {% endfor %}
-</table>
+</table></div>
 {% else %}
 <p class="muted">No positions{% if asset %} in this class{% endif %}.</p>
 {% endif %}
 
 <h2>Strategy</h2>
-<table>
+<div class="table-wrap"><table>
   <tr><th>Bucket</th><th>Actual</th><th>Target</th></tr>
   {% for b, actual in p.strategy.actual_pct.items() %}
   <tr>
@@ -48,7 +48,7 @@
     <td>{{ "%.1f %%"|format(p.strategy.target_pct[b]) if p.strategy.target_pct[b] is not none else "–" }}</td>
   </tr>
   {% endfor %}
-</table>
+</table></div>
 <p class="muted">The funds' stock share counts at {{ "%g"|format(diversified_weight * 100) }} % in the stocks bucket, so the actual column can add up to more than 100 %.</p>
 
 <h2>Strategy what-if</h2>
@@ -61,7 +61,7 @@
 </form>
 {% if whatif_error %}<p class="error">{{ whatif_error }}</p>{% endif %}
 {% if whatif %}
-<table>
+<div class="table-wrap"><table>
   <tr><th>Class</th><th>Actual</th><th>What-if</th><th>Change</th></tr>
   {% for c in ["stocks", "bonds", "cash", "funds"] %}
   <tr>
@@ -71,7 +71,7 @@
     <td>{{ "%+.1f pts"|format(whatif.delta_pct[c]) if whatif.delta_pct.get(c) is not none else "–" }}</td>
   </tr>
   {% endfor %}
-</table>
+</table></div>
 {% for n in whatif.notes %}<p class="muted">{{ n }}</p>{% endfor %}
 {% endif %}
 {% endblock %}

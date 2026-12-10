@@ -15,12 +15,12 @@
 
 <h2>Action cards</h2>
 {% if d.calls %}
-<table>
+<div class="table-wrap"><table>
   <tr><th>Security</th><th>Call</th><th>Rules said</th><th>Confidence</th><th>Rationale</th></tr>
   {% for c in d.calls %}
   <tr><td>{{ c.name }}</td><td>{{ badge(c.action) }}</td><td>{{ c.rule_action or "" }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}{% if c.override_reason %} <span class="muted">({{ c.override_reason }})</span>{% endif %}</td></tr>
   {% endfor %}
-</table>
+</table></div>
 {% else %}
 <p class="muted">No action cards in this brief.</p>
 {% endif %}
@@ -28,12 +28,12 @@
 {{ price_charts(d.calls) }}
 
 <h2>Market regime</h2>
-<table>
+<div class="table-wrap"><table>
   <tr><th>Component</th><th>Computed</th><th>Newsletter</th><th>Source</th><th>Diverges</th></tr>
   {% for r in d.regime %}
   <tr><td>{{ r.label }}</td><td>{{ r.now }}</td><td>{{ r.newsletter }}</td><td>{{ r.source_label }}</td><td>{{ "yes" if r.diverges else "no" }}</td></tr>
   {% endfor %}
-</table>
+</table></div>
 
 <h2>Files</h2>
 {% for f in d.files %}<a class="button" href="{{ f.url }}">{{ f.kind | upper }}</a>{% else %}<p class="muted">No report files for this date.</p>{% endfor %}

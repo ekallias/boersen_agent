@@ -17,26 +17,26 @@
 
 <h2>Your positions</h2>
 {% if i.position_calls %}
-<table>
+<div class="table-wrap"><table>
   <tr><th>Security</th><th>Call</th><th>Rules said</th><th>Confidence</th><th>Rationale</th></tr>
   {% for c in i.position_calls %}<tr><td>{{ c.name }}</td><td>{{ badge(c.action) }}</td><td>{{ c.rule_action or "" }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
-</table>
+</table></div>
 {% else %}<p class="muted">No position calls.</p>{% endif %}
 
 <h2>Newsletter picks</h2>
 {% if i.newsletter_picks %}
-<table>
+<div class="table-wrap"><table>
   <tr><th>Security</th><th>Newsletter</th><th>AI call</th><th>Verdict</th><th>Confidence</th><th>Rationale</th></tr>
   {% for c in i.newsletter_picks %}<tr><td>{{ c.name }}</td><td>{% if c.newsletter_rec %}{{ badge(c.newsletter_rec) }}{% else %}–{% endif %}</td><td>{{ badge(c.action) }}</td><td>{{ c.verdict or "" }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
-</table>
+</table></div>
 {% else %}<p class="muted">No newsletter picks.</p>{% endif %}
 
 <h2>New ideas</h2>
 {% if i.new_ideas %}
-<table>
+<div class="table-wrap"><table>
   <tr><th>Security</th><th>Call</th><th>Confidence</th><th>Rationale</th></tr>
   {% for c in i.new_ideas %}<tr><td>{{ c.name }}</td><td>{{ badge(c.action) }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
-</table>
+</table></div>
 {% else %}<p class="muted">No new ideas.</p>{% endif %}
 
 {{ price_charts((i.position_calls or []) + (i.newsletter_picks or []) + (i.new_ideas or [])) }}

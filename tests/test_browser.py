@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 from fastapi.testclient import TestClient
 
 from tests import web_support as ws
-from tests.browser_support import SIGNED_IN_PAGES, STOCK_ISIN, LiveServer, seed_all
+from tests.browser_support import NOT_FOUND_PAGE, SIGNED_IN_PAGES, STOCK_ISIN, LiveServer, seed_all
 
 try:
     from playwright.sync_api import sync_playwright
@@ -52,9 +52,9 @@ class BrowserTestCase(unittest.TestCase):
         if hasattr(cls, "root"):
             ws.cleanup(cls.root)
 
-    def open_context(self):
+    def open_context(self, width=1280, height=800):
         """A browser context whose requests are recorded; requests to any other host are blocked."""
-        context = self.browser.new_context(viewport={"width": 1280, "height": 800})
+        context = self.browser.new_context(viewport={"width": width, "height": height})
         self.addCleanup(context.close)
         seen = {"errors": [], "external": [], "urls": []}
 
@@ -141,6 +141,46 @@ class PageBrowserTests(BrowserTestCase):
         self.assertEqual(seen["external"], [], "requests to another host")
         self.assertFalse([p for p in seen["urls"] if p.startswith("/api/reports/")],
                          "a stored report file was requested by a page")
+
+
+PHONE_WIDTH, PHONE_HEIGHT = 390, 844
+
+
+class PhoneLayoutBrowserTests(BrowserTestCase):
+    """At phone width (#64) no page is wider than the screen, Sign out is whole and on screen, charts fit,
+    and each table scrolls inside its own box. The data includes position rows, a long stock name and
+    a what-if result (browser_support.seed_all)."""
+
+    def test_every_page_fits_the_phone_width(self):
+        pages = [("sign-in", "/login")] + SIGNED_IN_PAGES + [NOT_FOUND_PAGE]
+        for name, path in pages:
+            with self.subTest(page=name):
+                context, seen = self.open_context(PHONE_WIDTH, PHONE_HEIGHT)
+                page = context.new_page()
+                self.watch(page, seen)
+                if name != "sign-in":
+                    self.sign_in(page)
+                page.goto(self.server.url + path)
+                page.wait_for_load_state("networkidle")
+                width = page.evaluate("document.documentElement.scrollWidth")
+                self.assertLessEqual(width, PHONE_WIDTH, f"{name}: the page is {width} px wide")
+                charts_fit = page.evaluate(
+                    "Array.from(document.querySelectorAll('.chart')).every(e => e.getBoundingClientRect().right <= window.innerWidth)")
+                self.assertTrue(charts_fit, f"{name}: a price chart is wider than the screen")
+                tables_scroll = page.evaluate(
+                    "Array.from(document.querySelectorAll('.table-wrap')).every(e => getComputedStyle(e).overflowX === 'auto')")
+                self.assertTrue(tables_scroll, f"{name}: a table is not in a sideways-scrolling box")
+                if page.locator("header button").count():
+                    button = page.locator("header button").bounding_box()
+                    self.assertGreaterEqual(button["x"], 0, f"{name}: Sign out starts off screen")
+                    self.assertLessEqual(button["x"] + button["width"], PHONE_WIDTH,
+                                         f"{name}: Sign out ends off screen")
+                    self.assertLess(button["height"], 40, f"{name}: Sign out is on more than one line")
+                errors = seen["errors"]
+                if name == NOT_FOUND_PAGE[0]:  # the 404 answer of this page is the expected one
+                    errors = [e for e in errors if "404" not in e and "Failed to load resource" not in e]
+                self.assertEqual(errors, [], f"{name}: console or network errors")
+                context.close()
 
 
 class SignedInPagesServeTests(unittest.TestCase):

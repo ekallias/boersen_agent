@@ -13,10 +13,10 @@
   <button type="submit">Filter</button>
 </form>
 {% if s["items"] %}
-<table>
+<div class="table-wrap"><table>
   <tr><th>Name</th><th>ISIN</th><th>Sector</th><th>Lists</th></tr>
   {% for i in s["items"] %}<tr><td><a href="/stocks/{{ i.key | urlencode }}">{{ i.name }}</a></td><td>{{ i.isin or "–" }}</td><td>{{ i.sector or "–" }}</td><td>{{ i.lists | join(", ") }}</td></tr>{% endfor %}
-</table>
+</table></div>
 {% else %}<p class="muted">No stock matches.</p>{% endif %}
 {% else %}<p class="muted">No newsletter issue has been ingested yet.</p>{% endif %}
 {% endblock %}

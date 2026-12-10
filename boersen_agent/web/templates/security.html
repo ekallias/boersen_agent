@@ -23,17 +23,17 @@
 
 <h2>Universe</h2>
 {% if s.universe %}
-<table>
+<div class="table-wrap"><table>
   <tr><th>RS</th><th>KUV</th><th>KBV</th><th>List</th></tr>
   <tr><td>{{ s.universe.rs if s.universe.rs is not none else "–" }}</td><td>{{ s.universe.kuv if s.universe.kuv is not none else "–" }}</td><td>{{ s.universe.kbv if s.universe.kbv is not none else "–" }}</td><td>{{ s.universe.list or "–" }}</td></tr>
-</table>
+</table></div>
 {% else %}<p class="muted">No universe data stored for this security.</p>{% endif %}
 
 <h2>History</h2>
 {% if s.history %}
-<table>
+<div class="table-wrap"><table>
   <tr><th>Run</th><th>Scope</th><th>Call</th><th>Confidence</th></tr>
   {% for h in s.history %}<tr><td>{{ h.run_date }}</td><td>{{ h.scope }}</td><td>{{ badge(h.action) }}</td><td>{{ h.confidence if h.confidence is not none else "" }}</td></tr>{% endfor %}
-</table>
+</table></div>
 {% else %}<p class="muted">No earlier calls.</p>{% endif %}
 {% endblock %}

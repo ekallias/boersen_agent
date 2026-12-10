@@ -83,8 +83,24 @@ class PositionsApiTests(PositionsTestCase):
         self.assertEqual(actual["unclassified"], 20.0)
         self.assertEqual(actual["safe"], 30.0)   # bond 200 + cash 100
         self.assertEqual(actual["high_risk"], 0.0)
-        self.assertEqual(strategy["target_pct"], {"high_risk": 10.0, "stocks": 40.0, "diversified": 0.0,
-                                                  "safe": 50.0, "unclassified": 0.0})
+        self.assertEqual(strategy["target_pct"], {"high_risk": 10.0, "stocks": 40.0, "diversified": None,
+                                                  "safe": 50.0, "unclassified": None})
+
+    def test_configured_zero_target_is_zero_and_missing_target_is_null(self):
+        self.seed_snapshot()
+        self.client.app.state.cfg.strategy_targets = {"high_risk": 0.0, "stocks": 50.0, "safe": 50.0}
+        target = self.client.get("/api/positions").json()["strategy"]["target_pct"]
+        self.assertEqual(target, {"high_risk": 0.0, "stocks": 50.0, "diversified": None,
+                                  "safe": 50.0, "unclassified": None})
+
+    def test_empty_database_gives_null_targets_for_buckets_without_one(self):
+        Store(self.root / "data" / "agent.db").close()  # schema only: no snapshot, no analysis
+        fresh = TestClient(ws.make_app(self.root))
+        fresh.post("/login", data={"password": ws.PASSWORD})
+        strategy = fresh.get("/api/positions").json()["strategy"]
+        self.assertEqual(strategy["target_pct"], {"high_risk": 10.0, "stocks": 40.0, "diversified": None,
+                                                  "safe": 50.0, "unclassified": None})
+        self.assertEqual(set(strategy["target_pct"]), {"high_risk", "stocks", "diversified", "safe", "unclassified"})
 
     def test_stocks_share_counts_the_funds_weighted_stock_share(self):
         self.seed_snapshot(rows=fund_with_stock_exposure())
@@ -204,6 +220,39 @@ class PositionsPageTests(PositionsTestCase):
         text = self.client.get("/positions").text
         self.assertIn("counts at 50 % in the stocks bucket", text)
         self.assertIn("60.0 %", text)
+
+    def target_cells(self, text):
+        """Target cell of each bucket in the Strategy table, keyed by bucket name."""
+        cells = {}
+        for bucket, target in re.findall(r"<tr>\s*<td>(\w+)</td>\s*<td>[^<]*</td>\s*<td>([^<]*)</td>", text):
+            cells.setdefault(bucket, target)  # the Strategy table comes first; the what-if table follows
+        return cells
+
+    def test_page_shows_dash_for_buckets_without_a_target(self):
+        self.seed_snapshot()
+        cells = self.target_cells(self.client.get("/positions").text)
+        self.assertEqual(cells["diversified"], "–")
+        self.assertEqual(cells["unclassified"], "–")
+        self.assertEqual(cells["stocks"], "40.0 %")
+        self.assertEqual(cells["high_risk"], "10.0 %")
+        self.assertEqual(cells["safe"], "50.0 %")
+
+    def test_page_shows_zero_percent_for_a_configured_zero_target(self):
+        self.seed_snapshot()
+        self.client.app.state.cfg.strategy_targets = {"high_risk": 0.0, "stocks": 50.0, "safe": 50.0}
+        cells = self.target_cells(self.client.get("/positions").text)
+        self.assertEqual(cells["high_risk"], "0.0 %")
+        self.assertEqual(cells["diversified"], "–")
+
+    def test_empty_database_page_renders_with_dash_targets(self):
+        Store(self.root / "data" / "agent.db").close()  # schema only: no snapshot, no analysis
+        fresh = TestClient(ws.make_app(self.root))
+        fresh.post("/login", data={"password": ws.PASSWORD})
+        r = fresh.get("/positions")
+        self.assertEqual(r.status_code, 200)
+        cells = self.target_cells(r.text)
+        self.assertEqual(cells["diversified"], "–")
+        self.assertEqual(cells["unclassified"], "–")
 
     def test_nav_links_to_positions(self):
         self.seed_snapshot()

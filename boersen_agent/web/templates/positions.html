@@ -43,7 +43,7 @@
   <tr>
     <td>{{ b }}</td>
     <td>{{ "%.1f %%"|format(actual) if actual is not none else "–" }}</td>
-    <td>{{ "%.1f %%"|format(p.strategy.target_pct[b]) }}</td>
+    <td>{{ "%.1f %%"|format(p.strategy.target_pct[b]) if p.strategy.target_pct[b] is not none else "–" }}</td>
   </tr>
   {% endfor %}
 </table>

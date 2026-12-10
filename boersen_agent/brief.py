@@ -91,19 +91,31 @@ def chip(c: dict) -> str:
             f'font-size: 12.5px; font-weight: 600">{sign} {esc(c["text"])}</div>')
 
 
+def stop_distance(value) -> tuple[float | None, str]:
+    """The distance above the stop and its caption; an unknown distance (None) shows as a dash, not as 0."""
+    if value is None:
+        return None, "–"
+    pct = float(value)
+    return pct, f"{'+' if pct >= 0 else '−'}{abs(pct):g}%"
+
+
 def action_row(a: dict, labels: dict) -> str:
     is_sell = a["action"].upper() == "SELL"
-    pct = float(a.get("above_stop_pct") or 0)
+    pct, shown = stop_distance(a.get("above_stop_pct"))
     if is_sell:
         fill, tone = RED, RED
         badge_bg, badge_fg = RED, "#FFFFFF"
-    elif pct < 15:
+    elif pct is not None and pct < 15:
         fill, tone = AMBER, "#8A5700"
         badge_bg, badge_fg = "#F1DFB8", "#5E3C00"
     else:
         fill, tone = NAVY, INK
         badge_bg, badge_fg = "#F1DFB8", "#5E3C00"
-    width = max(2.0, min(pct / 40 * 100, 100))
+    if pct is None:
+        tone, bar = MUTED, ""
+    else:
+        width = max(2.0, min(pct / 40 * 100, 100))
+        bar = f'<div style="width: {width:.2f}%; height: 8px; background: {fill}"></div>'
     if a.get("closes"):
         label = f'{labels["weekly_closes"]} {a["name"]}, {a["closes"][-1]:g}, stop {a["stops"][-1]:g}'
         spark = sparkline(a["closes"], a["stops"], a.get("today"), colour=fill, label=label, dates=a.get("dates"))
@@ -126,9 +138,9 @@ def action_row(a: dict, labels: dict) -> str:
         f'<div style="display: flex; flex-direction: column; gap: 6px">'
         f"{spark}"
         f'<div style="display: flex; justify-content: space-between; font-size: 12px">'
-        f'<span style="color: {MUTED}">{esc(labels["above_stop"])}</span><span style="font-weight: 600; color: {tone}">{'+' if pct >= 0 else '−'}{abs(pct):g}%</span></div>'
+        f'<span style="color: {MUTED}">{esc(labels["above_stop"])}</span><span style="font-weight: 600; color: {tone}">{shown}</span></div>'
         f'<div style="height: 8px; background: {TRACK}; border-radius: 4px; overflow: hidden">'
-        f'<div style="width: {width:.2f}%; height: 8px; background: {fill}"></div></div>'
+        f'{bar}</div>'
         f'<div style="font-size: 12px; color: {MUTED}">{esc(a["caption"])}</div>'
         f"</div>"
         f"</div>")
@@ -392,7 +404,7 @@ def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total
                    if price is not None and stop is not None else _("No live price"))
         actions.append({
             "action": code, "confidence": confidence, "name": nice_name(s.name), "sub": sub,
-            "text": text, "override": override, "above_stop_pct": round(dist, 1) if dist is not None else 0,
+            "text": text, "override": override, "above_stop_pct": round(dist, 1) if dist is not None else None,
             "caption": caption, "today": price if closes else None,
             "closes": closes, "stops": stops, "dates": dates, "averages": pricechart.window_averages(full, CHART_WEEKS) if full else None, "key": s.key,
         })

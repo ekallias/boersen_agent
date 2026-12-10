@@ -80,18 +80,20 @@ def _chip(c: dict) -> str:
 
 def _action(a: dict, labels: dict) -> str:
     is_sell = a["action"].upper() == "SELL"
-    pct = float(a.get("above_stop_pct") or 0)
+    pct, shown = brief.stop_distance(a.get("above_stop_pct"))
     if is_sell:
         fill, tone = RED, RED
         badge_bg, badge_fg = RED, "#FFFFFF"
-    elif pct < 15:
+    elif pct is not None and pct < 15:
         fill, tone = AMBER, "#8A5700"
         badge_bg, badge_fg = "#F1DFB8", "#5E3C00"
     else:
         fill, tone = NAVY, INK
         badge_bg, badge_fg = "#F1DFB8", "#5E3C00"
-    bar_pct = max(2.0, min(pct / 40 * 100, 100))
-    sign = "+" if pct >= 0 else "−"
+    if pct is None:
+        tone, bar_pct = MUTED, 0.0
+    else:
+        bar_pct = max(2.0, min(pct / 40 * 100, 100))
     override = (f'<div style="color: {RED}; font-size: 12px; font-weight: 700; margin-top: 2px">'
                 f'⚠ {esc(a["override"])}</div>' if a.get("override") else "")
     return (
@@ -107,7 +109,7 @@ def _action(a: dict, labels: dict) -> str:
         f'<div style="color: {BODY}; margin: 6px 0 10px">{esc(a["text"])}</div>'
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
         f'<td style="font-size: 12px; color: {MUTED}">{esc(labels["above_stop"])}</td>'
-        f'<td align="right" style="font-size: 12px; font-weight: 700; color: {tone}">{sign}{abs(pct):g}%</td>'
+        f'<td align="right" style="font-size: 12px; font-weight: 700; color: {tone}">{shown}</td>'
         f"</tr></table>"
         f'<div style="margin: 4px 0 4px">{_bar(bar_pct, fill)}</div>'
         f'<div style="font-size: 12px; color: {MUTED}">{esc(a["caption"])}</div>'

@@ -11,6 +11,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
+from fastapi.testclient import TestClient
+
 from boersen_agent import agent as agent_mod
 from boersen_agent import chart_data, cli, config, marketdata
 from boersen_agent.agent import Agent
@@ -21,6 +23,7 @@ from boersen_agent.rebuild import CachedMarket, rebuild_issue_charts
 from boersen_agent.store import Store
 from boersen_agent.web.api import daily_payload, issue_payload, positions_payload
 from boersen_agent.web.store_ro import ReadOnlyStore
+from tests import web_support as ws
 from tests.helpers import write_csv
 
 END = date(2026, 11, 5)
@@ -420,3 +423,38 @@ class GermanReports(AgentEndToEnd):
         self.assertIn("**Test headline**", md)
         self.assertIn("test rationale for Testwerk", md)
         self.assertIn("German (Deutsch)", ai.requests[0]["system"][0]["text"])
+
+
+class UnknownStopDistance(unittest.TestCase):
+    """A holding with too little price history has no distance to the stop: stored as null, printed as a dash."""
+
+    setUp, tearDown, run_agent = AgentEndToEnd.setUp, AgentEndToEnd.tearDown, AgentEndToEnd.run_agent
+
+    def test_unknown_distance_is_stored_as_null_and_printed_as_a_dash(self):
+        write_csv(self.cfg.data_dir / "csv", "BSP", back_series(20, lambda i: 60))
+        self.cfg.email_enabled, self.cfg.email_daily_format = True, "html"
+        with mock.patch.object(agent_mod.mailer, "send_report"):
+            paths = self.run_agent(FakeAI())
+
+        cards = {it["key"]: it["data"] for it in self.store.chart_inputs("2026-11-05", "daily")
+                 if it["kind"] == "brief_action"}
+        card = cards["US0000000009"]
+        self.assertEqual(card["caption"], "No live price")
+        self.assertIsNone(card["above_stop_pct"])
+
+        stem = self.cfg.reports_dir / "2026-11-05_daily-brief"
+        for html, shown in ((Path(f"{stem}.html"), r"Above stop</span><span [^>]*>–</span>"),
+                            (Path(f"{stem}-email.html"), r"Above stop</td><td [^>]*>–</td>")):
+            text = html.read_text(encoding="utf-8")
+            self.assertRegex(text, shown, html.name)
+            self.assertNotIn("+0%", text, html.name)
+        pdf = subprocess.run(["pdftotext", "-layout", str(paths[-1]), "-"], capture_output=True,
+                             text=True, check=True).stdout
+        self.assertRegex(pdf, r"Above stop +–")
+        self.assertNotIn("+0%", pdf)
+
+        client = TestClient(ws.make_app(Path(self.tmp.name)))
+        client.post("/login", data={"password": ws.PASSWORD})
+        page = client.get("/daily/2026-11-05")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Price charts", page.text)

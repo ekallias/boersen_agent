@@ -206,6 +206,51 @@ class ReportFileTests(ApiTestCase):
         self.assert_error(self.client.get("/api/reports/2030-01-01_daily-brief.pdf"), 404, "not_found")
 
 
+class IssueNewsletterRecTests(ApiTestCase):
+    """The issue's newsletter recommendation (stored K/H/V) next to the AI call (issue #44)."""
+
+    def setUp(self):
+        super().setUp()
+        ws.seed(self.root)
+
+    def picks(self):
+        return {p["name"]: p for p in self.client.get(f"/api/issues/{ws.ISSUE_KEY}").json()["newsletter_picks"]}
+
+    def pick_cells(self, html, name):
+        row = next(r for r in re.findall(r"<tr>(.*?)</tr>", html, re.S) if f"<td>{name}</td>" in r)
+        return re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)
+
+    def test_payload_gives_the_stored_recommendation_and_keeps_the_ai_call(self):
+        self.login()
+        picks = self.picks()
+        self.assertEqual(picks["Testpick"]["newsletter_rec"], "BUY")
+        self.assertEqual(picks["Testpick"]["action"], "SELL")
+        self.assertIsNone(picks["Ohneempfehlung"]["newsletter_rec"])
+        self.assertEqual(picks["Ohneempfehlung"]["action"], "BUY")
+
+    def test_stored_codes_map_like_the_report(self):
+        self.login()
+        store = Store(self.root / "data" / "agent.db")
+        store.save_suggestions(ws.ISSUE_RUN, f"issue:{ws.ISSUE_KEY}", [
+            {"key": "name:testpick", "name": "Testpick", "action": "SELL", "confidence": 60,
+             "isin": None, "symbol": None, "newsletter_rec": "H"},
+            {"key": "name:norec", "name": "Ohneempfehlung", "action": "BUY", "confidence": 45,
+             "isin": None, "symbol": None, "newsletter_rec": "V"}])
+        store.close()
+        picks = self.picks()
+        self.assertEqual(picks["Testpick"]["newsletter_rec"], "HOLD")
+        self.assertEqual(picks["Ohneempfehlung"]["newsletter_rec"], "SELL")
+
+    def test_page_shows_newsletter_and_ai_call_side_by_side(self):
+        self.login()
+        html = self.client.get(f"/issues/{ws.ISSUE_KEY}").text
+        self.assertIn("<th>AI call</th>", html)
+        cells = self.pick_cells(html, "Testpick")
+        self.assertEqual((cells[1], cells[2]), ("BUY", "SELL"))
+        cells = self.pick_cells(html, "Ohneempfehlung")
+        self.assertEqual((cells[1], cells[2]), ("–", "BUY"))
+
+
 class PageTests(ApiTestCase):
     def test_pages_redirect_to_login_without_session(self):
         for path in ("/", "/archive", "/daily/2026-11-05", "/issues/2026-22"):

@@ -253,6 +253,10 @@ def daily_payload(store: ReadOnlyStore, reports: Path, run_date: str) -> dict | 
     }
 
 
+# Stored newsletter recommendation -> label, as the report maps it (weekly.py REC_TAG).
+NEWSLETTER_REC_LABEL = {"K": "BUY", "H": "HOLD", "V": "SELL"}
+
+
 def issue_payload(store: ReadOnlyStore, reports: Path, issue_key: str) -> dict | None:
     iss = store.issue(issue_key)
     if iss is None:
@@ -275,6 +279,9 @@ def issue_payload(store: ReadOnlyStore, reports: Path, issue_key: str) -> dict |
     for c in data.get("newsletter_picks", []):
         out = _call(c["key"], c, sugg.get(c["key"]), chart.get(c["key"]))
         out["verdict"] = c.get("verdict")
+        # The newsletter's own recommendation, stored with the issue run's suggestion (no new analysis).
+        stored = ((sugg.get(c["key"]) or {}).get("detail") or {}).get("newsletter_rec")
+        out["newsletter_rec"] = NEWSLETTER_REC_LABEL.get(stored)
         picks.append(out)
     return {
         "issue_key": iss["issue_key"], "issue_date": iss["issue_date"], "run_date": run if a else None,

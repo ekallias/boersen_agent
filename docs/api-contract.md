@@ -137,7 +137,10 @@ Newest first. Without `scope`, both.
   issue_key, issue_date, run_date: string | null, created_at: string | null, model: string | null
   analysis: Analysis | null         // null if the issue was ingested but no analysis was run
   position_calls: Call[]
-  newsletter_picks: (Call & { verdict: "confirmed"|"questionable"|"contradicted" })[]
+  newsletter_picks: (Call & { verdict: "confirmed"|"questionable"|"contradicted",
+                              newsletter_rec: "BUY"|"HOLD"|"SELL"|null })[]
+  // newsletter_rec: the newsletter's own recommendation (stored K/H/V, as the report maps it); null if none is stored.
+  // Call.action is the AI's call, which can differ from newsletter_rec.
   new_ideas: Call[]
   regime: RegimeRow[]
   files: ReportFile[]

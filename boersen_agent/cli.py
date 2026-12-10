@@ -52,7 +52,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("rebuild-charts", help="store the web view's chart data for an issue run that has none "
                                               "(from the database only: no downloads, no analysis)")
     p.add_argument("issue", nargs="?", help="issue key like 2026-22 (default: latest)")
-    p.add_argument("--force", action="store_true", help="replace chart data that is already stored")
+    p.add_argument("--force", action="store_true", help="replace stored chart data (needs the issue key, never drops a chart; "
+                                                      "back up the database first)")
 
     pp = sub.add_parser("portfolio", help="portfolio commands")
     ps = pp.add_subparsers(dest="pcmd", required=True)

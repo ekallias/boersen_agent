@@ -16,7 +16,7 @@ from boersen_agent.agent import Agent
 from boersen_agent.marketdata import CSVProvider, Market
 from boersen_agent.newsletter import Issue
 from boersen_agent.portfolio import import_csv
-from boersen_agent.rebuild import rebuild_issue_charts
+from boersen_agent.rebuild import CachedMarket, rebuild_issue_charts
 from boersen_agent.store import Store
 from boersen_agent.web.api import issue_payload
 from boersen_agent.web.store_ro import ReadOnlyStore
@@ -154,10 +154,10 @@ class AgentEndToEnd(unittest.TestCase):
         self.store.close()
         self.tmp.cleanup()
 
-    def run_agent(self, ai=None, hour=18):
+    def run_agent(self, ai=None, hour=18, day=5):
         with mock.patch.dict(marketdata.RATE_SOURCES, rates()), \
              mock.patch.object(agent_mod, "parse_pdf", return_value=issue()):
-            a = Agent(self.cfg, self.store, self.market, self.pl, datetime(2026, 11, 5, hour, 0), ai_client=ai)
+            a = Agent(self.cfg, self.store, self.market, self.pl, datetime(2026, 11, day, hour, 0), ai_client=ai)
             return a.run()
 
     def test_run_ingests_once_and_writes_pdf_reports_with_ai(self):
@@ -231,12 +231,20 @@ class AgentEndToEnd(unittest.TestCase):
         self.assertTrue(loaded["regime"])
 
     def test_rebuild_restores_the_chart_inputs_of_an_issue_run(self):
-        self.run_agent(FakeAI())
-        scope, run = "issue:2026-22", "2026-11-05"
+        self.run_agent(FakeAI(), day=7)  # a Saturday: the run's own week is final and charted
+        scope, run, last_close = "issue:2026-22", "2026-11-07", END.isoformat()
         original = self.store.chart_inputs(run, scope)
+        self.assertIn(("stock_series", "US0000000009"), {(it["kind"], it["key"]) for it in original})
         self.store.save_chart_inputs(run, scope, [])  # the state a run without chart storage left behind
         # data that arrived after the run must not show up in the rebuilt charts
-        self.store.save_prices("csv:TW.SW", [("2026-11-12", 999.0)], "2026-11-12")
+        later = ["2026-11-13", "2026-11-20"]
+        for series in ("csv:^GSPC", "csv:^GDAXI", "csv:^IXIC", "csv:^DJU", "csv:BZ=F", "csv:EURUSD=X",
+                       "FRED:DGS10", "FRED:DGS1", "BBK:UMLAUFRENDITE", "ECB:EURIBOR12M"):
+            self.assertTrue(self.store.prices(series), series)
+            self.store.save_prices(series, [(day, 0.5) for day in later], later[-1])
+        # nor a revised or late close dated before the run: the charts end on the price the run saw
+        self.assertEqual(self.store.prices("csv:BSP")[-1][0], last_close)
+        self.store.save_prices("csv:BSP", [(last_close, 999.0), ("2026-11-06", 998.0), (later[0], 997.0)], later[-1])
         self.store.save_issue(issue(24, "2026-11-23"), None, "2026-11-23T08:00:00")
         before = list(self.store.db.iterdump())
 
@@ -267,10 +275,42 @@ class AgentEndToEnd(unittest.TestCase):
         toml.write_text('[paths]\ndata_dir = "data"\n[market]\nprovider = "csv"\n')
         out = io.StringIO()
         with redirect_stdout(out):
-            self.assertEqual(cli.main(["--config", str(toml), "rebuild-charts", "--force"]), 0)
+            self.assertEqual(cli.main(["--config", str(toml), "rebuild-charts", "2026-22", "--force"]), 0)
         self.assertGreater(json.loads(out.getvalue())["items"], 0)
         with self.assertRaisesRegex(ValueError, "unknown issue"):
             rebuild_issue_charts(self.cfg, self.store, provider, "1999-01")
+
+    def test_rebuild_force_needs_the_issue_key_and_never_drops_a_chart(self):
+        self.run_agent(FakeAI())
+        scope, run, provider = "issue:2026-22", "2026-11-05", self.market.provider
+        original = self.store.chart_inputs(run, scope)
+        with self.assertRaisesRegex(ValueError, "back up"):
+            rebuild_issue_charts(self.cfg, self.store, provider, force=True)
+        self.store.db.execute("DELETE FROM prices WHERE series='csv:BSP'")  # a thinner price cache
+        with self.assertRaisesRegex(ValueError, "would lose"):
+            rebuild_issue_charts(self.cfg, self.store, provider, "2026-22", force=True)
+        self.assertEqual(self.store.chart_inputs(run, scope), original)
+
+    def test_rebuild_skips_a_friday_run_whose_time_is_unknown(self):
+        self.run_agent(FakeAI())
+        scope, friday = "issue:2026-22", "2026-11-06"
+        self.store.db.execute("UPDATE suggestions SET run_date=? WHERE scope=?", (friday, scope))
+        self.store.db.execute("DELETE FROM analyses")
+        with self.assertRaisesRegex(ValueError, "week may not have closed"):
+            rebuild_issue_charts(self.cfg, self.store, self.market.provider, "2026-22")
+        self.assertEqual(self.store.chart_inputs(friday, scope), [])
+        # on any other day the time does not decide anything, so a run without analysis is rebuilt
+        self.store.db.execute("UPDATE suggestions SET run_date='2026-11-07' WHERE scope=?", (scope,))
+        result = rebuild_issue_charts(self.cfg, self.store, self.market.provider, "2026-22")
+        self.assertGreater(result["items"], 0)
+
+    def test_cached_market_cannot_reach_the_provider(self):
+        market = CachedMarket(self.store, "csv", 3, END, {})
+        self.assertIsNone(market.quote("TW.SW"))
+        self.assertIsNone(market.asset_allocation("TW.SW"))
+        self.assertEqual(market.history("TW.SW"), [])  # nothing cached, and nothing fetched
+        self.assertEqual(market.errors, [])
+        self.assertIsNone(self.store.fetched_on("csv:TW.SW"))
 
     def test_chart_storage_failure_does_not_stop_the_report(self):
         with mock.patch.object(chart_data, "save", side_effect=RuntimeError("disk full")):

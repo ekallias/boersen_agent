@@ -19,6 +19,10 @@ REFUSED_HOSTS = [
     "0.0",
     "::ffff:0.0.0.0",
     "*",
+    "＊",  # fullwidth asterisk U+FF0A: resolves like `*`
+    "﹡",  # small asterisk U+FE61: resolves like `*`
+    "*­",  # `*` with a soft hyphen (U+00AD) after it
+    "*​",  # `*` with a zero-width space (U+200B) after it
     "０.０.０.０",  # fullwidth digits: the resolver reads them as 0.0.0.0
     "0。0。0。0",  # ideographic full stop: the same address
 ]
@@ -106,6 +110,12 @@ class RefusalFunctionTests(unittest.TestCase):
         infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
         with mock.patch("socket.getaddrinfo", return_value=infos):
             self.assertIsNone(web_cli.refusal("lan.example"))
+
+    def test_host_is_resolved_for_a_bind_with_a_port(self):
+        # Same arguments asyncio uses for a bind: port 0 and AI_PASSIVE. Port None would not resolve `*`.
+        with mock.patch("socket.getaddrinfo", wraps=socket.getaddrinfo) as lookup:
+            web_cli.refusal("*")
+        lookup.assert_called_once_with("*", 0, type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE)
 
     def test_host_that_does_not_resolve_is_not_refused(self):
         # The server cannot bind to it either, so it fails on its own with a non-zero exit.

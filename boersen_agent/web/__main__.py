@@ -34,13 +34,12 @@ def refusal(host: str) -> str | None:
 def _all_interfaces(text: str) -> bool:
     """True when the server would bind an all-interfaces address for this host.
 
-    The host is resolved the way asyncio resolves it for a bind (AI_PASSIVE), so `*`, fullwidth digits,
-    the ideographic full stop and short forms such as `0` are all judged by the address they really bind.
+    The host is resolved the way asyncio resolves it for a bind (AI_PASSIVE, with a port), so `*`, fullwidth
+    and other look-alikes, the ideographic full stop and short forms such as `0` are judged by the address
+    they really bind.
     """
-    if text == "*":
-        return True
     try:
-        infos = socket.getaddrinfo(text, None, type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE)
+        infos = socket.getaddrinfo(text, 0, type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE)
     except (OSError, ValueError):
         return False  # does not resolve: the server cannot start on it either
     return any(_unspecified(info[4][0]) for info in infos)

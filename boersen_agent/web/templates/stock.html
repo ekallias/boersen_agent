@@ -7,7 +7,7 @@
 
 <h2>Dispo list</h2>
 {% if s.dispo %}
-<table>
+<div class="table-wrap"><table>
   <tr><th>List</th><td>{{ s.dispo.list or "–" }}</td></tr>
   <tr><th>Sector</th><td>{{ s.dispo.sector or "–" }}</td></tr>
   <tr><th>Recommendation</th><td>{{ s.dispo.rec or "–" }}</td></tr>
@@ -16,18 +16,18 @@
   <tr><th>Price in issue {{ s.issue_date }}</th><td>{{ num(s.dispo.price_in_issue) }}</td></tr>
   <tr><th>KGV</th><td>{{ num(s.dispo.kgv) }}</td></tr>
   <tr><th>9-month stop</th><td>{{ num(s.dispo.stop_9m) }}</td></tr>
-</table>
+</table></div>
 {% else %}<p class="muted">Not on the Dispo list in this issue.</p>{% endif %}
 
 <h2>RS list</h2>
 {% if s.universe %}
-<table>
+<div class="table-wrap"><table>
   <tr><th>List</th><td>{{ s.universe.list or "–" }}</td></tr>
   <tr><th>Rank in list</th><td>{{ s.universe.list_rank if s.universe.list_rank is not none else "–" }}</td></tr>
   <tr><th>RS</th><td>{{ num(s.universe.rs) }}</td></tr>
   <tr><th>HT</th><td>{{ s.universe.ht or "–" }}</td></tr>
   <tr><th>KUV</th><td>{{ num(s.universe.kuv) }}</td></tr>
   <tr><th>KBV</th><td>{{ num(s.universe.kbv) }}</td></tr>
-</table>
+</table></div>
 {% else %}<p class="muted">No RS list row has this exact full name in this issue.</p>{% endif %}
 {% endblock %}

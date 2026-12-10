@@ -26,9 +26,17 @@ main { max-width: 1100px; margin: 0 auto; padding: 24px 24px 48px; }
 .eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #5B616B;
   margin: 0 0 6px; }
 h1 { font-family: 'Fraunces', Georgia, serif; font-weight: 500; font-size: 32px; line-height: 1.1; color: #14171C;
-  margin: 0 0 14px; padding-bottom: 10px; border-bottom: 2px solid #14171C; }
+  margin: 0 0 14px; padding-bottom: 10px; border-bottom: 2px solid #14171C; overflow-wrap: anywhere; }
 h2 { font-family: 'Fraunces', Georgia, serif; font-weight: 500; font-size: 20px; line-height: 1.2; color: #14171C;
-  margin: 30px 0 10px; padding-bottom: 6px; border-bottom: 2px solid #14171C; }
+  margin: 30px 0 10px; padding-bottom: 6px; border-bottom: 2px solid #14171C; overflow-wrap: anywhere; }
+/* Phone width (#64): the header wraps onto more lines, the figures wrap too, and a table wider than the
+   screen scrolls sideways inside its own box while the page does not. Desktop layout is unchanged. */
+@media (max-width: 600px) {
+  header { flex-wrap: wrap; row-gap: 8px; column-gap: 18px; }
+  header strong, header a, header button { white-space: nowrap; }
+  .figures { flex-wrap: wrap; row-gap: 12px; }
+  .table-wrap { overflow-x: auto; max-width: 100%; }
+}
 .card { margin-bottom: 20px; }
 .figures { display: flex; margin: 0 0 22px; }
 .fig { padding: 0 18px; border-left: 1px solid #CFCABB; }

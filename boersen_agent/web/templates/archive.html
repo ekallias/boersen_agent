@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Archive</h1>
 {% if a["items"] %}
-<table>
+<div class="table-wrap"><table>
   <tr><th>Report</th><th>Files</th></tr>
   {% for g in a["items"] %}
   <tr>
@@ -11,7 +11,7 @@
     <td>{% for f in g.files %}<a class="button" href="{{ f.url }}">{{ f.kind | upper }}</a>{% endfor %}</td>
   </tr>
   {% endfor %}
-</table>
+</table></div>
 {% else %}
 <p class="muted">No reports on disk yet.</p>
 {% endif %}

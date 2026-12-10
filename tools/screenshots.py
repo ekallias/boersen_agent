@@ -13,7 +13,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from tests import web_support as ws  # noqa: E402
-from tests.browser_support import SIGNED_IN_PAGES, LiveServer, seed_all  # noqa: E402
+from tests.browser_support import NOT_FOUND_PAGE, SIGNED_IN_PAGES, LiveServer, seed_all  # noqa: E402
 
 VIEWPORTS = {"desktop": (1280, 800), "phone": (390, 844)}
 
@@ -55,7 +55,7 @@ def main(argv=None) -> int:
                     page.fill("input[name=password]", ws.PASSWORD)
                     page.click("button[type=submit]")
                     page.wait_for_url(server.url + "/")
-                    for name, path in SIGNED_IN_PAGES:
+                    for name, path in SIGNED_IN_PAGES + [NOT_FOUND_PAGE]:
                         page.goto(server.url + path)
                         page.wait_for_load_state("networkidle")
                         target = out / f"{name}-{vp_name}.png"

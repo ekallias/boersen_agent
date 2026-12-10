@@ -29,24 +29,24 @@
 
 <h2>Attention</h2>
 {% if o.attention %}
-<table>
+<div class="table-wrap"><table>
   <tr><th>Security</th><th>Call</th><th>Confidence</th><th>Caption</th></tr>
   {% for a in o.attention %}
   <tr><td>{{ a.name }}</td><td>{{ badge(a.action) }}</td><td>{{ a.confidence }}</td><td>{{ a.caption }}</td></tr>
   {% endfor %}
-</table>
+</table></div>
 {% else %}
 <p class="muted">Nothing flagged in the latest brief.</p>
 {% endif %}
 
 <h2>Market regime</h2>
 {% if o.regime %}
-<table>
+<div class="table-wrap"><table>
   <tr><th>Component</th><th>Computed</th><th>Newsletter</th><th>Diverges</th></tr>
   {% for r in o.regime %}
   <tr><td>{{ r.label }}</td><td>{{ r.now }}</td><td>{{ r.newsletter }}</td><td>{{ "yes" if r.diverges else "no" }}</td></tr>
   {% endfor %}
-</table>
+</table></div>
 {% else %}
 <p class="muted">No regime data yet.</p>
 {% endif %}
@@ -58,12 +58,12 @@
 
 <h2>Value history</h2>
 {% if o.value_history %}
-<table>
+<div class="table-wrap"><table>
   <tr><th>Date</th><th>Total (EUR)</th></tr>
   {% for p in o.value_history %}
   <tr><td>{{ p.date }}</td><td>{{ "{:,.2f}".format(p.total_eur) if p.total_eur is not none else "unknown" }}</td></tr>
   {% endfor %}
-</table>
+</table></div>
 {% else %}
 <p class="muted">No snapshots yet.</p>
 {% endif %}

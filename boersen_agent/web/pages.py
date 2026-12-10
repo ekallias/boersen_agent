@@ -119,6 +119,18 @@ def static_file(name: str):
                     headers={"Cache-Control": "public, max-age=86400"})
 
 
+# The web fonts are the ones the daily brief uses (see static/fonts/FONTS.md); served here, never from a CDN.
+FONT_FILES = {"fraunces-500-600.woff2", "inter-400-600.woff2"}
+
+
+@router.get("/static/fonts/{name}")
+def font_file(name: str):
+    if name not in FONT_FILES:
+        raise HTTPException(status_code=404)
+    return Response((STATIC_DIR / "fonts" / name).read_bytes(), media_type="font/woff2",
+                    headers={"Cache-Control": "public, max-age=604800"})
+
+
 @router.get("/positions", response_class=HTMLResponse)
 def positions_page(request: Request, asset: str | None = None, store: ReadOnlyStore = Depends(_store)):
     if not _authed(request):

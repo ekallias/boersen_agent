@@ -218,7 +218,8 @@ class IssueNewsletterRecTests(ApiTestCase):
 
     def pick_cells(self, html, name):
         row = next(r for r in re.findall(r"<tr>(.*?)</tr>", html, re.S) if f"<td>{name}</td>" in r)
-        return re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)
+        # Text of each cell: action badges are <span> elements, the words are the same.
+        return [re.sub(r"<[^>]+>", "", cell) for cell in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
 
     def test_payload_gives_the_stored_recommendation_and_keeps_the_ai_call(self):
         self.login()

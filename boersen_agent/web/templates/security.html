@@ -1,11 +1,13 @@
 {% extends "base.html" %}
+{% from "_badges.html" import badge %}
+{% block eyebrow %}Security{% endblock %}
 {% from "_charts.html" import price_charts %}
 {% block content %}
 <h1>{{ s.call.name }}</h1>
 <p class="muted">{% if s.call.isin %}{{ s.call.isin }} · {% endif %}Latest run {{ s.run.run_date }} ({{ s.run.scope }})</p>
 
 <div class="card">
-  <p><strong class="{{ s.call.action or '' }}">{{ s.call.action or "No call" }}</strong>
+  <p>{% if s.call.action %}{{ badge(s.call.action) }}{% else %}<strong>No call</strong>{% endif %}
   {% if s.call.confidence is not none %}<span class="muted">confidence {{ s.call.confidence }}</span>{% endif %}</p>
   {% if s.call.rule_action %}<p class="muted">Rules said {{ s.call.rule_action }}{% if s.call.rule_agreement %} ({{ s.call.rule_agreement }}){% endif %}</p>{% endif %}
   {% if s.call.rationale %}<p>{{ s.call.rationale }}</p>{% endif %}
@@ -31,7 +33,7 @@
 {% if s.history %}
 <table>
   <tr><th>Run</th><th>Scope</th><th>Call</th><th>Confidence</th></tr>
-  {% for h in s.history %}<tr><td>{{ h.run_date }}</td><td>{{ h.scope }}</td><td class="{{ h.action or '' }}">{{ h.action or "" }}</td><td>{{ h.confidence if h.confidence is not none else "" }}</td></tr>{% endfor %}
+  {% for h in s.history %}<tr><td>{{ h.run_date }}</td><td>{{ h.scope }}</td><td>{{ badge(h.action) }}</td><td>{{ h.confidence if h.confidence is not none else "" }}</td></tr>{% endfor %}
 </table>
 {% else %}<p class="muted">No earlier calls.</p>{% endif %}
 {% endblock %}

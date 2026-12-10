@@ -111,6 +111,18 @@ class RefusalFunctionTests(unittest.TestCase):
         with mock.patch("socket.getaddrinfo", return_value=infos):
             self.assertIsNone(web_cli.refusal("lan.example"))
 
+    def test_mixed_results_are_refused_whichever_comes_first(self):
+        # One loopback and one all-interfaces address, in both orders: every result must be checked,
+        # not only the first or only the last.
+        loopback4 = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))
+        any4 = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("0.0.0.0", 0))
+        loopback6 = (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", 0, 0, 0))
+        any6 = (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::", 0, 0, 0))
+        for order in ([loopback4, any4], [any4, loopback4], [loopback6, any6], [any6, loopback6]):
+            with self.subTest(order=[info[4][0] for info in order]):
+                with mock.patch("socket.getaddrinfo", return_value=order):
+                    self.assertIsNotNone(web_cli.refusal("lan.example"))
+
     def test_host_is_resolved_for_a_bind_with_a_port(self):
         # Same arguments asyncio uses for a bind: port 0 and AI_PASSIVE. Port None would not resolve `*`.
         with mock.patch("socket.getaddrinfo", wraps=socket.getaddrinfo) as lookup:

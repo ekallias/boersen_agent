@@ -189,6 +189,7 @@ def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
                  "run_date": run if analysis else None,
                  "headline": (analysis or {}).get("data", {}).get("headline")}
     snap = store.latest_snapshot()
+    unpriced = store.unpriced_snapshot_dates()
     daily_chart_run = store.latest_chart_run("daily")
     attention = []
     if daily:
@@ -206,8 +207,9 @@ def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
                   "summary": daily["data"].get("summary", ""),
                   "market_view": _analysis_out(daily["data"])["market_view"]} if daily else None,
         "issue": issue,
-        "total_eur": snap["total_eur"] if snap else None,
-        "value_history": [{"date": r["date"], "total_eur": r["total_eur"]} for r in store.snapshots()],
+        "total_eur": _published_total(snap["total_eur"], snap["date"] in unpriced) if snap else None,
+        "value_history": [{"date": r["date"], "total_eur": _published_total(r["total_eur"], r["date"] in unpriced)}
+                          for r in store.snapshots()],
         "regime": [{"key": r["key"], "label": r["label"], "now": r["now"], "newsletter": r["newsletter"],
                     "diverges": r["diverges"]}
                    for r in _regime_rows(store, daily_chart_run, "daily")],
@@ -311,11 +313,22 @@ def _isin_of_key(key: str) -> str | None:
     return key if ISIN_KEY.fullmatch(key) else None
 
 
+def _has_unpriced(raw_rows: list[dict]) -> bool:
+    """A stored row with no EUR value: a holding without a price, or cash without an exchange rate."""
+    return any(r.get("value_eur") is None for r in raw_rows)
+
+
+def _published_total(stored: float | None, unpriced: bool) -> float | None:
+    """The total to show. A snapshot with an unpriced row has no complete total, whatever the stored
+    number says (portfolio.valuation leaves a foreign cash balance without a rate out of it)."""
+    return None if unpriced else stored
+
+
 def _known_total(snap: dict, raw_rows: list[dict]) -> float | None:
-    """The total that weights and shares use. The stored total is null when a holding has no price
-    (portfolio.valuation); then it is the sum of the priced rows, as the report computes it.
-    None when nothing is priced."""
-    if snap["total_eur"] is not None:
+    """The total that weights and shares use. When every row has a value, it is the stored total.
+    Otherwise (a holding or cash without a value) it is the sum of the priced rows, as the report
+    computes it. None when nothing is priced."""
+    if snap["total_eur"] is not None and not _has_unpriced(raw_rows):
         return snap["total_eur"]
     priced = [r["value_eur"] for r in raw_rows if r.get("value_eur") is not None]
     return sum(priced) if priced else None
@@ -390,7 +403,8 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
     weight = float(cfg.diversified_weight)
     actual["stocks"] = (exposure["stocks"] + weight * exposure["diversified"]) / total * 100 if total else None
     return {
-        "as_of": snap["date"], "total_eur": snap["total_eur"], "known_total_eur": total,
+        "as_of": snap["date"], "total_eur": _published_total(snap["total_eur"], _has_unpriced(raw_rows)),
+        "known_total_eur": total,
         "rows": rows, "notes": notes,
         "strategy": {"actual_pct": actual, "target_pct": targets},
     }

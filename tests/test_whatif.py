@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from boersen_agent.store import Store
 from tests import web_support as ws
-from tests.test_positions import ROWS
+from tests.test_positions import ROWS, all_unpriced_rows, unpriced_bond_rows
 
 
 class WhatIfTestCase(unittest.TestCase):
@@ -54,6 +54,26 @@ class WhatIfApiTests(WhatIfTestCase):
         body = fresh.get("/api/strategy/whatif?stocks=50&bonds=30&cash=20").json()
         self.assertIsNone(body["as_of"])
         self.assertIsNone(body["delta_pct"]["stocks"])
+
+
+class WhatIfIncompleteTests(WhatIfTestCase):
+    def save_rows(self, rows, total):
+        store = Store(self.root / "data" / "agent.db")
+        store.save_snapshot(ws.DAILY_DATE, total, {"rows": rows, "equity_share": 0.5})
+        store.close()
+
+    def test_shares_use_the_priced_sum_and_say_so(self):
+        self.save_rows(unpriced_bond_rows(), None)
+        body = self.client.get("/api/strategy/whatif?stocks=50&bonds=20&cash=30").json()
+        self.assertEqual(body["actual_pct"], {"stocks": 62.5, "bonds": 0.0, "cash": 12.5, "funds": 25.0})
+        self.assertEqual(body["notes"][0], "Incomplete: no price for Testanleihe. "
+                                           "The total and the shares cover the priced holdings only.")
+
+    def test_no_priced_holding_gives_no_shares_and_no_error(self):
+        self.save_rows(all_unpriced_rows(), None)
+        r = self.client.get("/api/strategy/whatif?stocks=50&bonds=20&cash=30")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(all(v is None for v in r.json()["actual_pct"].values()))
 
 
 class WhatIfPageTests(WhatIfTestCase):

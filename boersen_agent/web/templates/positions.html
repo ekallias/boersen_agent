@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Positions</h1>
+{% if p.as_of %}
+<p class="muted">Snapshot {{ p.as_of }} · total {{ "%.0f"|format(p.total_eur or 0) }} EUR</p>
+{% else %}
+<p class="muted">No portfolio snapshot yet.</p>
+{% endif %}
+{% for n in p.notes %}<p class="muted">{{ n }}</p>{% endfor %}
+
+<p>
+  <a href="/positions" {% if not asset %}style="font-weight:600"{% endif %}>All</a>
+  {% for c in classes %}
+  · <a href="/positions?asset={{ c }}" {% if asset == c %}style="font-weight:600"{% endif %}>{{ c | capitalize }}</a>
+  {% endfor %}
+</p>
+
+{% if p.rows %}
+<table>
+  <tr><th>Security</th><th>Asset</th><th>Value EUR</th><th>Weight</th><th>P&amp;L</th><th>Call</th><th>Confidence</th><th>Stop</th><th>Distance to stop</th></tr>
+  {% for r in p.rows %}
+  <tr>
+    <td>{{ r.name }}{% if r.isin %} <span class="muted">{{ r.isin }}</span>{% endif %}</td>
+    <td>{{ r.asset or "" }}</td>
+    <td>{{ "%.2f"|format(r.value_eur) if r.value_eur is not none else "–" }}</td>
+    <td>{{ "%.1f %%"|format(r.weight_pct) if r.weight_pct is not none else "–" }}</td>
+    <td>{{ "%.1f %%"|format(r.pnl_pct) if r.pnl_pct is not none else "–" }}</td>
+    <td class="{{ r.action or '' }}">{{ r.action or "" }}</td>
+    <td>{{ r.confidence if r.confidence is not none else "" }}</td>
+    <td>{{ "%.2f"|format(r.stop) if r.stop is not none else "–" }}</td>
+    <td>{{ "%.1f %%"|format(r.dist_to_stop_pct) if r.dist_to_stop_pct is not none else "–" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="muted">No positions{% if asset %} in this class{% endif %}.</p>
+{% endif %}
+
+<h2>Strategy</h2>
+<table>
+  <tr><th>Bucket</th><th>Actual</th><th>Target</th></tr>
+  {% for b, actual in p.strategy.actual_pct.items() %}
+  <tr>
+    <td>{{ b }}</td>
+    <td>{{ "%.1f %%"|format(actual) if actual is not none else "–" }}</td>
+    <td>{{ "%.1f %%"|format(p.strategy.target_pct[b]) }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}

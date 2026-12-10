@@ -183,17 +183,21 @@ Arrays are `[]` and `scatter` is `null` when the run has none of that kind.
 
 ## Phase 3: positions and detail (shapes final at the start of Phase 3)
 
-### `GET /api/positions`
+### `GET /api/positions?asset=stock|fund|bond|cash`
+`asset` is optional and narrows the rows; any other value is 400. Weights and strategy shares always use
+the whole snapshot.
 ```
 {
   as_of, total_eur
   rows: { key, name, isin, symbol, asset: "stock"|"fund"|"bond"|"cash", quantity, price, currency,
           value_eur, weight_pct, pnl_pct, action: Action | null, confidence: number | null,
           stop: number | null, dist_to_stop_pct: number | null }[]
-  strategy: { actual_pct: {[asset]: number}, target_pct: {[asset]: number} }
+  strategy: { actual_pct: {[bucket]: number | null}, target_pct: {[bucket]: number} }
   notes: string[]
 }
 ```
+Strategy buckets are the config buckets (`high_risk`, `stocks`, `diversified`, `safe`, `unclassified`),
+not asset classes: targets come from `[strategy.targets]`, and actual shares sum each row's exposure.
 
 ### `GET /api/securities/{key}`
 `{ call: Call, history: { run_date, scope, action: Action, confidence: number }[],

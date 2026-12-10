@@ -87,6 +87,17 @@ class ReadOnlyStore:
     def latest_snapshot(self) -> dict | None:
         return self._one("SELECT date, total_eur FROM snapshots ORDER BY date DESC LIMIT 1")
 
+    def snapshot_detail(self, date: str) -> dict:
+        """The stored position rows of one day's snapshot; {} when there are none or they are unreadable."""
+        row = self._one("SELECT detail FROM snapshots WHERE date=?", (date,))
+        if not row or not row.get("detail"):
+            return {}
+        try:
+            data = json.loads(row["detail"])
+        except (TypeError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
     # ---------------------------------------------------------------- chart inputs
     def chart_inputs(self, run_date: str, scope: str) -> list[dict]:
         out = []

@@ -283,6 +283,69 @@ def issue_payload(store: ReadOnlyStore, reports: Path, issue_key: str) -> dict |
     }
 
 
+ASSET_CLASSES = ("stock", "fund", "bond", "cash")
+EXPOSURE_BUCKETS = ("high_risk", "stocks", "diversified", "safe", "unclassified")
+
+
+def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> dict:
+    """Holdings of the latest snapshot, joined with the latest daily calls and chart stops.
+    Weights and strategy shares use the snapshot total; the asset filter only narrows the rows."""
+    targets = {b: float(cfg.strategy_targets.get(b, 0.0)) for b in EXPOSURE_BUCKETS}
+    snap = store.latest_snapshot()
+    if not snap:
+        return {"as_of": None, "total_eur": None, "rows": [], "notes": ["No portfolio snapshot yet."],
+                "strategy": {"actual_pct": {b: None for b in EXPOSURE_BUCKETS}, "target_pct": targets}}
+    total = snap["total_eur"] or 0.0
+    detail = store.snapshot_detail(snap["date"])
+    raw_rows = detail.get("rows", [])
+    daily = store.latest_analysis("daily")
+    run = daily["run_date"] if daily else None
+    calls = {c["key"]: c for c in (daily or {}).get("data", {}).get("position_calls", [])}
+    sugg = _sugg_map(store, run, "daily")
+    chart = _chart_map(store, run, "daily")
+
+    exposure = {b: 0.0 for b in EXPOSURE_BUCKETS}
+    rows = []
+    for r in raw_rows:
+        value = r.get("value_eur")
+        kind = r.get("asset") or ("cash" if r.get("cash") else None)
+        if r.get("cash"):
+            exposure["safe"] += value or 0.0
+        else:
+            for bucket, amount in (r.get("exposure_eur") or {}).items():
+                if bucket in exposure:
+                    exposure[bucket] += amount or 0.0
+        if asset in ASSET_CLASSES and kind != asset:
+            continue
+        key = r["key"]
+        call = calls.get(key) or {}
+        sug = sugg.get(key) or {}
+        ch = chart.get(key) or {}
+        stops = ch.get("stops") or []
+        rows.append({
+            "key": key, "name": r.get("name"), "isin": key.split(":", 1)[1] if key.startswith("isin:") else None,
+            "symbol": r.get("symbol"), "asset": kind, "quantity": r.get("quantity"), "price": r.get("price"),
+            "currency": r.get("currency"), "value_eur": value,
+            "weight_pct": value / total * 100 if value is not None and total else None,
+            "pnl_pct": r.get("pnl_pct"),
+            "action": call.get("action") or sug.get("action"),
+            "confidence": call.get("confidence", sug.get("confidence")),
+            "stop": stops[-1] if stops and stops[-1] is not None else None,
+            "dist_to_stop_pct": ch.get("dist_to_stop_pct"),
+        })
+    rows.sort(key=lambda x: x["value_eur"] or 0.0, reverse=True)
+    notes = []
+    if run and run != snap["date"]:
+        notes.append(f"Snapshot {snap['date']}; calls from the daily brief of {run}.")
+    if not raw_rows:
+        notes.append("This snapshot has no position rows stored.")
+    return {
+        "as_of": snap["date"], "total_eur": snap["total_eur"], "rows": rows, "notes": notes,
+        "strategy": {"actual_pct": {b: (exposure[b] / total * 100 if total else None) for b in EXPOSURE_BUCKETS},
+                     "target_pct": targets},
+    }
+
+
 def archive_payload(reports: Path, limit: int) -> dict:
     groups: dict[tuple[str, str], dict] = {}
     if reports.is_dir():
@@ -376,6 +439,13 @@ def issue(issue_key: str, store: ReadOnlyStore = Depends(get_store), reports: Pa
     if payload is None:
         raise ApiError("not_found", "Unknown issue.")
     return payload
+
+
+@router.get("/api/positions", dependencies=[Depends(require_session)])
+def positions(request: Request, asset: str | None = None, store: ReadOnlyStore = Depends(get_store)):
+    if asset is not None and asset not in ASSET_CLASSES:
+        raise ApiError("bad_request", "asset must be one of stock, fund, bond, cash.")
+    return positions_payload(store, request.app.state.cfg, asset)
 
 
 @router.get("/api/archive", dependencies=[Depends(require_session)])

@@ -1,6 +1,7 @@
 # Web view for the Börsen-Agent: plan and orchestration
 
-Status: plan only, nothing implemented. Written for handover to a planning session (Opus).
+Status: phases 1 to 4 are built (see "Built and not planned" below). This file began as the plan, written for
+handover to a planning session (Opus); the Log at the end records what was done per session.
 
 ## Goal
 
@@ -43,6 +44,27 @@ Open questions for the user (answer before Phase 1):
 | 2 | Interactive Plotly charts, range buttons, toggles, saved chart inputs | 2 |
 | 3 | Positions table, security detail, filters, strategy what-if (display only) | 2 |
 | 4 | Headless-browser tests, phone and desktop screenshots, backup, docs | 1–2 |
+
+## Built and not planned
+
+Built (as of #37, on main):
+
+- Phase 1: `/healthz`, `/api/session`, login and logout, `/api/overview`, `/api/runs`, `/api/daily/{date}`,
+  `/api/issues/{key}`, `/api/archive`, `/api/reports/{name}`; pages for overview, daily brief, issue report,
+  archive and sign-in; the systemd user unit template in `deploy/`.
+- Phase 2: price charts (Plotly, bundled locally) on the daily and issue pages, drawn from the stored chart inputs.
+- Phase 3: `/api/positions`, `/api/securities/{key}`, `/api/strategy/whatif`, and the positions and security pages.
+- Stocks (#30): `/api/stocks`, `/api/stocks/{key}`, and the stocks pages.
+- Phase 4 (#37): Playwright browser tests (skipped when Playwright or Chromium is missing), `tools/screenshots.py`,
+  `python -m boersen_agent backup`, and the README "Web view" section.
+
+Not planned (owner decisions, do not build without a new decision):
+
+- `GET /api/charts/{scope}/{run_key}` and `GET /api/history/value` (removed from the contract in #36).
+- A regime table on the issue page (#36; the `regime` fields in the overview, daily and issue responses stay).
+- Chart inputs for runs made before they were stored: they stay without charts (`has_chart_inputs` is false).
+- Scheduling backups, deleting old backups, and off-site copies (#37).
+- Remote access over a VPN or the internet: the web view is LAN only, one owner account.
 
 ## Chunks
 
@@ -107,3 +129,7 @@ Changes needed outside the owner's files. The owner of the target file applies t
   `closes_for` and the new `dates_for`. `brief.py`: new `_chart_dates`; `daily_data(..., dates_for=None)`;
   action dicts gain `dates` and `key`. The PDF output is unchanged. **Still untested** (shell unavailable):
   run the full suite, then one `finish` and check `chart_inputs` has rows for both scopes.
+- 2026-12-10 (#37, phase 4): `boersen_agent/backup.py` and the `backup --dest` subcommand; `tests/test_backup.py`
+  (11 tests, generated data, passing without a browser). `tests/test_browser.py` and `tests/browser_support.py`
+  (Playwright; skipped here because the package is not installed on the host). `tools/screenshots.py`
+  (not run here, same reason). `requirements-dev.txt`. README "Web view" section. This file's status updated.

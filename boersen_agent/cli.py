@@ -80,7 +80,19 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--name")
     ss.add_parser("list", help="show mappings, unverified first")
 
+    p = sub.add_parser("backup", help="copy agent.db (read-only, SQLite backup) and the reports folder into a "
+                                      "new dated folder; nothing is overwritten")
+    p.add_argument("--dest", required=True, help="destination folder; a new YYYY-MM-DD_HHMMSS subfolder is created")
+
     args = ap.parse_args(argv)
+    if args.cmd == "backup":  # before build(): building opens the store, which must not happen for a backup
+        from .backup import run_backup
+        try:
+            backup_cfg = C.load(args.config)
+        except (OSError, ValueError) as e:
+            print(f"error: cannot read the config: {e}", file=sys.stderr)
+            return 1
+        return run_backup(backup_cfg, Path(args.dest), datetime.now())
     cfg, store, agent = build(args)
     try:
         if args.cmd == "run":

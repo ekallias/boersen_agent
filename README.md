@@ -176,7 +176,87 @@ python3 -m boersen_agent report [2026-22]    # rewrite an issue report
 python3 -m boersen_agent rebuild-charts [K]  # web view charts for an issue run without them (database only)
 python3 -m boersen_agent portfolio import|buy|sell|show
 python3 -m boersen_agent symbols list|set
+python3 -m boersen_agent backup --dest DIR   # copy agent.db and reports into a new dated folder (see Web view)
 ```
+
+## Web view
+
+A read-only web view of the same data: overview, daily brief, issue report, archive, positions, securities
+and stocks. It is for the LAN only, with one owner account, and its pages are in English. The web view never
+changes the portfolio, the config or the rules.
+
+**Install.** In the same virtualenv as the agent: `pip install -r requirements.txt`.
+
+**Password.** Create the hash once and keep it in the environment file below:
+
+```bash
+python3 -m boersen_agent.web hash-password   # asks twice, prints the hash
+```
+
+**Environment variables.** Put them in a file only the service can read (for example
+`~/.config/boersen-web.env`, `chmod 600`). Never put them in the repository.
+
+| Variable | Needed | What it does |
+|---|---|---|
+| `BOERSEN_WEB_PASSWORD_HASH` | yes, to sign in | the hash from `hash-password` |
+| `BOERSEN_WEB_SECRET` | no | random string; keeps sign-ins alive across restarts |
+| `BOERSEN_WEB_HOST` | for the service | the server's LAN address, for example `192.168.1.20` |
+| `BOERSEN_WEB_COOKIE_SECURE` | no, off by default | set to `1` only behind an HTTPS reverse proxy; over plain HTTP sign-in then fails |
+
+**Run it.** From the checkout:
+
+```bash
+python3 -m boersen_agent.web serve --config config.toml --host 192.168.1.20 --port 8080
+```
+
+`serve` refuses an all-interfaces address such as `0.0.0.0`. The default host is `127.0.0.1`.
+
+**LAN only.** Do not forward the port on the router and do not publish it. Anyone on the LAN who can reach
+the port can try the password.
+
+**Service.** `deploy/boersen-web.service` is a systemd user unit. Edit its paths first, then copy it to
+`~/.config/systemd/user/` and run `systemctl --user daemon-reload && systemctl --user enable --now boersen-web.service`.
+
+**Backup.**
+
+```bash
+python3 -m boersen_agent --config config.toml backup --dest /path/to/backups
+```
+
+This writes a new folder `/path/to/backups/YYYY-MM-DD_HHMMSS/` with `agent.db` and `reports/` inside. The
+database is opened read-only and copied with SQLite's backup function, so the copy is consistent even while a
+daily job runs. The command deletes and overwrites nothing, and it never copies `config.toml` or env files.
+It exits with code 1 and a message when the database is missing or the destination is not writable. Keep the
+backups somewhere other than the data folder; the command refuses a destination inside the reports folder. Scheduling and off-site copies are not part of this command.
+
+**Restore.** Restore into the checkout. The paths below are the defaults; if `[paths]` in `config.toml` says
+otherwise, use those folders instead. Replace `YYYY-MM-DD_HHMMSS` with the backup folder you want.
+
+```bash
+systemctl --user stop boersen-web.service
+mv data/agent.db data/agent.db.before-restore            # keep the current database aside
+cp /path/to/backups/YYYY-MM-DD_HHMMSS/agent.db data/agent.db
+mkdir -p reports                                          # in case the checkout has no reports folder yet
+cp -rn /path/to/backups/YYYY-MM-DD_HHMMSS/reports/. reports/   # -n: never overwrite an existing report
+systemctl --user start boersen-web.service
+```
+
+Every backup has a `reports/` folder, even an empty one, so the last `cp` always has a source. Symbolic links
+in the reports folder are not backed up; the command prints a note for each one it skips.
+
+Do not run the daily job during the restore. Once the web view opens and shows the expected data, delete
+`agent.db.before-restore` yourself.
+
+**Browser tests and screenshots (development).**
+
+```bash
+pip install -r requirements-dev.txt          # Playwright, not needed to run the service
+python3 -m playwright install chromium
+python3 tools/screenshots.py --out ~/ba-screenshots   # every page at 1280x800 and 390x844, generated data
+```
+
+The browser tests run with the full suite when Playwright and Chromium are installed. Without them the
+browser tests are skipped with the reason, and the rest of the suite still runs.
 
 ## Tests and tools
 

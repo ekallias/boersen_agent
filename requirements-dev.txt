@@ -1,0 +1,4 @@
+# Development only: browser tests and screenshots of the web view (#37). Not needed to run the service.
+# Install into the same virtualenv, then: python -m playwright install chromium
+-r requirements.txt
+playwright>=1.45

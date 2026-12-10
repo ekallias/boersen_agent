@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from .. import __version__, chart_data, i18n
+from ..names import nice_name
 from . import auth
 from .store_ro import ReadOnlyStore, database_ok
 
@@ -86,6 +87,11 @@ def _live(sugg: dict | None) -> dict:
     return ((sugg or {}).get("detail") or {}).get("live") or {}
 
 
+def _display_name(name: str | None) -> str | None:
+    """The name as the report prints it: a broker spelling is tidied by nice_name. Stored data is not changed."""
+    return nice_name(name) if name else name
+
+
 def _call(key: str, analysis_call: dict | None, sugg: dict | None, chart: dict | None) -> dict:
     c = analysis_call or {}
     s = sugg or {}
@@ -93,7 +99,7 @@ def _call(key: str, analysis_call: dict | None, sugg: dict | None, chart: dict |
     chart = chart or {}
     return {
         "key": key,
-        "name": c.get("name") or s.get("name") or chart.get("name") or key,
+        "name": _display_name(c.get("name") or s.get("name") or chart.get("name")) or key,
         "isin": detail.get("isin"),
         "symbol": detail.get("symbol"),
         "action": c.get("action") or s.get("action"),
@@ -191,7 +197,7 @@ def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
         for s in store.suggestions(daily["run_date"], "daily"):
             action = (calls.get(s["key"]) or {}).get("action") or s["action"]
             if action in OPEN_ACTIONS:
-                attention.append({"key": s["key"], "name": s["name"], "action": action,
+                attention.append({"key": s["key"], "name": _display_name(s["name"]), "action": action,
                                   "confidence": s["confidence"],
                                   "caption": (chart.get(s["key"]) or {}).get("caption") or ""})
     return {
@@ -334,7 +340,7 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
         sug = sugg.get(key) or {}
         live = _live(sug)
         rows.append({
-            "key": key, "name": r.get("name"), "isin": key.split(":", 1)[1] if key.startswith("isin:") else None,
+            "key": key, "name": _display_name(r.get("name")), "isin": key.split(":", 1)[1] if key.startswith("isin:") else None,
             "symbol": r.get("symbol"), "asset": kind, "quantity": r.get("quantity"), "price": r.get("price"),
             "currency": r.get("currency"), "value_eur": value,
             "weight_pct": value / total * 100 if value is not None and total else None,

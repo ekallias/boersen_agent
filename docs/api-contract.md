@@ -226,6 +226,39 @@ If a holding has no price, the shares use the priced holdings only and `notes` s
 "Incomplete: no price for …" note.
 Never stores the inputs.
 
+## Stocks (#30): every stock of the latest issue
+
+Newsletter data only (Dispo list and RS lists of the latest ingested issue), read-only. A Dispo stock is joined to
+an RS row only when its full name matches exactly one Dispo row and exactly one RS row (case and extra spaces
+ignored). Stocks without a Dispo row are RS-only entries.
+
+### `GET /api/stocks?q=&list=`
+`q` filters by part of the name or the ISIN; `list` filters by a newsletter list (a value from `list_options`).
+Exception to the `limit` convention above: there is no `limit`, every matching stock is returned, sorted by name. With no ingested issue, `issue_key` and `issue_date`
+are `null` and `items` is `[]`; still `200`.
+```
+{
+  issue_key: string | null, issue_date: string | null
+  q: string                         // echo of the filter, "" when none
+  list: string | null               // echo of the filter
+  list_options: { value: string, label: string }[]   // every list in the issue
+  items: { key, name, isin: string | null, sector: string | null, lists: string[] }[]
+}
+```
+
+### `GET /api/stocks/{key}`
+`key` is the stock's `items[].key`: the ISIN for a Dispo stock, `rs-<hash>` for an RS-only stock.
+`404 not_found` if the key is not in the latest issue.
+```
+{
+  key, issue_key, issue_date, name, isin: string | null
+  dispo: { list, sector, rec, rec_date, rec_price, price_in_issue, kgv, stop_9m } | null   // null for RS-only
+  universe: { list, list_rank, rs, ht, kuv, kbv } | null                                    // null when no RS match
+  call: { key, name } | null        // the stored call for the same stock (same ISIN, else exact name); null when none or ambiguous
+}
+```
+Zero and missing stay apart: a missing value is `null`, a real `0` stays `0`.
+
 ## Mapping to storage
 
 | Response part | Source |

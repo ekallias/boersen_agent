@@ -114,6 +114,31 @@ class ReadOnlyStore:
     def issue(self, issue_key: str) -> dict | None:
         return self._one("SELECT issue_key, issue_date, ingested_at FROM issues WHERE issue_key=?", (issue_key,))
 
+    def latest_issue_summary(self) -> dict | None:
+        """The newest ingested issue (by its printed date), or None when there is none."""
+        return self._one("SELECT issue_key, issue_date FROM issues ORDER BY issue_date DESC LIMIT 1")
+
+    # ---------------------------------------------------------------- stocks (newsletter lists of one issue)
+    def dispo_rows(self, issue_key: str) -> list[dict]:
+        return self._rows("SELECT isin, name, list, sector, rec_date, rec_price, price_today, kgv, stop_9m, rec "
+                          "FROM dispo WHERE issue_key=? ORDER BY rowid", (issue_key,))
+
+    def universe_rows(self, issue_key: str) -> list[dict]:
+        return self._rows("SELECT list, list_rank, name, rs, ht, kuv, kbv FROM universe WHERE issue_key=? "
+                          "ORDER BY rowid", (issue_key,))
+
+    def suggestion_refs(self) -> list[dict]:
+        """Every stored call (any run) with its key, name and ISIN, for linking a stock page to /securities."""
+        out = []
+        for r in self._rows("SELECT DISTINCT key, name, detail FROM suggestions"):
+            try:
+                detail = json.loads(r["detail"]) if r["detail"] else {}
+            except (TypeError, ValueError):
+                detail = {}
+            isin = detail.get("isin") if isinstance(detail, dict) else None
+            out.append({"key": r["key"], "name": r["name"], "isin": isin})
+        return out
+
     # ---------------------------------------------------------------- snapshots
     def snapshots(self) -> list[dict]:
         return self._rows("SELECT date, total_eur FROM snapshots ORDER BY date")

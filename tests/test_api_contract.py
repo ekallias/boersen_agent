@@ -3,8 +3,10 @@ import unittest
 
 from fastapi.testclient import TestClient
 
+from boersen_agent.web.stocks import rs_key
 from tests import web_support as ws
 from tests.test_api import ApiTestCase
+from tests.test_stocks import DISPO_LIST, LIST_700, NEW_DATE, NEW_KEY, seed_stocks
 
 ANALYSIS_KEYS = {"headline", "summary", "market_view", "risks", "questions_for_user", "notes_for_next_run",
                  "market_news", "newsletter_summary", "company_profiles"}
@@ -92,6 +94,62 @@ class ContractTests(ApiTestCase):
     def test_limit_default_and_max(self):
         self.login()
         self.assertLessEqual(len(self.client.get("/api/runs?limit=1").json()["runs"]), 1)
+
+
+class StocksContractTests(ApiTestCase):
+    """Stock view (#30): GET /api/stocks and GET /api/stocks/{key}, shapes as in docs/api-contract.md."""
+    ITEM_KEYS = {"key", "name", "isin", "sector", "lists"}
+    DETAIL_KEYS = {"key", "issue_key", "issue_date", "name", "isin", "dispo", "universe", "call"}
+    DISPO_KEYS = {"list", "sector", "rec", "rec_date", "rec_price", "price_in_issue", "kgv", "stop_9m"}
+    UNIVERSE_KEYS = {"list", "list_rank", "rs", "ht", "kuv", "kbv"}
+
+    def setUp(self):
+        super().setUp()
+        seed_stocks(self.root)
+
+    def test_stocks_list_shape(self):
+        self.login()
+        body = self.client.get("/api/stocks").json()
+        self.assertEqual(keys(body), {"issue_key", "issue_date", "q", "list", "list_options", "items"})
+        self.assertEqual(body["issue_key"], NEW_KEY)
+        self.assertEqual(body["issue_date"], NEW_DATE)
+        self.assertEqual(keys(body["list_options"][0]), {"value", "label"})
+        self.assertGreater(len(body["items"]), 0)
+        for item in body["items"]:
+            self.assertEqual(keys(item), self.ITEM_KEYS)
+            self.assertIsInstance(item["lists"], list)
+
+    def test_stocks_filter_params_are_echoed(self):
+        self.login()
+        body = self.client.get(f"/api/stocks?q=beispiel&list={DISPO_LIST}").json()
+        self.assertEqual(body["q"], "beispiel")
+        self.assertEqual(body["list"], DISPO_LIST)
+        self.assertEqual([i["key"] for i in body["items"]], ["DE0000000001"])
+
+    def test_stock_detail_shape_for_dispo_stock(self):
+        self.login()
+        body = self.client.get("/api/stocks/DE0000000001").json()
+        self.assertEqual(keys(body), self.DETAIL_KEYS)
+        self.assertEqual(keys(body["dispo"]), self.DISPO_KEYS)
+        self.assertEqual(keys(body["universe"]), self.UNIVERSE_KEYS)
+
+    def test_stock_detail_shape_for_rs_only_stock(self):
+        self.login()
+        key = rs_key(LIST_700, "Nur RS SE")
+        body = self.client.get(f"/api/stocks/{key}").json()
+        self.assertEqual(keys(body), self.DETAIL_KEYS)
+        self.assertIsNone(body["isin"])
+        self.assertIsNone(body["dispo"])
+        self.assertEqual(keys(body["universe"]), self.UNIVERSE_KEYS)
+
+    def test_stock_detail_unknown_key_is_not_found(self):
+        self.login()
+        r = self.client.get("/api/stocks/DE9999999999")
+        self.assert_error(r, 404, "not_found")
+
+    def test_stocks_require_session(self):
+        self.assert_error(self.client.get("/api/stocks"), 401, "unauthorized")
+        self.assert_error(self.client.get("/api/stocks/DE0000000001"), 401, "unauthorized")
 
 
 if __name__ == "__main__":

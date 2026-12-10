@@ -160,31 +160,6 @@ Streams the file. `name` must match
 anything else is `404 not_found` (no path traversal, no listing). `Content-Type` from the extension;
 PDFs `Content-Disposition: inline`.
 
-## Phase 2: charts
-
-### `GET /api/charts/{scope}/{run_key}`
-`run_key` is `run_date` for `daily`, `issue_key` for `issue`. Everything chunk A stores, normalized.
-In `chart_inputs` the scope is `daily` or `issue:<issue_key>` (as in `suggestions`); for an issue the newest
-`run_date` with that scope is used. `404 not_found` if the run has no stored chart inputs (runs made before
-2026-11-08 have none).
-```
-{
-  scope, run_date
-  stock_series:  { key, name, action: Action, rule_action, rule_confidence: number, caption, series: Series }[]
-  idea_series:   same shape, new ideas
-  brief_actions: same shape, the daily brief's cards
-  gesamt:  { date, score: number | null }[]                 // Gesamtsystem score per issue; issue runs
-  zins:    { date, published: number | null, computed: number | null }[]   // yield-curve value; issue runs
-  scatter: { universe: { name, list, rs, kuv, kbv }[], highlights: { [group: string]: {name, rs, kuv}[] },
-             top_n: number, kuv_max: number } | null          // issue runs
-  regime:  RegimeRow[]
-}
-```
-Arrays are `[]` and `scatter` is `null` when the run has none of that kind.
-
-### `GET /api/history/value`
-`{ points: { date, total_eur }[] }` from snapshots, oldest first.
-
 ## Phase 3: positions and detail (shapes final at the start of Phase 3)
 
 ### `GET /api/positions?asset=stock|fund|bond|cash`
@@ -265,7 +240,7 @@ Zero and missing stay apart: a missing value is `null`, a real `0` stays `0`.
 |---|---|
 | `analysis`, `model`, `created_at` | `analyses` (`data` JSON, per `run_date` and `scope`) |
 | `calls`, `position_calls`, `new_ideas`, rule fields | `analyses.data` joined with `suggestions.detail` by `key` |
-| `series`, `regime`, `gesamt`, `zins`, `scatter` | `chart_inputs` via `chart_data.load()` |
+| `series`, `regime` | `chart_inputs` via `chart_data.load()` |
 | `value_history`, `total_eur` | `snapshots` |
 | issue fields | `issues` |
 | `files` | the reports directory, matched by name |

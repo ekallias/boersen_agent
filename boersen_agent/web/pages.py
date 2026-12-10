@@ -125,7 +125,16 @@ def positions_page(request: Request, asset: str | None = None, store: ReadOnlySt
         return RedirectResponse("/login", status_code=303)
     chosen = asset if asset in api.ASSET_CLASSES else None
     data = api.positions_payload(store, request.app.state.cfg, chosen)
-    return _page(request, "positions.html", "Positions", p=data, asset=chosen, classes=api.ASSET_CLASSES)
+    ctx = {"p": data, "asset": chosen, "classes": api.ASSET_CLASSES, "whatif": None, "whatif_error": None,
+           "inputs": {"stocks": request.query_params.get("stocks", ""), "bonds": request.query_params.get("bonds", ""),
+                      "cash": request.query_params.get("cash", "")}}
+    raw = [ctx["inputs"][k] for k in ("stocks", "bonds", "cash")]
+    if any(raw):
+        try:
+            ctx["whatif"] = api.whatif_payload(store, *[float(v) for v in raw])
+        except (ValueError, api.ApiError) as e:
+            ctx["whatif_error"] = e.message if isinstance(e, api.ApiError) else "Enter numbers for all three."
+    return _page(request, "positions.html", "Positions", **ctx)
 
 
 @router.get("/securities/{key}", response_class=HTMLResponse)

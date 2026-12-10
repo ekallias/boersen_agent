@@ -207,7 +207,10 @@ Rule reasons and universe are read from the stored suggestion detail of that run
 
 ### `GET /api/strategy/whatif?stocks=&bonds=&cash=`
 Display only: the allocation that results from the given target percentages, against the current one.
-`{ target_pct: {...}, actual_pct: {...}, delta_pct: {...} }`. Never stores the inputs.
+`stocks`, `bonds` and `cash` are required numbers that add up to 100 (else 400). Actual shares come from
+the latest snapshot's asset classes; funds are shown as actual only, not as a target.
+`{ as_of, target_pct: {stocks, bonds, cash}, actual_pct: {stocks, bonds, cash, funds}, delta_pct: {stocks, bonds, cash}, notes: string[] }`
+Never stores the inputs.
 
 ## Mapping to storage
 

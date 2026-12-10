@@ -47,4 +47,28 @@
   </tr>
   {% endfor %}
 </table>
+
+<h2>Strategy what-if</h2>
+<p class="muted">Display only: nothing is saved. Stocks, bonds and cash must add up to 100.</p>
+<form method="get" action="/positions" style="display:flex;gap:12px;align-items:end;flex-wrap:wrap">
+  <label>Stocks % <input name="stocks" value="{{ inputs.stocks }}" inputmode="decimal" size="6"></label>
+  <label>Bonds % <input name="bonds" value="{{ inputs.bonds }}" inputmode="decimal" size="6"></label>
+  <label>Cash % <input name="cash" value="{{ inputs.cash }}" inputmode="decimal" size="6"></label>
+  <button type="submit">Compare</button>
+</form>
+{% if whatif_error %}<p class="error">{{ whatif_error }}</p>{% endif %}
+{% if whatif %}
+<table>
+  <tr><th>Class</th><th>Actual</th><th>What-if</th><th>Change</th></tr>
+  {% for c in ["stocks", "bonds", "cash", "funds"] %}
+  <tr>
+    <td>{{ c }}</td>
+    <td>{{ "%.1f %%"|format(whatif.actual_pct[c]) if whatif.actual_pct[c] is not none else "–" }}</td>
+    <td>{{ "%.1f %%"|format(whatif.target_pct[c]) if c in whatif.target_pct else "–" }}</td>
+    <td>{{ "%+.1f pts"|format(whatif.delta_pct[c]) if whatif.delta_pct.get(c) is not none else "–" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% for n in whatif.notes %}<p class="muted">{{ n }}</p>{% endfor %}
+{% endif %}
 {% endblock %}

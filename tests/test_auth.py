@@ -92,9 +92,16 @@ class CookieSwitchTests(unittest.TestCase):
         for value in ("1", "true", "YES", "on"):
             with mock.patch.dict(os.environ, {auth.COOKIE_SECURE_ENV: value}):
                 self.assertTrue(auth.cookie_secure_from_env(), value)
-        for value in ("0", "", "false", "no"):
+        for value in ("0", "", "false", "no", "off"):
             with mock.patch.dict(os.environ, {auth.COOKIE_SECURE_ENV: value}):
-                self.assertFalse(auth.cookie_secure_from_env(), value)
+                with self.assertNoLogs("boersen_agent.web.auth", level="WARNING"):
+                    self.assertFalse(auth.cookie_secure_from_env(), value)
+
+    def test_unknown_value_stays_off_and_warns(self):
+        with mock.patch.dict(os.environ, {auth.COOKIE_SECURE_ENV: "ture"}):
+            with self.assertLogs("boersen_agent.web.auth", level="WARNING") as logs:
+                self.assertFalse(auth.cookie_secure_from_env())
+        self.assertIn(auth.COOKIE_SECURE_ENV, logs.output[0])
 
 
 if __name__ == "__main__":

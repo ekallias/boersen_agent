@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
+from urllib.parse import quote
 
 from ..store import SCHEMA
 
@@ -18,17 +19,19 @@ def database_ok(path: Path) -> bool:
     A missing file, a folder, an unreadable file or a file that is not SQLite gives False. (sqlite3 opens
     a non-database file without error; only a query reveals it.)
     """
-    path = Path(path)
-    if not path.is_file():
-        return False
     try:
-        db = sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True)
+        path = Path(path)
+        if not path.is_file():  # raises PermissionError in an unsearchable folder: handled below
+            return False
+        # Percent-encode the whole path so that '#', '?' or '%' in a folder or file name cannot change the target.
+        uri = "file:" + quote(str(path.resolve()), safe="/") + "?mode=ro"
+        db = sqlite3.connect(uri, uri=True)
         try:
             db.execute("PRAGMA schema_version").fetchone()
         finally:
             db.close()
         return True
-    except sqlite3.Error:
+    except (OSError, sqlite3.Error):
         return False
 
 

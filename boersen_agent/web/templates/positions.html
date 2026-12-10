@@ -20,7 +20,7 @@
   <tr><th>Security</th><th>Asset</th><th>Value EUR</th><th>Weight</th><th>P&amp;L</th><th>Call</th><th>Confidence</th><th>Stop</th><th>Distance to stop</th></tr>
   {% for r in p.rows %}
   <tr>
-    <td>{{ r.name }}{% if r.isin %} <span class="muted">{{ r.isin }}</span>{% endif %}</td>
+    <td><a href="/securities/{{ r.key }}">{{ r.name }}</a>{% if r.isin %} <span class="muted">{{ r.isin }}</span>{% endif %}</td>
     <td>{{ r.asset or "" }}</td>
     <td>{{ "%.2f"|format(r.value_eur) if r.value_eur is not none else "–" }}</td>
     <td>{{ "%.1f %%"|format(r.weight_pct) if r.weight_pct is not none else "–" }}</td>

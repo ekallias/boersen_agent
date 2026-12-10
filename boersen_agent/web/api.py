@@ -346,6 +346,38 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
     }
 
 
+def _find_call(data: dict, key: str) -> dict | None:
+    for section in ("position_calls", "new_ideas", "newsletter_picks"):
+        for c in data.get(section) or []:
+            if c.get("key") == key:
+                return c
+    return None
+
+
+def security_payload(store: ReadOnlyStore, key: str) -> dict | None:
+    """One security: its latest call and chart, the rule reasons and universe numbers that went into it,
+    and its history across runs. None when the key is unknown."""
+    latest = store.latest_suggestion_for(key)
+    history = store.suggestion_history(key)
+    if not latest and not history:
+        return None
+    run, scope = latest["run_date"], latest["scope"]
+    analysis = store.analysis(run, "issue" if scope.startswith("issue") else scope)
+    data = (analysis or {}).get("data") or {}
+    chart = _chart_map(store, run, scope).get(key)
+    detail = latest["detail"]
+    universe = detail.get("universe")
+    return {
+        "key": key,
+        "run": {"run_date": run, "scope": scope},
+        "call": _call(key, _find_call(data, key), latest, chart),
+        "history": history,
+        "rule_reasons": [{"text": r.get("text", "")} for r in detail.get("reasons") or []],
+        "universe": ({k: universe.get(k) for k in ("rs", "kuv", "kbv", "list")}
+                     if isinstance(universe, dict) else None),
+    }
+
+
 def archive_payload(reports: Path, limit: int) -> dict:
     groups: dict[tuple[str, str], dict] = {}
     if reports.is_dir():
@@ -446,6 +478,14 @@ def positions(request: Request, asset: str | None = None, store: ReadOnlyStore =
     if asset is not None and asset not in ASSET_CLASSES:
         raise ApiError("bad_request", "asset must be one of stock, fund, bond, cash.")
     return positions_payload(store, request.app.state.cfg, asset)
+
+
+@router.get("/api/securities/{key}", dependencies=[Depends(require_session)])
+def security(key: str, store: ReadOnlyStore = Depends(get_store)):
+    payload = security_payload(store, key)
+    if payload is None:
+        raise ApiError("not_found", "No such security.")
+    return payload
 
 
 @router.get("/api/archive", dependencies=[Depends(require_session)])

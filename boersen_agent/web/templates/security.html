@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_charts.html" import price_charts %}
+{% block content %}
+<h1>{{ s.call.name }}</h1>
+<p class="muted">{% if s.call.isin %}{{ s.call.isin }} · {% endif %}Latest run {{ s.run.run_date }} ({{ s.run.scope }})</p>
+
+<div class="card">
+  <p><strong class="{{ s.call.action or '' }}">{{ s.call.action or "No call" }}</strong>
+  {% if s.call.confidence is not none %}<span class="muted">confidence {{ s.call.confidence }}</span>{% endif %}</p>
+  {% if s.call.rule_action %}<p class="muted">Rules said {{ s.call.rule_action }}{% if s.call.rule_agreement %} ({{ s.call.rule_agreement }}){% endif %}</p>{% endif %}
+  {% if s.call.rationale %}<p>{{ s.call.rationale }}</p>{% endif %}
+  {% if s.call.override_reason %}<p class="muted">Override: {{ s.call.override_reason }}</p>{% endif %}
+</div>
+
+{{ price_charts([s.call]) }}
+
+<h2>Rule reasons</h2>
+{% if s.rule_reasons %}
+<ul>{% for r in s.rule_reasons %}<li>{{ r.text }}</li>{% endfor %}</ul>
+{% else %}<p class="muted">No rule reasons stored for this run.</p>{% endif %}
+
+<h2>Universe</h2>
+{% if s.universe %}
+<table>
+  <tr><th>RS</th><th>KUV</th><th>KBV</th><th>List</th></tr>
+  <tr><td>{{ s.universe.rs if s.universe.rs is not none else "–" }}</td><td>{{ s.universe.kuv if s.universe.kuv is not none else "–" }}</td><td>{{ s.universe.kbv if s.universe.kbv is not none else "–" }}</td><td>{{ s.universe.list or "–" }}</td></tr>
+</table>
+{% else %}<p class="muted">No universe data stored for this security.</p>{% endif %}
+
+<h2>History</h2>
+{% if s.history %}
+<table>
+  <tr><th>Run</th><th>Scope</th><th>Call</th><th>Confidence</th></tr>
+  {% for h in s.history %}<tr><td>{{ h.run_date }}</td><td>{{ h.scope }}</td><td class="{{ h.action or '' }}">{{ h.action or "" }}</td><td>{{ h.confidence if h.confidence is not none else "" }}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No earlier calls.</p>{% endif %}
+{% endblock %}

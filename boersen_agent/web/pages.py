@@ -126,3 +126,13 @@ def positions_page(request: Request, asset: str | None = None, store: ReadOnlySt
     chosen = asset if asset in api.ASSET_CLASSES else None
     data = api.positions_payload(store, request.app.state.cfg, chosen)
     return _page(request, "positions.html", "Positions", p=data, asset=chosen, classes=api.ASSET_CLASSES)
+
+
+@router.get("/securities/{key}", response_class=HTMLResponse)
+def security_page(key: str, request: Request, store: ReadOnlyStore = Depends(_store)):
+    if not _authed(request):
+        return RedirectResponse("/login", status_code=303)
+    data = api.security_payload(store, key)
+    if data is None:
+        return _page(request, "missing.html", "Not found", 404, what="security")
+    return _page(request, "security.html", data["call"]["name"], s=data)

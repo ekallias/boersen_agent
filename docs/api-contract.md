@@ -200,8 +200,10 @@ Strategy buckets are the config buckets (`high_risk`, `stocks`, `diversified`, `
 not asset classes: targets come from `[strategy.targets]`, and actual shares sum each row's exposure.
 
 ### `GET /api/securities/{key}`
-`{ call: Call, history: { run_date, scope, action: Action, confidence: number }[],
+404 when the key has never had a call. `run` is the run the call comes from.
+`{ key, run: { run_date, scope }, call: Call, history: { run_date, scope, action: Action, confidence: number }[],
    rule_reasons: { text: string }[], universe: { rs, kuv, kbv, list } | null }`
+Rule reasons and universe are read from the stored suggestion detail of that run.
 
 ### `GET /api/strategy/whatif?stocks=&bonds=&cash=`
 Display only: the allocation that results from the given target percentages, against the current one.

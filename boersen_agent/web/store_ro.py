@@ -65,6 +65,17 @@ class ReadOnlyStore:
             out.append(r)
         return out
 
+    def suggestion_history(self, key: str) -> list[dict]:
+        return self._rows("SELECT run_date, scope, action, confidence FROM suggestions WHERE key=? "
+                          "ORDER BY run_date DESC, scope", (key,))
+
+    def latest_suggestion_for(self, key: str) -> dict | None:
+        r = self._one("SELECT run_date, scope, key, name, action, confidence, detail FROM suggestions "
+                      "WHERE key=? ORDER BY run_date DESC, scope = 'daily' DESC LIMIT 1", (key,))
+        if r:
+            r["detail"] = json.loads(r["detail"]) if r["detail"] else {}
+        return r
+
     def latest_suggestion_run(self, scope: str) -> str | None:
         r = self._one("SELECT MAX(run_date) AS d FROM suggestions WHERE scope=?", (scope,))
         return r["d"] if r else None

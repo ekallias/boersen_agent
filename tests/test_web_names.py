@@ -8,8 +8,8 @@ from tests.test_api import ApiTestCase
 BROKER = "MUSTERWERK AG NAMENS-AKTIEN O.N."   # nice_name() -> "Musterwerk AG"
 TIDY = "Musterwerk AG"
 PLAIN = "Beispiel AG"                          # nice_name() leaves it unchanged
-HOLDING_KEY = "isin:DE0000000001"
-PLAIN_KEY = "isin:DE0000000009"
+HOLDING_KEY = "DE0000000001"
+PLAIN_KEY = "DE0000000009"
 PICK_KEY = "name:testpick"
 
 

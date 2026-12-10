@@ -8,16 +8,16 @@ from boersen_agent.store import Store
 from tests import web_support as ws
 
 ROWS = [
-    {"key": "isin:DE0000000001", "name": "Beispiel AG", "cash": False, "asset": "stock", "symbol": "BSP.DE",
+    {"key": "DE0000000001", "name": "Beispiel AG", "cash": False, "asset": "stock", "symbol": "BSP.DE",
      "quantity": 10, "price": 50.0, "currency": "EUR", "value_eur": 500.0, "pnl_pct": 12.5,
      "exposure_eur": {"high_risk": 0.0, "stocks": 500.0, "diversified": 0.0, "safe": 0.0, "unclassified": 0.0}},
-    {"key": "isin:LU0000000002", "name": "Testfonds", "cash": False, "asset": "fund", "symbol": None,
+    {"key": "LU0000000002", "name": "Testfonds", "cash": False, "asset": "fund", "symbol": None,
      "quantity": 4, "price": 50.0, "currency": "EUR", "value_eur": 200.0, "pnl_pct": -3.0,
      "exposure_eur": {"high_risk": 0.0, "stocks": 0.0, "diversified": 0.0, "safe": 0.0, "unclassified": 200.0}},
-    {"key": "isin:DE0000000003", "name": "Testanleihe", "cash": False, "asset": "bond", "symbol": None,
+    {"key": "DE0000000003", "name": "Testanleihe", "cash": False, "asset": "bond", "symbol": None,
      "quantity": 2, "price": 100.0, "currency": "EUR", "value_eur": 200.0, "pnl_pct": 0.0,
      "exposure_eur": {"high_risk": 0.0, "stocks": 0.0, "diversified": 0.0, "safe": 200.0, "unclassified": 0.0}},
-    {"key": "cash:eur", "name": "Cash EUR", "cash": True, "asset": "cash", "value_eur": 100.0,
+    {"key": "CASH:EUR", "name": "Cash EUR", "cash": True, "asset": "cash", "value_eur": 100.0,
      "currency": "EUR", "quantity": 100},
 ]
 
@@ -62,6 +62,19 @@ class PositionsApiTests(PositionsTestCase):
         self.assertEqual(by_name["Beispiel AG"]["confidence"], 70)
         self.assertIsNone(by_name["Testfonds"]["action"])
         self.assertEqual(by_name["Cash EUR"]["asset"], "cash")
+
+    def test_isin_is_the_key_for_a_bare_isin_and_null_for_symbol_or_cash(self):
+        # Holding keys are the bare ISIN, or the symbol when there is none; cash is CASH:<currency> (issue #46).
+        symbol_only = {"key": "XYZ.DE", "name": "Symbolwert", "cash": False, "asset": "stock", "symbol": "XYZ.DE",
+                       "quantity": 1, "price": 50.0, "currency": "EUR", "value_eur": 50.0, "pnl_pct": 0.0,
+                       "exposure_eur": {"high_risk": 0.0, "stocks": 50.0, "diversified": 0.0, "safe": 0.0,
+                                        "unclassified": 0.0}}
+        self.seed_snapshot(rows=ROWS + [symbol_only])
+        by_key = {r["key"]: r for r in self.client.get("/api/positions").json()["rows"]}
+        self.assertEqual(by_key["DE0000000001"]["isin"], "DE0000000001")
+        self.assertEqual(by_key["LU0000000002"]["isin"], "LU0000000002")
+        self.assertIsNone(by_key["XYZ.DE"]["isin"])
+        self.assertIsNone(by_key["CASH:EUR"]["isin"])
 
     def test_asset_filter_narrows_rows_but_keeps_weights(self):
         self.seed_snapshot()
@@ -152,14 +165,14 @@ class DistanceToStopTests(PositionsTestCase):
 
     def test_holding_without_an_action_card_has_stop_and_distance(self):
         self.seed_snapshot()  # no chart inputs at all, as for a holding without a card
-        self.save_live({"isin:LU0000000002": {"stop": 45.5, "dist_to_stop_pct": 9.89}})
+        self.save_live({"LU0000000002": {"stop": 45.5, "dist_to_stop_pct": 9.89}})
         row = self.rows()["Testfonds"]
         self.assertEqual((row["stop"], row["dist_to_stop_pct"]), (45.5, 9.89))
         self.assertEqual(self.page_cells("Testfonds"), ["45.50", "9.9 %"])
 
     def test_distance_of_exactly_zero_is_not_unknown(self):
         self.seed_snapshot()
-        self.save_live({"isin:DE0000000001": {"stop": 50.0, "dist_to_stop_pct": 0.0}})
+        self.save_live({"DE0000000001": {"stop": 50.0, "dist_to_stop_pct": 0.0}})
         self.assertEqual(self.rows()["Beispiel AG"]["dist_to_stop_pct"], 0.0)
         self.assertEqual(self.page_cells("Beispiel AG"), ["50.00", "0.0 %"])
         daily = self.client.get(f"/api/daily/{ws.DAILY_DATE}").json()
@@ -167,7 +180,7 @@ class DistanceToStopTests(PositionsTestCase):
 
     def test_without_suggestion_or_live_data_the_values_are_null(self):
         self.seed_snapshot()
-        self.save_live({"isin:DE0000000001": None})  # the other rows have no suggestion
+        self.save_live({"DE0000000001": None})  # the other rows have no suggestion
         rows = self.rows()
         for name in ("Beispiel AG", "Testfonds", "Cash EUR"):
             self.assertIsNone(rows[name]["stop"], name)
@@ -205,6 +218,11 @@ class PositionsPageTests(PositionsTestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("Beispiel AG", r.text)
         self.assertIn("Strategy", r.text)
+
+    def test_page_shows_the_isin_next_to_the_name(self):
+        self.seed_snapshot()
+        text = self.client.get("/positions").text
+        self.assertIn('<span class="muted">DE0000000001</span>', text)
 
     def test_asset_page_filters_and_unknown_value_shows_all(self):
         self.seed_snapshot()

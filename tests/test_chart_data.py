@@ -18,7 +18,7 @@ def figs_fixture() -> dict:
     universe = [{"name": f"Werk {i}", "list": "A", "rs": 40.0 + i * 3, "kuv": 0.4 + i * 0.15, "kbv": 1.0 + i * 0.1}
                 for i in range(30)]
     return {
-        "stock_series": [{"name": "Testwerk", "key": "isin:CH0000000017", "action": "SELL", "closes": closes,
+        "stock_series": [{"name": "Testwerk", "key": "CH0000000017", "action": "SELL", "closes": closes,
                           "stops": stops, "today": 61.5, "caption": "Price 61.50 · stop 55.20"}],
         "idea_series": [{"name": "Beispiel Corp", "key": "name:beispiel", "action": "BUY", "closes": closes[:20],
                          "stops": stops[:20], "today": None, "caption": ""}],

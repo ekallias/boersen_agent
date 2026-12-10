@@ -1,7 +1,7 @@
 """Parser tests on synthetic text that mimics the issue layout (no real newsletter content)."""
 import unittest
 
-from boersen_agent.newsletter import name_key, num, parse_calls, parse_dashboard, parse_dispo, parse_meta, parse_universe
+from boersen_agent.newsletter import is_preference, name_key, num, parse_calls, parse_dashboard, parse_dispo, parse_meta, parse_universe
 
 DASH = """Hausse-Baisse-Signale – Gesamtsystem: Negativ 1:2
 1) Zinsstruktur Trend Positiv! Testsatz (aktuell 0,47).
@@ -88,6 +88,23 @@ class ParserTests(unittest.TestCase):
     def test_name_key(self):
         self.assertEqual(name_key("Roche Hold.-GS."), name_key("Roche Holding"))
         self.assertEqual(name_key("Société Générale"), "societe generale")
+
+    def test_preference_shares_get_one_key_apart_from_the_ordinary_share(self):
+        for name in ["Henkel Vz", "Henkel Vz.", "Henkel VZO", "Henkel Vorzüge", "Henkel Vorzugsaktien",
+                     "Henkel Pref", "Henkel AG & Co. KGaA VZO"]:
+            self.assertEqual(name_key(name), "henkel vz", name)
+            self.assertTrue(is_preference(name), name)
+        self.assertNotEqual(name_key("Henkel Vz"), name_key("Henkel"))
+
+    def test_ordinary_share_markers_keep_the_plain_key(self):
+        for name in ["Henkel St", "Henkel St.", "Henkel Stämme", "Henkel Stammaktien"]:
+            self.assertEqual(name_key(name), name_key("Henkel"), name)
+            self.assertFalse(is_preference(name), name)
+
+    def test_st_is_a_share_class_only_at_the_end(self):
+        self.assertEqual(name_key("St. Gobain"), "st gobain")
+        self.assertEqual(name_key("Volkswagen Vz"), "volkswagen vz")
+        self.assertEqual(name_key("Volkswagen"), "volkswagen")
 
 
 if __name__ == "__main__":

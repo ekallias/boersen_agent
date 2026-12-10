@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from boersen_agent import agent as agent_mod
 from boersen_agent import chart_data, cli, config, marketdata
 from boersen_agent.agent import Agent
-from boersen_agent.marketdata import CSVProvider, Market
+from boersen_agent.marketdata import CSVProvider, Market, Match
 from boersen_agent.newsletter import Issue
 from boersen_agent.portfolio import import_csv
 from boersen_agent.rebuild import CachedMarket, rebuild_issue_charts
@@ -352,6 +352,91 @@ class WebDistanceToStop(unittest.TestCase):
         for r in rows:
             self.assertEqual(r["dist_to_stop_pct"], live.get(r["key"], {}).get("dist_to_stop_pct"), r["name"])
             self.assertEqual(r["stop"], live.get(r["key"], {}).get("stop"), r["name"])
+
+
+DE_ORD, DE_PREF = "DE0006048408", "DE0006048432"
+
+
+def share_class_issue(dispo, universe):
+    """Generated issue: Henkel (ordinary) and Henkel Vz (preference) with their own Dispo rows."""
+    iss = issue()
+    iss.dispo = dispo
+    iss.universe = universe
+    return iss
+
+
+def dispo_row(isin, name, rec):
+    return {"isin": isin, "name": name, "list": "DE", "sector": "Konsum", "rec_date": "2026-01-16",
+            "rec_price": 80.0, "price_today": 85.0, "kgv": 15.0, "stop_9m": 70.0, "rec": rec, "new": False}
+
+
+def universe_row(name, rs):
+    return {"list": "DE", "list_rank": 1, "name": name, "rs": rs, "ht": "H", "kuv": 0.9, "kbv": 2.0}
+
+
+class ShareClassTests(unittest.TestCase):
+    """Ordinary and preference shares of one company never share a key, a row or a cached symbol (issue #39)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.cfg = config.load(None)
+        self.cfg.data_dir, self.cfg.reports_dir, self.cfg.provider = root / "data", root / "reports", "csv"
+        self.store = Store(self.cfg.db_path)
+        p = root / "p.csv"
+        p.write_text("isin,symbol,name,quantity,avg_price,currency,buy_date\n"
+                     "DE000HOLD001,,Henkel,10,50,EUR,2025-12-05\n"
+                     "DE000HOLD002,,Henkel Vz,5,60,EUR,2025-12-05\n"
+                     ",CASH,Cash,1000,1,EUR,\n")
+        import_csv(self.store, p, END)
+        self.market = Market(self.store, CSVProvider(root / "data" / "csv"), 3, today=END)
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def agent(self):
+        return Agent(self.cfg, self.store, self.market, None, datetime(2026, 11, 5, 18, 0))
+
+    def test_holdings_without_an_isin_match_only_their_own_class(self):
+        self.store.save_issue(share_class_issue(
+            [dispo_row(DE_ORD, "Henkel", "H"), dispo_row(DE_PREF, "Henkel Vz", "K")],
+            [universe_row("Henkel", 110.0), universe_row("Henkel Vz", 120.0)]), None, "2026-11-05T18:00")
+        by_key = {s.key: s for s in self.agent().context(newsletter_scope=False).suggestions}
+        self.assertEqual(by_key["DE000HOLD001"].newsletter_rec, "H")
+        self.assertEqual(by_key["DE000HOLD002"].newsletter_rec, "K")
+
+    def test_one_class_on_the_dispo_list_does_not_hide_the_other_as_a_candidate(self):
+        self.store.save_issue(share_class_issue(
+            [dispo_row(DE_PREF, "Henkel Vz", "K")],
+            [universe_row("Henkel", 110.0), universe_row("Henkel Vz", 120.0)]), None, "2026-11-05T18:00")
+        by_key = {s.key: s for s in self.agent().context().suggestions}
+        self.assertIn("name:henkel", by_key)  # ordinary share: a candidate, not in the portfolio
+        self.assertFalse(by_key["name:henkel"].in_portfolio)
+        self.assertNotIn("name:henkel vz", by_key)  # already on the Dispo list
+
+    def test_cached_symbol_of_one_class_is_not_used_for_the_other(self):
+        self.store.set_name_symbol("henkel", "Henkel", "HEN3.DE", "lookup", True)
+        a = self.agent()
+        self.assertEqual(a.symbol_for(None, "Henkel"), ("HEN3.DE", True))
+        self.assertEqual(a.symbol_for(None, "Henkel Vz"), (None, False))
+        # ISIN lookup fails first, then the name cache must still not answer for the other class
+        self.assertEqual(a.symbol_for(DE_PREF, "Henkel Vz"), (None, False))
+        self.assertEqual(self.store.symbol_for_name("henkel")["name"], "Henkel")
+
+    def test_lookup_for_one_class_is_cached_apart_and_never_overwrites_the_other(self):
+        self.store.set_name_symbol("henkel", "Henkel", "HEN3.DE", "lookup", True)
+        a = self.agent()
+        hit = Match("HEN3P.DE", "Henkel Vz", "XETRA")
+        with mock.patch.object(a.market.provider, "search", return_value=[hit]):
+            self.assertEqual(a.symbol_for(None, "Henkel Vz"), ("HEN3P.DE", False))
+        self.assertEqual(self.store.symbol_for_name("henkel vz")["symbol"], "HEN3P.DE")
+        self.assertEqual(self.store.symbol_for_name("henkel")["symbol"], "HEN3.DE")
+        # an old row with the plain key that was cached for the preference share is not read for the ordinary share
+        self.store.set_name_symbol("henkel", "Henkel Vz", "HEN3P.DE", "lookup", False)
+        with mock.patch.object(a.market.provider, "search", return_value=[Match("HEN3.DE", "Henkel", "XETRA")]):
+            self.assertEqual(a.symbol_for(None, "Henkel"), ("HEN3.DE", False))
+        self.assertEqual(self.store.symbol_for_name("henkel")["name"], "Henkel Vz")  # not rewritten
 
 
 if __name__ == "__main__":

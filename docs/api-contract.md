@@ -103,8 +103,8 @@ Request `{"password": string}`. `200 {"ok": true}` and sets the cookie; `401 una
   as_of: string                     // timestamp of the latest run
   daily:  { run_date, headline, summary, market_view: {stance, confidence, reasoning} } | null
   issue:  { issue_key, issue_date, run_date, headline } | null
-  total_eur: number | null
-  value_history: { date, total_eur }[]          // snapshots, oldest first
+  total_eur: number | null          // null when the latest snapshot has a row with no EUR value (see positions)
+  value_history: { date, total_eur: number | null }[]   // snapshots, oldest first; null for a snapshot with such a row
   regime: { key, label, now: State, newsletter: State, diverges: boolean }[]
   attention: { key, name, action: Action, confidence, caption }[]   // latest daily run: SELL, REDUCE, REVIEW, BUY
   questions_for_user: string[]      // from the latest daily run
@@ -192,9 +192,9 @@ Arrays are `[]` and `scatter` is `null` when the run has none of that kind.
 the whole snapshot.
 ```
 {
-  as_of, total_eur: number | null     // null when a holding has no price
-  known_total_eur: number | null     // the total that weights and shares use: total_eur, or while a holding
-                                     // has no price, the sum of the priced holdings; null when none is priced
+  as_of, total_eur: number | null     // null when a holding has no price, or a cash balance has no EUR value
+  known_total_eur: number | null     // the total that weights and shares use: total_eur, or while a row
+                                     // has no EUR value, the sum of the priced rows; null when none is priced
   rows: { key, name, isin, symbol, asset: "stock"|"fund"|"bond"|"cash", quantity, price, currency,
           value_eur, weight_pct, pnl_pct, action: Action | null, confidence: number | null,
           stop: number | null, dist_to_stop_pct: number | null }[]
@@ -205,8 +205,9 @@ the whole snapshot.
 Strategy buckets are the config buckets (`high_risk`, `stocks`, `diversified`, `safe`, `unclassified`),
 not asset classes: targets come from `[strategy.targets]`, and actual shares sum each row's exposure.
 `target_pct` is `null` for a bucket with no configured target (the page shows "–"); a target of exactly 0 is `0`.
-While a holding has no price, weights and actual shares use `known_total_eur` (the priced holdings),
-and `notes` starts with an "Incomplete: no price for …" note naming them. Shares are `null` when nothing is priced.
+While a holding has no price, or a cash balance has no EUR value (e.g. foreign cash without an exchange rate),
+weights and actual shares use `known_total_eur` (the priced rows), and `notes` starts with an
+"Incomplete: no price for …" note naming them. Shares are `null` when nothing is priced.
 `stocks` also includes `diversified` × `diversified_weight` (the funds' stock share, as in the daily brief and the
 weekly report); `diversified` itself is the full share, so the actual shares can add up to more than 100 %.
 

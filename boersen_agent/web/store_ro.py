@@ -121,6 +121,21 @@ class ReadOnlyStore:
     def latest_snapshot(self) -> dict | None:
         return self._one("SELECT date, total_eur FROM snapshots ORDER BY date DESC LIMIT 1")
 
+    def unpriced_snapshot_dates(self) -> set[str]:
+        """Dates whose stored position rows include one with no EUR value (value_eur null), e.g. foreign
+        cash without an exchange rate. The stored total of such a snapshot leaves that row out."""
+        out = set()
+        for r in self._rows("SELECT date, detail FROM snapshots WHERE detail IS NOT NULL"):
+            try:
+                data = json.loads(r["detail"])
+            except (TypeError, ValueError):
+                continue
+            rows = data.get("rows") if isinstance(data, dict) else None
+            if isinstance(rows, list) and any(isinstance(row, dict) and row.get("value_eur") is None
+                                              for row in rows):
+                out.add(r["date"])
+        return out
+
     def snapshot_detail(self, date: str) -> dict:
         """The stored position rows of one day's snapshot; {} when there are none or they are unreadable."""
         row = self._one("SELECT detail FROM snapshots WHERE date=?", (date,))

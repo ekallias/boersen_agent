@@ -342,10 +342,14 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
         notes.append(f"Snapshot {snap['date']}; calls from the daily brief of {run}.")
     if not raw_rows:
         notes.append("This snapshot has no position rows stored.")
+    actual = {b: (exposure[b] / total * 100 if total else None) for b in EXPOSURE_BUCKETS}
+    # Same rule as the report (portfolio.valuation): the funds' stock share counts at diversified_weight
+    # in the stocks bucket. `diversified` itself stays the full share.
+    weight = float(cfg.diversified_weight)
+    actual["stocks"] = (exposure["stocks"] + weight * exposure["diversified"]) / total * 100 if total else None
     return {
         "as_of": snap["date"], "total_eur": snap["total_eur"], "rows": rows, "notes": notes,
-        "strategy": {"actual_pct": {b: (exposure[b] / total * 100 if total else None) for b in EXPOSURE_BUCKETS},
-                     "target_pct": targets},
+        "strategy": {"actual_pct": actual, "target_pct": targets},
     }
 
 

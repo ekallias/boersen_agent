@@ -22,6 +22,14 @@ ROWS = [
 ]
 
 
+def fund_with_stock_exposure():
+    """ROWS with the fund's 200 EUR split as its stock share (diversified), not unclassified."""
+    rows = [dict(r) for r in ROWS]
+    rows[1] = dict(ROWS[1], exposure_eur={"high_risk": 0.0, "stocks": 0.0, "diversified": 200.0,
+                                          "safe": 0.0, "unclassified": 0.0})
+    return rows
+
+
 class PositionsTestCase(unittest.TestCase):
     def setUp(self):
         self.root = ws.make_root()
@@ -77,6 +85,19 @@ class PositionsApiTests(PositionsTestCase):
         self.assertEqual(actual["high_risk"], 0.0)
         self.assertEqual(strategy["target_pct"], {"high_risk": 10.0, "stocks": 40.0, "diversified": 0.0,
                                                   "safe": 50.0, "unclassified": 0.0})
+
+    def test_stocks_share_counts_the_funds_weighted_stock_share(self):
+        self.seed_snapshot(rows=fund_with_stock_exposure())
+        cfg = self.client.app.state.cfg
+        for weight, stocks in ((0.5, 60.0), (0.0, 50.0), (1.0, 70.0)):
+            cfg.diversified_weight = weight
+            actual = self.client.get("/api/positions").json()["strategy"]["actual_pct"]
+            self.assertAlmostEqual(actual["stocks"], stocks, msg=f"weight {weight}")
+            self.assertEqual(actual["diversified"], 20.0)   # the funds' full stock share, unchanged
+            self.assertEqual(actual["safe"], 30.0)
+            self.assertEqual(actual["unclassified"], 0.0)
+            filtered = self.client.get("/api/positions?asset=fund").json()["strategy"]["actual_pct"]
+            self.assertEqual(filtered, actual)              # the asset filter leaves the shares unchanged
 
     def test_no_snapshot_gives_an_empty_table(self):
         Store(self.root / "data" / "agent.db").close()  # schema only: no snapshot, no analysis
@@ -176,6 +197,13 @@ class PositionsPageTests(PositionsTestCase):
         self.assertNotIn("Beispiel AG", only_bonds)
         everything = self.client.get("/positions?asset=gold").text
         self.assertIn("Beispiel AG", everything)
+
+    def test_page_notes_the_weight_of_the_funds_stock_share(self):
+        self.seed_snapshot(rows=fund_with_stock_exposure())
+        self.client.app.state.cfg.diversified_weight = 0.5
+        text = self.client.get("/positions").text
+        self.assertIn("counts at 50 % in the stocks bucket", text)
+        self.assertIn("60.0 %", text)
 
     def test_nav_links_to_positions(self):
         self.seed_snapshot()

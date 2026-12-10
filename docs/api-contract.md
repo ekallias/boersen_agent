@@ -192,7 +192,9 @@ Arrays are `[]` and `scatter` is `null` when the run has none of that kind.
 the whole snapshot.
 ```
 {
-  as_of, total_eur
+  as_of, total_eur: number | null     // null when a holding has no price
+  known_total_eur: number | null     // the total that weights and shares use: total_eur, or while a holding
+                                     // has no price, the sum of the priced holdings; null when none is priced
   rows: { key, name, isin, symbol, asset: "stock"|"fund"|"bond"|"cash", quantity, price, currency,
           value_eur, weight_pct, pnl_pct, action: Action | null, confidence: number | null,
           stop: number | null, dist_to_stop_pct: number | null }[]
@@ -203,6 +205,8 @@ the whole snapshot.
 Strategy buckets are the config buckets (`high_risk`, `stocks`, `diversified`, `safe`, `unclassified`),
 not asset classes: targets come from `[strategy.targets]`, and actual shares sum each row's exposure.
 `target_pct` is `null` for a bucket with no configured target (the page shows "–"); a target of exactly 0 is `0`.
+While a holding has no price, weights and actual shares use `known_total_eur` (the priced holdings),
+and `notes` starts with an "Incomplete: no price for …" note naming them. Shares are `null` when nothing is priced.
 `stocks` also includes `diversified` × `diversified_weight` (the funds' stock share, as in the daily brief and the
 weekly report); `diversified` itself is the full share, so the actual shares can add up to more than 100 %.
 
@@ -217,6 +221,8 @@ Display only: the allocation that results from the given target percentages, aga
 `stocks`, `bonds` and `cash` are required numbers that add up to 100 (else 400). Actual shares come from
 the latest snapshot's asset classes; funds are shown as actual only, not as a target.
 `{ as_of, target_pct: {stocks, bonds, cash}, actual_pct: {stocks, bonds, cash, funds}, delta_pct: {stocks, bonds, cash}, notes: string[] }`
+If a holding has no price, the shares use the priced holdings only and `notes` starts with an
+"Incomplete: no price for …" note.
 Never stores the inputs.
 
 ## Mapping to storage

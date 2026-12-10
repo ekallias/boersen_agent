@@ -277,5 +277,68 @@ class PositionsPageTests(PositionsTestCase):
         self.assertIn('href="/positions"', self.client.get("/").text)
 
 
+def unpriced_bond_rows():
+    """ROWS with the bond without a price: value, price and exposure are None, as the snapshot stores it."""
+    rows = [dict(r) for r in ROWS]
+    rows[2] = dict(ROWS[2], price=None, value_eur=None, pnl_pct=None, exposure_eur=None)
+    return rows
+
+
+def all_unpriced_rows():
+    return [dict(r, price=None, value_eur=None, pnl_pct=None, exposure_eur=None) for r in ROWS]
+
+
+class IncompleteTotalTests(PositionsTestCase):
+    def test_total_stays_null_and_known_total_is_the_priced_sum(self):
+        self.seed_snapshot(rows=unpriced_bond_rows(), total=None)
+        body = self.client.get("/api/positions").json()
+        self.assertIsNone(body["total_eur"])
+        self.assertEqual(body["known_total_eur"], 800.0)
+
+    def test_weights_and_shares_use_the_priced_sum(self):
+        self.seed_snapshot(rows=unpriced_bond_rows(), total=None)
+        body = self.client.get("/api/positions").json()
+        by_name = {r["name"]: r for r in body["rows"]}
+        self.assertEqual(by_name["Beispiel AG"]["weight_pct"], 62.5)
+        self.assertIsNone(by_name["Testanleihe"]["value_eur"])
+        self.assertIsNone(by_name["Testanleihe"]["weight_pct"])
+        self.assertEqual(body["strategy"]["actual_pct"]["stocks"], 62.5)
+        self.assertEqual(body["strategy"]["actual_pct"]["safe"], 12.5)
+
+    def test_note_names_the_unpriced_holding_and_it_stays_in_the_table(self):
+        self.seed_snapshot(rows=unpriced_bond_rows(), total=None)
+        body = self.client.get("/api/positions").json()
+        self.assertEqual(body["notes"][0], "Incomplete: no price for Testanleihe. "
+                                           "The total and the shares cover the priced holdings only.")
+        self.assertIn("Testanleihe", [r["name"] for r in body["rows"]])
+
+    def test_page_shows_the_partial_total_marked_incomplete(self):
+        self.seed_snapshot(rows=unpriced_bond_rows(), total=None)
+        text = self.client.get("/positions").text
+        self.assertIn("partial total 800 EUR, incomplete", text)
+        self.assertNotIn("total 0 EUR", text)
+        self.assertIn("Incomplete: no price for Testanleihe", text)
+
+    def test_no_priced_holding_gives_null_shares_and_a_dash_total(self):
+        self.seed_snapshot(rows=all_unpriced_rows(), total=None)
+        response = self.client.get("/api/positions")
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertIsNone(body["known_total_eur"])
+        self.assertTrue(all(v is None for v in body["strategy"]["actual_pct"].values()))
+        self.assertTrue(all(r["weight_pct"] is None for r in body["rows"]))
+        text = self.client.get("/positions").text
+        self.assertIn("total –", text)
+        self.assertNotIn("total 0 EUR", text)
+
+    def test_fully_priced_snapshot_has_no_note_and_known_total_equals_total(self):
+        self.seed_snapshot()
+        body = self.client.get("/api/positions").json()
+        self.assertEqual(body["total_eur"], 1000.0)
+        self.assertEqual(body["known_total_eur"], 1000.0)
+        self.assertFalse(any("Incomplete" in n for n in body["notes"]))
+        self.assertIn("total 1000 EUR", self.client.get("/positions").text)
+
+
 if __name__ == "__main__":
     unittest.main()

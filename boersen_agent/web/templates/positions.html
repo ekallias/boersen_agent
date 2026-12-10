@@ -2,7 +2,7 @@
 {% block content %}
 <h1>Positions</h1>
 {% if p.as_of %}
-<p class="muted">Snapshot {{ p.as_of }} · total {{ "%.0f"|format(p.total_eur or 0) }} EUR</p>
+<p class="muted">Snapshot {{ p.as_of }} · {% if p.total_eur is not none %}total {{ "%.0f"|format(p.total_eur) }} EUR{% elif p.known_total_eur is not none %}partial total {{ "%.0f"|format(p.known_total_eur) }} EUR, incomplete{% else %}total –{% endif %}</p>
 {% else %}
 <p class="muted">No portfolio snapshot yet.</p>
 {% endif %}

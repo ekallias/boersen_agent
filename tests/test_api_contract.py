@@ -27,6 +27,11 @@ class ContractTests(ApiTestCase):
         self.assertEqual(keys(self.client.get("/healthz").json()), {"ok", "db", "version"})
         self.assertEqual(keys(self.client.get("/api/session").json()), {"authenticated"})
 
+    def test_positions_shape(self):
+        self.login()
+        body = self.client.get("/api/positions").json()
+        self.assertEqual(keys(body), {"as_of", "total_eur", "known_total_eur", "rows", "notes", "strategy"})
+
     def test_error_shape(self):
         r = self.client.get("/api/overview")
         self.assertEqual(keys(r.json()), {"error", "message"})

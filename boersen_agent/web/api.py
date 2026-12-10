@@ -311,18 +311,37 @@ def _isin_of_key(key: str) -> str | None:
     return key if ISIN_KEY.fullmatch(key) else None
 
 
+def _known_total(snap: dict, raw_rows: list[dict]) -> float | None:
+    """The total that weights and shares use. The stored total is null when a holding has no price
+    (portfolio.valuation); then it is the sum of the priced rows, as the report computes it.
+    None when nothing is priced."""
+    if snap["total_eur"] is not None:
+        return snap["total_eur"]
+    priced = [r["value_eur"] for r in raw_rows if r.get("value_eur") is not None]
+    return sum(priced) if priced else None
+
+
+def _incomplete_note(raw_rows: list[dict]) -> str | None:
+    unpriced = [_display_name(r.get("name")) or r["key"] for r in raw_rows if r.get("value_eur") is None]
+    if not unpriced:
+        return None
+    return ("Incomplete: no price for " + ", ".join(unpriced)
+            + ". The total and the shares cover the priced holdings only.")
+
+
 def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> dict:
     """Holdings of the latest snapshot, joined with the latest daily calls and live stops.
-    Weights and strategy shares use the snapshot total; the asset filter only narrows the rows."""
+    Weights and strategy shares use the known total (see _known_total); the asset filter only narrows the rows."""
     # A bucket without a configured target is null (no target), not 0; a target of exactly 0 stays 0.0.
     targets = {b: (float(cfg.strategy_targets[b]) if b in cfg.strategy_targets else None) for b in EXPOSURE_BUCKETS}
     snap = store.latest_snapshot()
     if not snap:
-        return {"as_of": None, "total_eur": None, "rows": [], "notes": ["No portfolio snapshot yet."],
+        return {"as_of": None, "total_eur": None, "known_total_eur": None, "rows": [],
+                "notes": ["No portfolio snapshot yet."],
                 "strategy": {"actual_pct": {b: None for b in EXPOSURE_BUCKETS}, "target_pct": targets}}
-    total = snap["total_eur"] or 0.0
     detail = store.snapshot_detail(snap["date"])
     raw_rows = detail.get("rows", [])
+    total = _known_total(snap, raw_rows)
     daily = store.latest_analysis("daily")
     run = daily["run_date"] if daily else None
     calls = {c["key"]: c for c in (daily or {}).get("data", {}).get("position_calls", [])}
@@ -362,13 +381,17 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
         notes.append(f"Snapshot {snap['date']}; calls from the daily brief of {run}.")
     if not raw_rows:
         notes.append("This snapshot has no position rows stored.")
+    incomplete = _incomplete_note(raw_rows)
+    if incomplete:
+        notes.insert(0, incomplete)
     actual = {b: (exposure[b] / total * 100 if total else None) for b in EXPOSURE_BUCKETS}
     # Same rule as the report (portfolio.valuation): the funds' stock share counts at diversified_weight
     # in the stocks bucket. `diversified` itself stays the full share.
     weight = float(cfg.diversified_weight)
     actual["stocks"] = (exposure["stocks"] + weight * exposure["diversified"]) / total * 100 if total else None
     return {
-        "as_of": snap["date"], "total_eur": snap["total_eur"], "rows": rows, "notes": notes,
+        "as_of": snap["date"], "total_eur": snap["total_eur"], "known_total_eur": total,
+        "rows": rows, "notes": notes,
         "strategy": {"actual_pct": actual, "target_pct": targets},
     }
 
@@ -417,17 +440,21 @@ def whatif_payload(store: ReadOnlyStore, stocks: float, bonds: float, cash: floa
         raise ApiError("bad_request", "stocks, bonds and cash must add up to 100.")
     snap = store.latest_snapshot()
     values = {"stocks": 0.0, "bonds": 0.0, "cash": 0.0, "funds": 0.0}
-    total = (snap or {}).get("total_eur") or 0.0
-    if snap:
-        for r in store.snapshot_detail(snap["date"]).get("rows", []):
-            cls = WHATIF_ROW_CLASS.get(r.get("asset") or ("cash" if r.get("cash") else ""))
-            if cls and r.get("value_eur"):
-                values[cls] += r["value_eur"]
+    raw_rows = store.snapshot_detail(snap["date"]).get("rows", []) if snap else []
+    total = _known_total(snap, raw_rows) if snap else None
+    for r in raw_rows:
+        cls = WHATIF_ROW_CLASS.get(r.get("asset") or ("cash" if r.get("cash") else ""))
+        if cls and r.get("value_eur"):
+            values[cls] += r["value_eur"]
     actual = {c: (values[c] / total * 100 if total else None) for c in values}
     target = {"stocks": float(stocks), "bonds": float(bonds), "cash": float(cash)}
     delta = {c: (target[c] - actual[c] if actual[c] is not None else None) for c in target}
+    notes = ["Funds are part of the current shares but not of the target."]
+    incomplete = _incomplete_note(raw_rows)
+    if incomplete:
+        notes.insert(0, incomplete)
     return {"as_of": snap["date"] if snap else None, "target_pct": target, "actual_pct": actual,
-            "delta_pct": delta, "notes": ["Funds are part of the current shares but not of the target."]}
+            "delta_pct": delta, "notes": notes}
 
 
 def archive_payload(reports: Path, limit: int) -> dict:

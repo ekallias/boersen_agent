@@ -1,16 +1,18 @@
 """HTML pages of the web view (desktop first, English). They render the same payloads as the JSON API."""
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from . import api, auth
 from .store_ro import ReadOnlyStore
 
 router = APIRouter()
+STATIC_DIR = Path(__file__).parent / "static"
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 
@@ -96,3 +98,22 @@ def archive_page(request: Request):
         return RedirectResponse("/login", status_code=303)
     data = api.archive_payload(_reports(request), 500)
     return _page(request, "archive.html", "Archive", a=data)
+
+
+@lru_cache(maxsize=1)
+def _plotly_js() -> bytes:
+    """Plotly ships inside the installed plotly package; serving it avoids any CDN request."""
+    from plotly.offline import get_plotlyjs
+    return get_plotlyjs().encode("utf-8")
+
+
+@router.get("/static/{name}")
+def static_file(name: str):
+    if name == "plotly.min.js":
+        body = _plotly_js()
+    elif name == "charts.js":
+        body = (STATIC_DIR / "charts.js").read_bytes()
+    else:
+        raise HTTPException(status_code=404)
+    return Response(body, media_type="application/javascript",
+                    headers={"Cache-Control": "public, max-age=86400"})

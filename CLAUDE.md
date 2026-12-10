@@ -1,6 +1,6 @@
 # Handoff: Börsen-Agent (from the previous session, 2026-11-06)
 
-Project: repo root (git branch feature/daily-brief-weekly-report). Reports go to `reports/`.
+Project: repo root (git branch main; work is done on feature branches and merged by PR). Reports go to `reports/`.
 Config: `config.toml` (git-ignored). Secrets come from environment variables, never from the repo.
 
 ## Status
@@ -8,8 +8,9 @@ Config: `config.toml` (git-ignored). Secrets come from environment variables, ne
   Code handoff: the analysis JSON is written by the Claude session in data/handoff/, then
   `python -m boersen_agent --config config.toml finish --model "..."` renders the PDFs.
 - Last render: reports/2026-11-05_daily-brief.pdf and reports/2026-22_newsletter-report.pdf.
-- Commits up to 3ee8436 are on the branch (config key checks, chart inputs, API contract and web plan docs).
-- The branch has NOT been pushed: this host has no GitHub credentials.
+- The daily-brief and weekly-report work, the config key checks, chart inputs, the API contract and the web
+  view are merged to main (PR #17 and PR #19). Open web follow-ups: issue #18.
+- GitHub access works from this host through the OpenBot GitHub connection; no token is stored in the repo.
 
 ## Open items
 - BATT.L (IE00BF0M2Z96): daily analysis text says SELL is still active while the price is back above the

@@ -50,11 +50,26 @@ def copy_database(src: Path, dst: Path) -> None:
         raise BackupError(f"the copy failed PRAGMA integrity_check: {result}")
 
 
+def _skip_links(skipped: list[str]):
+    """copytree ignore callback: symbolic links are left out, so a link to a secret file copies nothing."""
+    def ignore(directory: str, names: list[str]) -> list[str]:
+        links = [n for n in names if os.path.islink(os.path.join(directory, n))]
+        skipped.extend(os.path.join(directory, n) for n in links)
+        return links
+    return ignore
+
+
 def run_backup(cfg, dest: Path, now: datetime) -> int:
     """Back up cfg's database and reports folder into a new dated folder under dest. Returns the exit code."""
     src_db = cfg.db_path
     if not src_db.is_file():
         print(f"error: no database at {src_db}; nothing was backed up", file=sys.stderr)
+        return 1
+    reports_src = cfg.reports_dir.resolve()
+    dest_resolved = dest.resolve()
+    if dest_resolved == reports_src or reports_src in dest_resolved.parents:
+        print(f"error: the destination {dest} is inside the reports folder {reports_src}; "
+              "choose another folder", file=sys.stderr)
         return 1
     try:
         dest.mkdir(parents=True, exist_ok=True)
@@ -74,11 +89,12 @@ def run_backup(cfg, dest: Path, now: datetime) -> int:
     except OSError as e:
         print(f"error: cannot create {target}: {e}", file=sys.stderr)
         return 1
+    skipped: list[str] = []
     try:
         copy_database(src_db, target / DB_NAME)
         reports_target = target / REPORTS_NAME
         if cfg.reports_dir.is_dir():
-            shutil.copytree(cfg.reports_dir, reports_target)
+            shutil.copytree(cfg.reports_dir, reports_target, ignore=_skip_links(skipped))
         else:
             reports_target.mkdir()
             print(f"note: no reports folder at {cfg.reports_dir}; the backup has an empty reports folder",
@@ -86,5 +102,7 @@ def run_backup(cfg, dest: Path, now: datetime) -> int:
     except (BackupError, OSError) as e:
         print(f"error: the backup is incomplete in {target}: {e}", file=sys.stderr)
         return 1
+    for link in skipped:
+        print(f"note: skipped the symbolic link {link}; links are not copied", file=sys.stderr)
     print(target)
     return 0

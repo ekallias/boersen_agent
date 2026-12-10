@@ -6,6 +6,7 @@ Synthetic data only. Needs uvicorn (requirements.txt); the browser itself comes 
 import socket
 import threading
 import time
+from types import SimpleNamespace
 
 import uvicorn
 
@@ -14,6 +15,7 @@ from tests import web_support as ws
 from tests.test_web_charts import brief_action
 
 CHART_DATES = ["2026-10-02", "2026-10-09", "2026-10-16"]
+STOCK_ISIN = "DE0000000001"
 # Every page of the web view that a signed-in user can open, with the path to use for it.
 SIGNED_IN_PAGES = [
     ("overview", "/"),
@@ -21,15 +23,34 @@ SIGNED_IN_PAGES = [
     ("issue", f"/issues/{ws.ISSUE_KEY}"),
     ("archive", "/archive"),
     ("positions", "/positions"),
-    ("security", "/securities/DE0000000001"),
+    ("security", f"/securities/{STOCK_ISIN}"),
     ("stocks", "/stocks"),
+    ("stock", f"/stocks/{STOCK_ISIN}"),
 ]
 
 
+def seed_stock(root) -> None:
+    """One stock of the test issue, in Dispo and in the RS list, so the stock pages have a row (generated data)."""
+    issue = SimpleNamespace(
+        key=ws.ISSUE_KEY, date="2026-05-29", dashboard={}, depot={}, warnings=[], sectors=[], calls={},
+        dispo=[{"isin": STOCK_ISIN, "name": "Beispiel AG", "list": "Dispo", "sector": "Chemie",
+                "rec_date": "2026-11-20", "rec_price": 40.5, "price_today": 45.0, "kgv": 12.3,
+                "stop_9m": 38.0, "rec": "K"}],
+        universe=[{"list": "700er-Liste", "list_rank": 1, "name": "Beispiel AG", "rs": 88.0, "ht": "H",
+                   "kuv": 1.2, "kbv": 2.1}],
+    )
+    store = Store(root / "data" / "agent.db")
+    try:
+        store.save_issue(issue, None, "2026-05-30T08:00:00+02:00")
+    finally:
+        store.close()
+
+
 def seed_all(root) -> None:
-    """Generated data for every page: the web_support seed, its reports, and one price chart."""
+    """Generated data for every page: the web_support seed, its reports, a stock, and one price chart."""
     ws.seed(root)
     ws.write_reports(root)
+    seed_stock(root)
     store = Store(root / "data" / "agent.db")
     try:
         store.save_chart_inputs(ws.DAILY_DATE, "daily", [brief_action(CHART_DATES)])

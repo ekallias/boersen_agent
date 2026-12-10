@@ -7,8 +7,10 @@ import shutil
 import unittest
 from urllib.parse import urlparse
 
+from fastapi.testclient import TestClient
+
 from tests import web_support as ws
-from tests.browser_support import SIGNED_IN_PAGES, LiveServer, seed_all
+from tests.browser_support import SIGNED_IN_PAGES, STOCK_ISIN, LiveServer, seed_all
 
 try:
     from playwright.sync_api import sync_playwright
@@ -30,9 +32,14 @@ class BrowserTestCase(unittest.TestCase):
             cls._playwright.stop()
             raise unittest.SkipTest(f"Chromium for Playwright is not available "
                                     f"(python -m playwright install chromium): {e}") from e
-        cls.root = ws.make_root()
-        seed_all(cls.root)
-        cls.server = LiveServer(ws.make_app(cls.root)).__enter__()
+        try:
+            cls.root = ws.make_root()
+            seed_all(cls.root)
+            cls.server = LiveServer(ws.make_app(cls.root))
+            cls.server.__enter__()
+        except BaseException:  # setUpClass failed: release the browser and the folder before reporting it
+            cls.tearDownClass()
+            raise
 
     @classmethod
     def tearDownClass(cls):
@@ -134,6 +141,34 @@ class PageBrowserTests(BrowserTestCase):
         self.assertEqual(seen["external"], [], "requests to another host")
         self.assertFalse([p for p in seen["urls"] if p.startswith("/api/reports/")],
                          "a stored report file was requested by a page")
+
+
+class SignedInPagesServeTests(unittest.TestCase):
+    """No browser needed: every page the screenshots and browser tests visit answers 200 with the seeded data."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.root = ws.make_root()
+        try:
+            seed_all(cls.root)
+            cls.client = TestClient(ws.make_app(cls.root))
+            assert cls.client.post("/api/login", json={"password": ws.PASSWORD}).status_code == 200
+        except BaseException:
+            ws.cleanup(cls.root)
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        ws.cleanup(cls.root)
+
+    def test_every_signed_in_page_answers_200(self):
+        for name, path in SIGNED_IN_PAGES:
+            with self.subTest(page=name):
+                self.assertEqual(self.client.get(path).status_code, 200, path)
+
+    def test_stock_pages_show_the_seeded_stock(self):
+        self.assertIn("Beispiel AG", self.client.get("/stocks").text)
+        self.assertEqual(self.client.get(f"/stocks/{STOCK_ISIN}").status_code, 200)
 
 
 if __name__ == "__main__":

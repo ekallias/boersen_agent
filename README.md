@@ -227,17 +227,22 @@ This writes a new folder `/path/to/backups/YYYY-MM-DD_HHMMSS/` with `agent.db` a
 database is opened read-only and copied with SQLite's backup function, so the copy is consistent even while a
 daily job runs. The command deletes and overwrites nothing, and it never copies `config.toml` or env files.
 It exits with code 1 and a message when the database is missing or the destination is not writable. Keep the
-backups somewhere other than the data folder. Scheduling and off-site copies are not part of this command.
+backups somewhere other than the data folder; the command refuses a destination inside the reports folder. Scheduling and off-site copies are not part of this command.
 
-**Restore.** Restore into the checkout (the paths below are the defaults; check `[paths]` in `config.toml`):
+**Restore.** Restore into the checkout. The paths below are the defaults; if `[paths]` in `config.toml` says
+otherwise, use those folders instead. Replace `YYYY-MM-DD_HHMMSS` with the backup folder you want.
 
 ```bash
 systemctl --user stop boersen-web.service
 mv data/agent.db data/agent.db.before-restore            # keep the current database aside
 cp /path/to/backups/YYYY-MM-DD_HHMMSS/agent.db data/agent.db
-cp -n /path/to/backups/YYYY-MM-DD_HHMMSS/reports/* reports/   # -n: never overwrite an existing report
+mkdir -p reports                                          # in case the checkout has no reports folder yet
+cp -rn /path/to/backups/YYYY-MM-DD_HHMMSS/reports/. reports/   # -n: never overwrite an existing report
 systemctl --user start boersen-web.service
 ```
+
+Every backup has a `reports/` folder, even an empty one, so the last `cp` always has a source. Symbolic links
+in the reports folder are not backed up; the command prints a note for each one it skips.
 
 Do not run the daily job during the restore. Once the web view opens and shows the expected data, delete
 `agent.db.before-restore` yourself.

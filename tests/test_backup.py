@@ -118,6 +118,27 @@ class BackupFailureTests(BackupTestCase):
         self.assertIn("cannot use the destination", err)
         self.assertEqual(blocker.read_text(encoding="utf-8"), "a file, not a folder")
 
+    def test_destination_inside_reports_is_refused(self):
+        inside = self.root / "reports" / "backups"
+        code, _, err = self.run_quiet(inside)
+        self.assertEqual(code, 1)
+        self.assertIn("inside the reports folder", err)
+        self.assertFalse(inside.exists())
+        self.assertEqual(self.run_quiet(self.root / "reports")[0], 1)
+
+    def test_symbolic_links_in_reports_are_not_copied(self):
+        secret = self.root / "secret.toml"
+        secret.write_text("token = 'not-for-backups'\n", encoding="utf-8")
+        (self.root / "reports" / "link.toml").symlink_to(secret)
+        code, _, err = self.run_quiet(self.dest)
+        self.assertEqual(code, 0)
+        self.assertIn("skipped the symbolic link", err)
+        target = self.dest / FOLDER
+        self.assertFalse((target / "reports" / "link.toml").exists())
+        for copied in target.rglob("*"):
+            if copied.is_file():
+                self.assertNotIn(b"not-for-backups", copied.read_bytes(), copied)
+
     def test_copy_while_another_connection_writes(self):
         stop = threading.Event()
         started = threading.Event()

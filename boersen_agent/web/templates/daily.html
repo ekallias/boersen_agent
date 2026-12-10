@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "_badges.html" import badge %}
+{% block eyebrow %}Daily brief{% endblock %}
 {% from "_charts.html" import price_charts %}
 {% block content %}
 <h1>Daily brief {{ d.run_date }}</h1>
@@ -16,7 +18,7 @@
 <table>
   <tr><th>Security</th><th>Call</th><th>Rules said</th><th>Confidence</th><th>Rationale</th></tr>
   {% for c in d.calls %}
-  <tr><td>{{ c.name }}</td><td class="{{ c.action }}">{{ c.action }}</td><td>{{ c.rule_action or "" }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}{% if c.override_reason %} <span class="muted">({{ c.override_reason }})</span>{% endif %}</td></tr>
+  <tr><td>{{ c.name }}</td><td>{{ badge(c.action) }}</td><td>{{ c.rule_action or "" }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}{% if c.override_reason %} <span class="muted">({{ c.override_reason }})</span>{% endif %}</td></tr>
   {% endfor %}
 </table>
 {% else %}

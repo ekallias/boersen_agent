@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "_badges.html" import badge %}
+{% block eyebrow %}Newsletter{% endblock %}
 {% from "_charts.html" import price_charts %}
 {% block content %}
 <h1>Issue {{ i.issue_key }} ({{ i.issue_date }})</h1>
@@ -17,7 +19,7 @@
 {% if i.position_calls %}
 <table>
   <tr><th>Security</th><th>Call</th><th>Rules said</th><th>Confidence</th><th>Rationale</th></tr>
-  {% for c in i.position_calls %}<tr><td>{{ c.name }}</td><td class="{{ c.action }}">{{ c.action }}</td><td>{{ c.rule_action or "" }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
+  {% for c in i.position_calls %}<tr><td>{{ c.name }}</td><td>{{ badge(c.action) }}</td><td>{{ c.rule_action or "" }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table>
 {% else %}<p class="muted">No position calls.</p>{% endif %}
 
@@ -25,7 +27,7 @@
 {% if i.newsletter_picks %}
 <table>
   <tr><th>Security</th><th>Newsletter</th><th>AI call</th><th>Verdict</th><th>Confidence</th><th>Rationale</th></tr>
-  {% for c in i.newsletter_picks %}<tr><td>{{ c.name }}</td><td class="{{ c.newsletter_rec or '' }}">{{ c.newsletter_rec or "–" }}</td><td class="{{ c.action }}">{{ c.action }}</td><td>{{ c.verdict or "" }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
+  {% for c in i.newsletter_picks %}<tr><td>{{ c.name }}</td><td>{% if c.newsletter_rec %}{{ badge(c.newsletter_rec) }}{% else %}–{% endif %}</td><td>{{ badge(c.action) }}</td><td>{{ c.verdict or "" }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table>
 {% else %}<p class="muted">No newsletter picks.</p>{% endif %}
 
@@ -33,7 +35,7 @@
 {% if i.new_ideas %}
 <table>
   <tr><th>Security</th><th>Call</th><th>Confidence</th><th>Rationale</th></tr>
-  {% for c in i.new_ideas %}<tr><td>{{ c.name }}</td><td class="{{ c.action }}">{{ c.action }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
+  {% for c in i.new_ideas %}<tr><td>{{ c.name }}</td><td>{{ badge(c.action) }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table>
 {% else %}<p class="muted">No new ideas.</p>{% endif %}
 

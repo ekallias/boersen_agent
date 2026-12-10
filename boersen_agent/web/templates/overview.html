@@ -1,7 +1,9 @@
 {% extends "base.html" %}
+{% from "_badges.html" import badge %}
 {% block content %}
 <h1>Overview</h1>
-<p class="muted">Latest run: {{ o.as_of or "no runs yet" }}{% if o.total_eur is not none %} · Portfolio value: {{ "{:,.2f}".format(o.total_eur) }} EUR{% endif %}</p>
+<p class="muted">Latest run: {{ o.as_of or "no runs yet" }}</p>
+{% if o.total_eur is not none %}<div class="figures"><div class="fig"><div class="label">Portfolio value</div><div class="value">{{ "{:,.2f}".format(o.total_eur) }} EUR</div></div></div>{% endif %}
 
 <div class="card">
   <h2 style="margin-top:0">Daily brief</h2>
@@ -30,7 +32,7 @@
 <table>
   <tr><th>Security</th><th>Call</th><th>Confidence</th><th>Caption</th></tr>
   {% for a in o.attention %}
-  <tr><td>{{ a.name }}</td><td class="{{ a.action }}">{{ a.action }}</td><td>{{ a.confidence }}</td><td>{{ a.caption }}</td></tr>
+  <tr><td>{{ a.name }}</td><td>{{ badge(a.action) }}</td><td>{{ a.confidence }}</td><td>{{ a.caption }}</td></tr>
   {% endfor %}
 </table>
 {% else %}

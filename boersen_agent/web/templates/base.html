@@ -5,23 +5,56 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }} · Börsen Agent</title>
 <style>
-body { font-family: system-ui, sans-serif; margin: 0; background: #f6f6f3; color: #1d1d1b; }
-header { background: #1f3a5f; color: #fff; padding: 12px 24px; display: flex; gap: 20px; align-items: center; }
-header a { color: #fff; text-decoration: none; }
+/* Fonts are served by this web view (/static/fonts/). Colours and sizes follow the daily brief (brief.py). */
+@font-face { font-family: "Fraunces"; src: url("/static/fonts/fraunces-500-600.woff2") format("woff2");
+  font-weight: 500 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("/static/fonts/inter-400-600.woff2") format("woff2");
+  font-weight: 400 600; font-style: normal; font-display: swap; }
+body { font-family: 'Inter', system-ui, sans-serif; font-size: 15px; line-height: 1.5; margin: 0;
+  background: #F6F4EE; color: #2A2F37; }
+header { max-width: 1100px; margin: 0 auto; padding: 18px 24px 12px; display: flex; gap: 22px;
+  align-items: baseline; border-bottom: 1px solid #CFCABB; }
+header strong { font-family: 'Fraunces', Georgia, serif; font-weight: 500; font-size: 20px; color: #14171C;
+  margin-right: 8px; }
+header a { color: #14171C; text-decoration: none; font-size: 12px; font-weight: 600; letter-spacing: .1em;
+  text-transform: uppercase; }
+header a:hover { text-decoration: underline; }
 header .spacer { flex: 1; }
-header button { background: none; border: 1px solid #fff; color: #fff; padding: 4px 10px; cursor: pointer; }
-main { max-width: 1100px; margin: 24px auto; padding: 0 24px; }
-h1 { font-size: 24px; margin: 0 0 12px; }
-h2 { font-size: 18px; margin: 24px 0 8px; }
-.card { background: #fff; border: 1px solid #e2e2de; padding: 16px 20px; margin-bottom: 16px; }
-.muted { color: #666; font-size: 13px; }
-table { width: 100%; border-collapse: collapse; background: #fff; }
-th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #e2e2de; font-size: 14px; vertical-align: top; }
-.SELL { color: #a11d1d; font-weight: 600; }
-.REDUCE, .REVIEW { color: #8a5a00; font-weight: 600; }
-.BUY, .ADD { color: #17703a; font-weight: 600; }
-.error { color: #a11d1d; }
-a.button { display: inline-block; margin-right: 12px; }
+header button { background: none; border: 1px solid #14171C; color: #14171C; padding: 4px 10px; font: inherit;
+  font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 24px 48px; }
+.eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #5B616B;
+  margin: 0 0 6px; }
+h1 { font-family: 'Fraunces', Georgia, serif; font-weight: 500; font-size: 32px; line-height: 1.1; color: #14171C;
+  margin: 0 0 14px; padding-bottom: 10px; border-bottom: 2px solid #14171C; }
+h2 { font-family: 'Fraunces', Georgia, serif; font-weight: 500; font-size: 20px; line-height: 1.2; color: #14171C;
+  margin: 30px 0 10px; padding-bottom: 6px; border-bottom: 2px solid #14171C; }
+.card { margin-bottom: 20px; }
+.figures { display: flex; margin: 0 0 22px; }
+.fig { padding: 0 18px; border-left: 1px solid #CFCABB; }
+.fig:first-child { padding-left: 0; border-left: 0; }
+.fig .label { font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #5B616B; }
+.fig .value { font-family: 'Fraunces', Georgia, serif; font-size: 26px; font-weight: 500; line-height: 1.1;
+  color: #14171C; font-variant-numeric: tabular-nums; }
+.muted { color: #5B616B; font-size: 13px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
+  color: #5B616B; padding: 6px 12px 6px 0; border-bottom: 1px solid #14171C; vertical-align: bottom; }
+td { text-align: left; padding: 7px 12px 7px 0; border-bottom: 1px solid #CFCABB; font-size: 14px;
+  vertical-align: top; color: #2A2F37; }
+.badge { display: inline-block; padding: 2px 9px; font-size: 12px; font-weight: 600; letter-spacing: .1em;
+  text-transform: uppercase; line-height: 1.5; }
+.badge.SELL { background: #B3261E; color: #FFFFFF; }
+.badge.REDUCE, .badge.REVIEW, .badge.WATCH, .badge.BUY, .badge.ADD { background: #F1DFB8; color: #5E3C00; }
+.error { color: #B3261E; }
+.up { color: #1E6B4A; }
+.down { color: #B3261E; }
+.incomplete { color: #B97A00; font-size: 13px; }
+a { color: #1F3A5F; }
+a.button { display: inline-block; margin-right: 12px; border: 1px solid #14171C; padding: 2px 9px; font-size: 12px;
+  font-weight: 600; letter-spacing: .1em; text-decoration: none; color: #14171C; }
+input { font: inherit; background: transparent; border: 1px solid #CFCABB; padding: 6px 8px; color: #14171C; }
+button { font: inherit; }
 </style>
 </head>
 <body>
@@ -35,6 +68,9 @@ a.button { display: inline-block; margin-right: 12px; }
   <form method="post" action="/logout" style="margin: 0"><button type="submit">Sign out</button></form>
   {% endif %}
 </header>
-<main>{% block content %}{% endblock %}</main>
+<main>
+<p class="eyebrow">{% block eyebrow %}Börsen Agent{% endblock %}</p>
+{% block content %}{% endblock %}
+</main>
 </body>
 </html>

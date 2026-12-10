@@ -295,7 +295,8 @@ EXPOSURE_BUCKETS = ("high_risk", "stocks", "diversified", "safe", "unclassified"
 def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> dict:
     """Holdings of the latest snapshot, joined with the latest daily calls and live stops.
     Weights and strategy shares use the snapshot total; the asset filter only narrows the rows."""
-    targets = {b: float(cfg.strategy_targets.get(b, 0.0)) for b in EXPOSURE_BUCKETS}
+    # A bucket without a configured target is null (no target), not 0; a target of exactly 0 stays 0.0.
+    targets = {b: (float(cfg.strategy_targets[b]) if b in cfg.strategy_targets else None) for b in EXPOSURE_BUCKETS}
     snap = store.latest_snapshot()
     if not snap:
         return {"as_of": None, "total_eur": None, "rows": [], "notes": ["No portfolio snapshot yet."],

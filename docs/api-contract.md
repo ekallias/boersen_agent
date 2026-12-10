@@ -192,12 +192,13 @@ the whole snapshot.
   rows: { key, name, isin, symbol, asset: "stock"|"fund"|"bond"|"cash", quantity, price, currency,
           value_eur, weight_pct, pnl_pct, action: Action | null, confidence: number | null,
           stop: number | null, dist_to_stop_pct: number | null }[]
-  strategy: { actual_pct: {[bucket]: number | null}, target_pct: {[bucket]: number} }
+  strategy: { actual_pct: {[bucket]: number | null}, target_pct: {[bucket]: number | null} }
   notes: string[]
 }
 ```
 Strategy buckets are the config buckets (`high_risk`, `stocks`, `diversified`, `safe`, `unclassified`),
 not asset classes: targets come from `[strategy.targets]`, and actual shares sum each row's exposure.
+`target_pct` is `null` for a bucket with no configured target (the page shows "–"); a target of exactly 0 is `0`.
 `stocks` also includes `diversified` × `diversified_weight` (the funds' stock share, as in the daily brief and the
 weekly report); `diversified` itself is the full share, so the actual shares can add up to more than 100 %.
 

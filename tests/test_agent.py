@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from boersen_agent import agent as agent_mod
-from boersen_agent import config, marketdata
+from boersen_agent import chart_data, config, marketdata
 from boersen_agent.agent import Agent
 from boersen_agent.marketdata import CSVProvider, Market
 from boersen_agent.newsletter import Issue
@@ -212,6 +212,25 @@ class AgentEndToEnd(unittest.TestCase):
         self.run_agent(FakeAI())
         paths = self.run_agent(FakeAI(), hour=19)
         self.assertEqual([p.name for p in paths], ["2026-11-05_daily-brief.pdf"])
+
+    def test_runs_leave_chart_inputs_in_the_store(self):
+        self.run_agent(FakeAI())
+        daily = self.store.chart_inputs("2026-11-05", "daily")
+        kinds = {it["kind"] for it in daily}
+        self.assertIn("regime", kinds)
+        self.assertIn("brief_action", kinds)
+        self.assertTrue(all(it["data"].get("closes") for it in daily if it["kind"] == "brief_action"))
+        issue = self.store.chart_inputs("2026-11-05", "issue:2026-22")
+        self.assertIn("regime", {it["kind"] for it in issue})
+        self.assertIn("scatter", {it["kind"] for it in issue})
+        loaded = chart_data.load(self.store, "2026-11-05", "issue:2026-22")
+        self.assertTrue(loaded["regime"])
+
+    def test_chart_storage_failure_does_not_stop_the_report(self):
+        with mock.patch.object(chart_data, "save", side_effect=RuntimeError("disk full")):
+            paths = self.run_agent(FakeAI())
+        self.assertTrue(all(p.read_bytes()[:5] == b"%PDF-" for p in paths))
+        self.assertEqual(self.store.chart_inputs("2026-11-05", "daily"), [])
 
 
 if __name__ == "__main__":

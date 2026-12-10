@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
-from . import attachments, brief, brief_email, charts, mailer, pdfreport, pricechart, report, weekly
+from . import attachments, brief, brief_email, chart_data, charts, mailer, pdfreport, pricechart, report, weekly
 from . import rules as R
 from .i18n import _, num
 from .names import nice_name
@@ -428,6 +428,16 @@ class Agent:
                     self.notes.append(f"could not download the issue PDF from Paperless: {e}")
         return None
 
+    def _save_chart_inputs(self, run_date: str, scope: str, ctx, figs: dict | None = None,
+                           brief_actions: list | None = None) -> None:
+        """Store this run's chart inputs so the web view can redraw its charts. A failure is noted, not raised,
+        so that it cannot stop the report."""
+        try:
+            chart_data.save(self.store, run_date, scope, figs or {}, chart_data.regime_rows(ctx.market),
+                            brief_actions)
+        except Exception as e:  # noqa: BLE001 - chart storage must not stop the report
+            self.notes.append(f"chart inputs not saved for {scope}: {e}")
+
     def biweekly(self, issue_key: str | None = None, pdf: Path | None = None, precomputed=None) -> Path:
         ctx = self.context(issue_key, with_candidates=True, newsletter_scope=True)
         if not ctx.issue:
@@ -440,6 +450,7 @@ class Agent:
         figs = self._charts(ctx, key, True)
         figs["stock_series"] = self._stock_series(ctx, analysis)
         figs["idea_series"] = self._idea_series(ctx, analysis)
+        self._save_chart_inputs(self.today.isoformat(), "issue:" + key, ctx, figs=figs)
         ctx.notes = list(dict.fromkeys(ctx.notes + self.notes))
         self.store.save_suggestions(self.today.isoformat(), "issue:" + key, [s.as_dict() for s in ctx.suggestions])
         self.cfg.reports_dir.mkdir(parents=True, exist_ok=True)
@@ -490,6 +501,7 @@ class Agent:
                                 self.cfg.report_language,
                                 market=brief.market_quotes(self.market.quote, self.now, self.cfg.market_items),
                                 dates_for=dates_for)
+        self._save_chart_inputs(day, "daily", ctx, brief_actions=data["actions"])
         out = self.cfg.reports_dir / f"{day}_daily-brief.pdf"
         html = out.with_suffix(".html")
         brief.render_pdf(data, html, out)

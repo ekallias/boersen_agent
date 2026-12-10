@@ -7,13 +7,14 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from .. import __version__, chart_data, i18n
 from ..names import nice_name
 from . import auth
+from .stocks import stock_payload, stocks_payload
 from .store_ro import ReadOnlyStore, database_ok
 
 router = APIRouter()
@@ -572,6 +573,20 @@ def security(key: str, store: ReadOnlyStore = Depends(get_store)):
     payload = security_payload(store, key)
     if payload is None:
         raise ApiError("not_found", "No such security.")
+    return payload
+
+
+@router.get("/api/stocks", dependencies=[Depends(require_session)])
+def stocks(q: str | None = None, list_name: str | None = Query(None, alias="list"),
+           store: ReadOnlyStore = Depends(get_store)):
+    return stocks_payload(store, q, list_name)
+
+
+@router.get("/api/stocks/{key}", dependencies=[Depends(require_session)])
+def stock(key: str, store: ReadOnlyStore = Depends(get_store)):
+    payload = stock_payload(store, key)
+    if payload is None:
+        raise ApiError("not_found", "No such stock in the latest issue.")
     return payload
 
 

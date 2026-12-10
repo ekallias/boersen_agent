@@ -4,10 +4,11 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
+from .. import i18n
 from . import api, auth
 from .store_ro import ReadOnlyStore
 
@@ -158,3 +159,22 @@ def security_page(key: str, request: Request, store: ReadOnlyStore = Depends(_st
     if data is None:
         return _page(request, "missing.html", "Not found", 404, what="security")
     return _page(request, "security.html", data["call"]["name"], s=data)
+
+
+@router.get("/stocks", response_class=HTMLResponse)
+def stocks_page(request: Request, q: str | None = None, list_name: str | None = Query(None, alias="list"),
+                store: ReadOnlyStore = Depends(_store)):
+    if not _authed(request):
+        return RedirectResponse("/login", status_code=303)
+    data = api.stocks_payload(store, q, list_name)
+    return _page(request, "stocks.html", "Stocks", s=data)
+
+
+@router.get("/stocks/{key}", response_class=HTMLResponse)
+def stock_page(key: str, request: Request, store: ReadOnlyStore = Depends(_store)):
+    if not _authed(request):
+        return RedirectResponse("/login", status_code=303)
+    data = api.stock_payload(store, key)
+    if data is None:
+        return _page(request, "missing.html", "Not found", 404, what="stock in the latest issue")
+    return _page(request, "stock.html", data["name"], s=data, num=i18n.num)

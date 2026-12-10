@@ -1,0 +1,140 @@
+"""Headless-browser tests of the web view (#37): the pages run in Chromium on 127.0.0.1 with generated data.
+
+Needs the Playwright package and its Chromium (requirements-dev.txt, then `python -m playwright install chromium`).
+Without them the tests are skipped with the reason; the rest of the suite still runs.
+"""
+import shutil
+import unittest
+from urllib.parse import urlparse
+
+from tests import web_support as ws
+from tests.browser_support import SIGNED_IN_PAGES, LiveServer, seed_all
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
+
+LOCAL_HOSTS = {"127.0.0.1", "localhost"}
+
+
+class BrowserTestCase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if sync_playwright is None:
+            raise unittest.SkipTest("the Playwright package is not installed (pip install -r requirements-dev.txt)")
+        cls._playwright = sync_playwright().start()
+        try:
+            cls.browser = cls._playwright.chromium.launch()
+        except Exception as e:  # missing browser binary, or one that cannot start here
+            cls._playwright.stop()
+            raise unittest.SkipTest(f"Chromium for Playwright is not available "
+                                    f"(python -m playwright install chromium): {e}") from e
+        cls.root = ws.make_root()
+        seed_all(cls.root)
+        cls.server = LiveServer(ws.make_app(cls.root)).__enter__()
+
+    @classmethod
+    def tearDownClass(cls):
+        if hasattr(cls, "server"):
+            cls.server.__exit__(None, None, None)
+        if hasattr(cls, "browser"):
+            cls.browser.close()
+        if hasattr(cls, "_playwright"):
+            cls._playwright.stop()
+        if hasattr(cls, "root"):
+            ws.cleanup(cls.root)
+
+    def open_context(self):
+        """A browser context whose requests are recorded; requests to any other host are blocked."""
+        context = self.browser.new_context(viewport={"width": 1280, "height": 800})
+        self.addCleanup(context.close)
+        seen = {"errors": [], "external": [], "urls": []}
+
+        def guard(route):
+            url = urlparse(route.request.url)
+            seen["urls"].append(url.path)
+            if url.hostname not in LOCAL_HOSTS:
+                seen["external"].append(route.request.url)
+                route.abort()
+            else:
+                route.continue_()
+
+        context.route("**/*", guard)
+        return context, seen
+
+    def watch(self, page, seen):
+        page.on("console", lambda m: seen["errors"].append(m.text) if m.type == "error" else None)
+        page.on("pageerror", lambda e: seen["errors"].append(str(e)))
+        page.on("response", lambda r: seen["errors"].append(f"HTTP {r.status} {r.url}")
+                if r.status >= 400 and urlparse(r.url).hostname in LOCAL_HOSTS else None)
+
+    def sign_in(self, page):
+        page.goto(self.server.url + "/login")
+        page.fill("input[name=password]", ws.PASSWORD)
+        page.click("button[type=submit]")
+        page.wait_for_url(self.server.url + "/")
+
+
+class SignInBrowserTests(BrowserTestCase):
+    def test_wrong_password_is_refused(self):
+        context, seen = self.open_context()
+        page = context.new_page()
+        self.watch(page, seen)
+        page.goto(self.server.url + "/login")
+        page.fill("input[name=password]", "not-the-password")
+        page.click("button[type=submit]")
+        page.wait_for_load_state("networkidle")
+        self.assertTrue(page.url.endswith("/login"), page.url)
+        self.assertIn("Wrong password", page.locator("p.error").inner_text())
+
+    def test_correct_password_opens_the_overview(self):
+        context, seen = self.open_context()
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        self.assertEqual(page.url, self.server.url + "/")
+        self.assertEqual(seen["errors"], [])
+
+
+class PageBrowserTests(BrowserTestCase):
+    def test_every_page_loads_without_console_errors(self):
+        for name, path in SIGNED_IN_PAGES:
+            with self.subTest(page=name):
+                context, seen = self.open_context()
+                page = context.new_page()
+                self.watch(page, seen)
+                self.sign_in(page)
+                response = page.goto(self.server.url + path)
+                page.wait_for_load_state("networkidle")
+                self.assertEqual(response.status, 200)
+                self.assertNotIn("/login", page.url)
+                self.assertTrue(page.locator("h1").count() >= 1)
+                self.assertEqual(seen["errors"], [], f"{name}: console or network errors")
+                context.close()
+
+    def test_price_chart_is_drawn(self):
+        context, seen = self.open_context()
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(f"{self.server.url}/daily/{ws.DAILY_DATE}")
+        # Plotly draws its SVG inside the chart container once charts.js has run.
+        page.wait_for_selector(".chart .main-svg", timeout=20000)
+        self.assertGreaterEqual(page.locator(".chart .main-svg").count(), 1)
+
+    def test_no_request_leaves_the_host_and_no_report_file_is_opened(self):
+        context, seen = self.open_context()
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        for _name, path in SIGNED_IN_PAGES:
+            page.goto(self.server.url + path)
+            page.wait_for_load_state("networkidle")
+        self.assertEqual(seen["external"], [], "requests to another host")
+        self.assertFalse([p for p in seen["urls"] if p.startswith("/api/reports/")],
+                         "a stored report file was requested by a page")
+
+
+if __name__ == "__main__":
+    unittest.main()

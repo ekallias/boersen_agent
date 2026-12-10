@@ -1,0 +1,14 @@
+{% macro price_charts(calls) %}
+{% set charted = calls | selectattr("series") | list %}
+{% if charted %}
+<h2>Price charts</h2>
+{% for c in charted %}
+<div class="card">
+  <p><strong>{{ c.name }}</strong>{% if c.caption %} <span class="muted">{{ c.caption }}</span>{% endif %}</p>
+  <div class="chart" data-series='{{ c.series | tojson }}'></div>
+</div>
+{% endfor %}
+<script src="/static/plotly.min.js"></script>
+<script src="/static/charts.js"></script>
+{% endif %}
+{% endmacro %}

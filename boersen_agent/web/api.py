@@ -81,6 +81,11 @@ def _series(data: dict) -> dict | None:
             "today": data.get("today")}
 
 
+def _live(sugg: dict | None) -> dict:
+    """The live numbers saved with a suggestion (suggest.Live); {} without a suggestion or price history."""
+    return ((sugg or {}).get("detail") or {}).get("live") or {}
+
+
 def _call(key: str, analysis_call: dict | None, sugg: dict | None, chart: dict | None) -> dict:
     c = analysis_call or {}
     s = sugg or {}
@@ -99,7 +104,7 @@ def _call(key: str, analysis_call: dict | None, sugg: dict | None, chart: dict |
         "override_reason": c.get("override_reason", ""),
         "series": _series(chart),
         "caption": chart.get("caption") or "",
-        "dist_to_stop_pct": chart.get("dist_to_stop_pct"),
+        "dist_to_stop_pct": _live(s).get("dist_to_stop_pct"),
     }
 
 
@@ -288,7 +293,7 @@ EXPOSURE_BUCKETS = ("high_risk", "stocks", "diversified", "safe", "unclassified"
 
 
 def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> dict:
-    """Holdings of the latest snapshot, joined with the latest daily calls and chart stops.
+    """Holdings of the latest snapshot, joined with the latest daily calls and live stops.
     Weights and strategy shares use the snapshot total; the asset filter only narrows the rows."""
     targets = {b: float(cfg.strategy_targets.get(b, 0.0)) for b in EXPOSURE_BUCKETS}
     snap = store.latest_snapshot()
@@ -302,7 +307,6 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
     run = daily["run_date"] if daily else None
     calls = {c["key"]: c for c in (daily or {}).get("data", {}).get("position_calls", [])}
     sugg = _sugg_map(store, run, "daily")
-    chart = _chart_map(store, run, "daily")
 
     exposure = {b: 0.0 for b in EXPOSURE_BUCKETS}
     rows = []
@@ -320,8 +324,7 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
         key = r["key"]
         call = calls.get(key) or {}
         sug = sugg.get(key) or {}
-        ch = chart.get(key) or {}
-        stops = ch.get("stops") or []
+        live = _live(sug)
         rows.append({
             "key": key, "name": r.get("name"), "isin": key.split(":", 1)[1] if key.startswith("isin:") else None,
             "symbol": r.get("symbol"), "asset": kind, "quantity": r.get("quantity"), "price": r.get("price"),
@@ -330,8 +333,8 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
             "pnl_pct": r.get("pnl_pct"),
             "action": call.get("action") or sug.get("action"),
             "confidence": call.get("confidence", sug.get("confidence")),
-            "stop": stops[-1] if stops and stops[-1] is not None else None,
-            "dist_to_stop_pct": ch.get("dist_to_stop_pct"),
+            "stop": live.get("stop"),
+            "dist_to_stop_pct": live.get("dist_to_stop_pct"),
         })
     rows.sort(key=lambda x: x["value_eur"] or 0.0, reverse=True)
     notes = []

@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from .. import __version__, chart_data, i18n
 from . import auth
-from .store_ro import ReadOnlyStore
+from .store_ro import ReadOnlyStore, database_ok
 
 router = APIRouter()
 
@@ -438,12 +438,7 @@ def archive_payload(reports: Path, limit: int) -> dict:
 # ---------------------------------------------------------------- routes
 @router.get("/healthz")
 def healthz(request: Request):
-    try:
-        ReadOnlyStore.open(request.app.state.cfg.db_path).close()
-        db_ok = True
-    except Exception:  # noqa: BLE001 - any failure to open the database means db is false
-        db_ok = False
-    return {"ok": True, "db": db_ok, "version": __version__}
+    return {"ok": True, "db": database_ok(request.app.state.cfg.db_path), "version": __version__}
 
 
 @router.get("/api/session")
@@ -460,8 +455,7 @@ def login(body: LoginIn, request: Request):
     ip = request.client.host if request.client else "unknown"
     token = do_login(request.app.state, ip, body.password)
     response = JSONResponse({"ok": True})
-    response.set_cookie(auth.COOKIE, token, httponly=True, samesite="lax", max_age=auth.SESSION_SECONDS,
-                        path="/")
+    auth.set_session_cookie(response, token, secure=request.app.state.cookie_secure)
     return response
 
 

@@ -6,6 +6,9 @@
 #   BOERSEN_WEB_PASSWORD_HASH=scrypt$...        (create with: python -m boersen_agent.web hash-password)
 #   BOERSEN_WEB_SECRET=<long random string>     (optional; keeps sign-ins alive across restarts)
 #   BOERSEN_WEB_HOST=<this host's LAN address>  (the web view is LAN only; never a public address)
+#   BOERSEN_WEB_COOKIE_SECURE=1                 (optional switch; OFF by default. Set it to 1 only once the
+#                                                HTTPS reverse proxy is in place. With it on, sign-in over
+#                                                plain HTTP does not work, because the browser drops the cookie.)
 # Replace the paths below with the real checkout and virtualenv on the host.
 
 [Unit]

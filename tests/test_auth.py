@@ -1,5 +1,7 @@
-"""Owner login: password hashing, signed session tokens, login rate limit."""
+"""Owner login: password hashing, signed session tokens, login rate limit, cookie Secure switch."""
+import os
 import unittest
+from unittest import mock
 
 from boersen_agent.web import auth
 
@@ -79,6 +81,20 @@ class LoginLimiterTests(unittest.TestCase):
             lim.fail("10.0.0.5", now=100.0)
         lim.reset("10.0.0.5")
         self.assertFalse(lim.blocked("10.0.0.5", now=100.0))
+
+
+class CookieSwitchTests(unittest.TestCase):
+    def test_off_when_unset(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(auth.cookie_secure_from_env())
+
+    def test_on_only_for_truthy_values(self):
+        for value in ("1", "true", "YES", "on"):
+            with mock.patch.dict(os.environ, {auth.COOKIE_SECURE_ENV: value}):
+                self.assertTrue(auth.cookie_secure_from_env(), value)
+        for value in ("0", "", "false", "no"):
+            with mock.patch.dict(os.environ, {auth.COOKIE_SECURE_ENV: value}):
+                self.assertFalse(auth.cookie_secure_from_env(), value)
 
 
 if __name__ == "__main__":

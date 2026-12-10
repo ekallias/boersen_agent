@@ -1,10 +1,13 @@
 """Web view behaviour: sign-in, session cookie, JSON endpoints, HTML pages, report files."""
+import re
 import unittest
 
 from fastapi.testclient import TestClient
 
 from boersen_agent.web import auth
 from tests import web_support as ws
+
+SECURE_FLAG = re.compile(r";\s*secure\b", re.IGNORECASE)
 
 
 class ApiTestCase(unittest.TestCase):
@@ -34,6 +37,27 @@ class PublicEndpointTests(ApiTestCase):
         self.assertTrue(r.json()["ok"])
         self.assertIsInstance(r.json()["db"], bool)
 
+    def test_healthz_db_false_when_file_is_missing_and_does_not_create_it(self):
+        r = self.client.get("/healthz")
+        self.assertEqual(r.status_code, 200)
+        self.assertIs(r.json()["ok"], True)
+        self.assertIs(r.json()["db"], False)
+        self.assertFalse((self.root / "data" / "agent.db").exists())
+
+    def test_healthz_db_false_when_file_is_not_a_database(self):
+        (self.root / "data" / "agent.db").write_bytes(b"this is not an sqlite database" * 64)
+        r = self.client.get("/healthz")
+        self.assertEqual(r.status_code, 200)
+        self.assertIs(r.json()["ok"], True)
+        self.assertIs(r.json()["db"], False)
+
+    def test_healthz_db_true_for_valid_database(self):
+        ws.seed(self.root)
+        r = self.client.get("/healthz")
+        self.assertEqual(r.status_code, 200)
+        self.assertIs(r.json()["ok"], True)
+        self.assertIs(r.json()["db"], True)
+
     def test_session_starts_unauthenticated(self):
         self.assertEqual(self.client.get("/api/session").json(), {"authenticated": False})
 
@@ -49,6 +73,18 @@ class LoginTests(ApiTestCase):
         self.assertEqual(r.json(), {"ok": True})
         self.assertIn(auth.COOKIE, r.cookies)
         self.assertEqual(self.client.get("/api/session").json(), {"authenticated": True})
+
+    def test_cookie_has_no_secure_flag_by_default(self):
+        r = self.login()
+        self.assertFalse(SECURE_FLAG.search(r.headers["set-cookie"]), r.headers["set-cookie"])
+        self.assertIn("httponly", r.headers["set-cookie"].lower())
+        self.assertIn("samesite=lax", r.headers["set-cookie"].lower())
+
+    def test_cookie_is_secure_when_switch_is_on(self):
+        client = TestClient(ws.make_app(self.root, cookie_secure=True))
+        r = client.post("/api/login", json={"password": ws.PASSWORD})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(SECURE_FLAG.search(r.headers["set-cookie"]), r.headers["set-cookie"])
 
     def test_wrong_password_is_401(self):
         r = self.client.post("/api/login", json={"password": "not-the-password"})
@@ -159,6 +195,18 @@ class PageTests(ApiTestCase):
         r = self.client.post("/login", data={"password": ws.PASSWORD}, follow_redirects=False)
         self.assertEqual(r.status_code, 303)
         self.assertEqual(r.headers["location"], "/")
+
+    def test_form_login_cookie_has_no_secure_flag_by_default(self):
+        r = self.client.post("/login", data={"password": ws.PASSWORD}, follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+        self.assertIn(auth.COOKIE, r.headers["set-cookie"])
+        self.assertFalse(SECURE_FLAG.search(r.headers["set-cookie"]), r.headers["set-cookie"])
+
+    def test_form_login_cookie_is_secure_when_switch_is_on(self):
+        client = TestClient(ws.make_app(self.root, cookie_secure=True))
+        r = client.post("/login", data={"password": ws.PASSWORD}, follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+        self.assertTrue(SECURE_FLAG.search(r.headers["set-cookie"]), r.headers["set-cookie"])
 
     def test_overview_daily_issue_archive_render_with_data(self):
         ws.seed(self.root)

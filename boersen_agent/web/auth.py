@@ -7,14 +7,26 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
 import secrets
 import time
 from collections import defaultdict, deque
 
 COOKIE = "ba_session"
+COOKIE_SECURE_ENV = "BOERSEN_WEB_COOKIE_SECURE"
 SESSION_SECONDS = 12 * 3600
 WINDOW_SECONDS = 600
 MAX_FAILURES = 5
+
+
+def cookie_secure_from_env() -> bool:
+    """The Secure switch: off unless BOERSEN_WEB_COOKIE_SECURE is 1 (turn it on once HTTPS is in place)."""
+    return os.environ.get(COOKIE_SECURE_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def set_session_cookie(response, token: str, secure: bool) -> None:
+    response.set_cookie(COOKIE, token, httponly=True, samesite="lax", max_age=SESSION_SECONDS, path="/",
+                        secure=secure)
 
 
 def hash_password(password: str, n: int = 2 ** 14, r: int = 8, p: int = 1) -> str:

@@ -12,6 +12,26 @@ from pathlib import Path
 from ..store import SCHEMA
 
 
+def database_ok(path: Path) -> bool:
+    """True only when agent.db exists and answers a real query. Never creates the file.
+
+    A missing file, a folder, an unreadable file or a file that is not SQLite gives False. (sqlite3 opens
+    a non-database file without error; only a query reveals it.)
+    """
+    path = Path(path)
+    if not path.is_file():
+        return False
+    try:
+        db = sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True)
+        try:
+            db.execute("PRAGMA schema_version").fetchone()
+        finally:
+            db.close()
+        return True
+    except sqlite3.Error:
+        return False
+
+
 def _decode(row: dict | None, field: str = "data") -> dict | None:
     if row is not None and isinstance(row.get(field), str):
         row[field] = json.loads(row[field])

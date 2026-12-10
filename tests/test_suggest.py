@@ -93,6 +93,26 @@ class UniverseIndexTests(unittest.TestCase):
         self.assertEqual(m, 1.0)
         self.assertIsNone(idx.match("Unknown Company")[0])
 
+    @staticmethod
+    def row(name, rs):
+        return {"name": name, "list": "DE", "list_rank": 1, "rs": rs, "ht": "H", "kuv": 0.9, "kbv": 2.0}
+
+    def test_each_share_class_gets_its_own_row(self):
+        idx = UniverseIndex([self.row("Henkel", 110.0), self.row("Henkel Vz", 120.0)])
+        self.assertEqual(idx.match("Henkel")[0]["name"], "Henkel")
+        self.assertEqual(idx.match("Henkel Vz")[0]["name"], "Henkel Vz")
+        self.assertEqual(idx.match("Henkel Vorzugsaktien")[0]["name"], "Henkel Vz")
+
+    def test_match_never_returns_the_other_share_class(self):
+        idx = UniverseIndex([self.row("Henkel", 110.0), self.row("Volkswagen Vz", 120.0)])
+        self.assertIsNone(idx.match("Henkel Vz")[0])  # first-word path
+        self.assertIsNone(idx.match("Volkswagen")[0])  # similar-name path (0.87 alike)
+        self.assertIsNone(idx.match("Volkswagen AG")[0])
+        self.assertEqual(idx.match("Volkswagen Vz.")[0]["name"], "Volkswagen Vz")
+        idx = UniverseIndex([self.row("Volkswagen", 110.0)])
+        self.assertIsNone(idx.match("Volkswagen Vz")[0])
+        self.assertEqual(idx.match("Volkswagen AG")[0]["name"], "Volkswagen")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from . import rules as R
-from .newsletter import name_key
+from .newsletter import is_preference_key, name_key
 
 # Base scores per rule (the newsletter's own priority order; V = stated rule, I = inferred).
 BASE = {
@@ -108,17 +108,20 @@ class UniverseIndex:
             self.list_sizes[r["list"]] = max(self.list_sizes.get(r["list"], 0), r["list_rank"])
 
     def match(self, name: str | None) -> tuple[dict | None, float]:
+        """Find the row of the same share class (ordinary or preference) only; never the other class."""
         if not name:
             return None, 0.0
         k = name_key(name)
         if k in self.by_key:
             return self.by_key[k], 1.0
-        best = difflib.get_close_matches(k, list(self.by_key), n=1, cutoff=0.86)
+        preference = is_preference_key(k)
+        same_class = [kk for kk in self.by_key if is_preference_key(kk) == preference]
+        best = difflib.get_close_matches(k, same_class, n=1, cutoff=0.86)
         if best:
             return self.by_key[best[0]], difflib.SequenceMatcher(None, k, best[0]).ratio()
         first = k.split()[0] if k else ""
         if len(first) >= 5:
-            hits = [v for kk, v in self.by_key.items() if kk.split() and kk.split()[0] == first]
+            hits = [self.by_key[kk] for kk in same_class if kk.split() and kk.split()[0] == first]
             if len(hits) == 1:
                 return hits[0], 0.8
         return None, 0.0

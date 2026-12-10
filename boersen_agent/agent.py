@@ -12,7 +12,7 @@ from .i18n import _, num
 from .names import nice_name
 from .analyst import AnalystError, analyse, build_facts
 from .marketdata import DataError
-from .newsletter import Issue, issue_age_days, name_key, parse_pdf
+from .newsletter import Issue, is_preference, issue_age_days, name_key, parse_pdf
 from .portfolio import holdings, valuation
 from .signals import compute_market, zins_at_dates
 from .suggest import UniverseIndex, evaluate, held_weeks_since, live_metrics, sector_kuv
@@ -110,12 +110,16 @@ class Agent:
         if name:
             k = name_key(name)
             row = self.store.symbol_for_name(k)
-            if row:
+            # A row cached for the other share class (old rows keep the plain key) is never used
+            # and never overwritten; the stored name tells the class.
+            same_class = row is not None and is_preference(row["name"] or "") == is_preference(name)
+            if same_class:
                 return row["symbol"], bool(row["verified"])
             if not isin:
                 hit = self._lookup(name)
                 if hit:
-                    self.store.set_name_symbol(k, name, hit.symbol, "lookup", False)
+                    if row is None:
+                        self.store.set_name_symbol(k, name, hit.symbol, "lookup", False)
                     return hit.symbol, False
         return None, False
 

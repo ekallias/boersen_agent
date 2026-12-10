@@ -51,18 +51,43 @@ def norm(text: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
+# Preference shares (Vorzugsaktien). Every spelling becomes the token "vz" at the end of the key,
+# so "Henkel Vz" and "Henkel VZO" share one key that differs from the key of "Henkel".
+PREFERENCE_MARKERS = {"vz", "vzo", "vorzuge", "vorzugsaktien", "pref"}
+
+
 def name_key(name: str) -> str:
-    """Normalised key for matching stock names across sources."""
+    """Normalised key for matching stock names across sources.
+
+    Ordinary shares (Stammaktien: `St`, `Stämme`, `Stammaktien`) keep the key of the plain name;
+    `St` counts as a share class only at the end (`St. Gobain` keeps its key).
+    """
     s = unicodedata.normalize("NFKD", name.lower())
     s = "".join(c for c in s if not unicodedata.combining(c))
     s = re.sub(r"\(.*?\)", " ", s)
     s = re.sub(r"[^a-z0-9 ]+", " ", s)
     drop = {"ag", "se", "nv", "sa", "plc", "inc", "corp", "co", "ltd", "adr", "na", "inh", "hold",
-            "holding", "holdings", "group", "gs", "the", "kgaa", "spa", "asa", "ab", "oyj", "vz",
+            "holding", "holdings", "group", "gs", "the", "kgaa", "spa", "asa", "ab", "oyj",
             # broker export noise (share class / nominal value)
             "namens", "aktien", "namensaktien", "inhaber", "inhaberaktien", "registered", "shares", "shareso",
-            "sh", "rg", "cl", "sf", "dl", "on", "ant", "vink", "vorzugsaktien", "stammaktien"}
-    return " ".join(t for t in s.split() if t not in drop and len(t) > 1 and not t.isdigit())
+            "sh", "rg", "cl", "sf", "dl", "on", "ant", "vink", "stamme", "stammaktien"}
+    tokens = [t for t in s.split() if len(t) > 1 and not t.isdigit()]
+    preference = any(t in PREFERENCE_MARKERS for t in tokens)
+    tokens = [t for t in tokens if t not in PREFERENCE_MARKERS and t not in drop]
+    if tokens and tokens[-1] == "st":
+        tokens.pop()
+    if preference:
+        tokens.append("vz")
+    return " ".join(tokens)
+
+
+def is_preference_key(key: str) -> bool:
+    """True if a key from name_key belongs to a preference share."""
+    return "vz" in key.split()
+
+
+def is_preference(name: str) -> bool:
+    return is_preference_key(name_key(name))
 
 
 def _verdict(s: str, start_pat: str, end_pat: str | None) -> int | None:

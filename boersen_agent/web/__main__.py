@@ -18,8 +18,8 @@ from . import auth
 def refusal(host: str) -> str | None:
     """Why `serve` must not bind to this host, or None when it may.
 
-    An empty host, or one that means all network interfaces (0.0.0.0, ::, and other spellings of them),
-    would expose the web view beyond the LAN. No DNS lookup is done.
+    An empty host, or one that makes the server listen on all network interfaces, would expose the web
+    view beyond the LAN.
     """
     text = host.strip()
     if text.startswith("[") and text.endswith("]"):
@@ -32,17 +32,24 @@ def refusal(host: str) -> str | None:
 
 
 def _all_interfaces(text: str) -> bool:
+    """True when the server would bind an all-interfaces address for this host.
+
+    The host is resolved the way asyncio resolves it for a bind (AI_PASSIVE), so `*`, fullwidth digits,
+    the ideographic full stop and short forms such as `0` are all judged by the address they really bind.
+    """
+    if text == "*":
+        return True
     try:
-        addr = ipaddress.ip_address(text)
-    except ValueError:
-        addr = None
-    if addr is not None:
-        mapped = addr.ipv4_mapped if isinstance(addr, ipaddress.IPv6Address) else None
-        return addr.is_unspecified or (mapped is not None and mapped.is_unspecified)
-    try:  # inet_aton also reads short forms such as "0" as 0.0.0.0
-        return socket.inet_aton(text) == bytes(4)
-    except OSError:
-        return False
+        infos = socket.getaddrinfo(text, None, type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE)
+    except (OSError, ValueError):
+        return False  # does not resolve: the server cannot start on it either
+    return any(_unspecified(info[4][0]) for info in infos)
+
+
+def _unspecified(address: str) -> bool:
+    ip = ipaddress.ip_address(address.split("%", 1)[0])
+    mapped = ip.ipv4_mapped if isinstance(ip, ipaddress.IPv6Address) else None
+    return ip.is_unspecified or (mapped is not None and mapped.is_unspecified)
 
 
 def main(argv: list[str] | None = None) -> int:

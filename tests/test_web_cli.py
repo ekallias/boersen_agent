@@ -1,6 +1,7 @@
 """`python -m boersen_agent.web serve`: refuses all-interface and empty hosts; server start is mocked."""
 import contextlib
 import io
+import socket
 import unittest
 from unittest import mock
 
@@ -17,6 +18,9 @@ REFUSED_HOSTS = [
     "0",
     "0.0",
     "::ffff:0.0.0.0",
+    "*",
+    "０.０.０.０",  # fullwidth digits: the resolver reads them as 0.0.0.0
+    "0。0。0。0",  # ideographic full stop: the same address
 ]
 
 ALLOWED_HOSTS = ["127.0.0.1", "::1", "192.168.1.20", "10.0.0.5"]
@@ -93,10 +97,20 @@ class RefusalFunctionTests(unittest.TestCase):
             with self.subTest(host=host):
                 self.assertIsNone(web_cli.refusal(host))
 
-    def test_no_dns_lookup_for_names(self):
-        with mock.patch("socket.getaddrinfo") as lookup:
-            self.assertIsNone(web_cli.refusal("localhost"))
-        lookup.assert_not_called()
+    def test_name_resolving_to_all_interfaces_is_refused(self):
+        infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("0.0.0.0", 0))]
+        with mock.patch("socket.getaddrinfo", return_value=infos):
+            self.assertIsNotNone(web_cli.refusal("lan.example"))
+
+    def test_name_resolving_to_loopback_is_allowed(self):
+        infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+        with mock.patch("socket.getaddrinfo", return_value=infos):
+            self.assertIsNone(web_cli.refusal("lan.example"))
+
+    def test_host_that_does_not_resolve_is_not_refused(self):
+        # The server cannot bind to it either, so it fails on its own with a non-zero exit.
+        with mock.patch("socket.getaddrinfo", side_effect=socket.gaierror("no such host")):
+            self.assertIsNone(web_cli.refusal("no-such-host.invalid"))
 
 
 if __name__ == "__main__":

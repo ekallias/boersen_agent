@@ -85,5 +85,47 @@ class BriefEmailTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r"<tr>", self.html)), len(re.findall(r"</tr>", self.html)))
 
 
+class StopDistanceTests(unittest.TestCase):
+    """Both renderers: an unknown distance is a dash, not "+0%"; known values keep their look."""
+
+    # (renderer, filled bar with its width and colour, value cell with its colour and text)
+    RENDERERS = (
+        ("brief", brief.action_row, r"width: ([\d.]+)%; height: 8px; background: (#\w+)",
+         r'Above stop</span><span style="font-weight: 600; color: (#\w+)">([^<]*)<'),
+        ("e-mail", brief_email._action, r'<td width="([\d.]+)%" bgcolor="(#\w+)"',
+         r'<td align="right" style="[^"]*color: (#\w+)">([^<]*)</td>'),
+    )
+
+    def card(self, action, pct):
+        return dict(DATA["actions"][1], action=action, above_stop_pct=pct, closes=[10.0, 11.0], stops=[9.0, 9.0])
+
+    def test_unknown_distance_is_a_muted_dash_with_an_empty_bar(self):
+        for name, render, bar, value in self.RENDERERS:
+            for action in ("SELL", "HOLD"):
+                with self.subTest(renderer=name, action=action):
+                    html = render(self.card(action, None), DATA["labels"])
+                    self.assertEqual(re.findall(value, html), [(brief.MUTED, "–")])
+                    self.assertEqual(re.findall(bar, html), [])
+                    self.assertNotIn("+0%", html)
+                    self.assertIn(brief.TRACK, html)  # the empty bar itself stays
+                    for amber in (brief.AMBER, "#8A5700"):
+                        self.assertNotIn(amber, html)
+                    if action == "SELL":
+                        self.assertIn(f"background: {brief.RED}; color: #FFFFFF", html)
+
+    def test_known_distances_keep_their_text_colour_and_bar(self):
+        amber, navy, red = (brief.AMBER, "#8A5700"), (brief.NAVY, brief.INK), (brief.RED, brief.RED)
+        cases = (("HOLD", 0.0, "+0%", "2", amber), ("HOLD", -2.5, "−2.5%", "2", amber),
+                 ("HOLD", 12.0, "+12%", "30", amber), ("HOLD", 20.0, "+20%", "50", navy),
+                 ("SELL", 0.0, "+0%", "2", red), ("SELL", -2.5, "−2.5%", "2", red))
+        for name, render, bar, value in self.RENDERERS:
+            for action, pct, text, width, (fill, tone) in cases:
+                with self.subTest(renderer=name, action=action, pct=pct):
+                    html = render(self.card(action, pct), DATA["labels"])
+                    self.assertEqual(re.findall(value, html), [(tone, text)])
+                    [(got_width, got_fill)] = re.findall(bar, html)
+                    self.assertEqual((float(got_width), got_fill), (float(width), fill))
+
+
 if __name__ == "__main__":
     unittest.main()

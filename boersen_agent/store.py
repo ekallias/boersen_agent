@@ -225,6 +225,23 @@ class Store:
         return {row["key"]: dict(row) for row in self.db.execute(
             "SELECT * FROM suggestions WHERE scope=? AND run_date=?", (scope, r[0]))}
 
+    def suggestion_details(self, run_date: str, scope: str) -> list[dict]:
+        """One run's suggestions as saved (Suggestion.as_dict), in the order they were saved."""
+        return [json.loads(r[0]) for r in self.db.execute(
+            "SELECT detail FROM suggestions WHERE run_date=? AND scope=? ORDER BY rowid", (run_date, scope))]
+
+    def latest_suggestion_run(self, scope: str) -> str | None:
+        return self.db.execute("SELECT MAX(run_date) FROM suggestions WHERE scope=?", (scope,)).fetchone()[0]
+
+    def analysis(self, run_date: str, scope: str) -> dict | None:
+        r = self.db.execute("SELECT model, data, created_at FROM analyses WHERE run_date=? AND scope=?",
+                            (run_date, scope)).fetchone()
+        return None if r is None else {"model": r[0], "data": json.loads(r[1]), "created_at": r[2]}
+
+    def snapshot_rows(self, date: str) -> list[dict]:
+        r = self.db.execute("SELECT detail FROM snapshots WHERE date=?", (date,)).fetchone()
+        return json.loads(r[0]).get("rows") or [] if r and r[0] else []
+
     # ---------------------------------------------------------------- chart inputs
     def save_chart_inputs(self, run_date: str, scope: str, items: list[dict]) -> None:
         """Replace one run's chart inputs. Each item: {kind, key, data}; order within a kind is kept."""

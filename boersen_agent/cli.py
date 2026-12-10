@@ -12,6 +12,7 @@ from .agent import Agent
 from .marketdata import Market, make_provider
 from .paperless import PaperlessClient
 from .portfolio import holdings, import_csv, record_trade
+from .rebuild import rebuild_issue_charts
 from .store import Store
 
 
@@ -47,6 +48,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("pdf")
     p = sub.add_parser("report", help="(re)write the newsletter report for an issue")
     p.add_argument("issue", nargs="?", help="issue key like 2026-22 (default: latest)")
+
+    p = sub.add_parser("rebuild-charts", help="store the web view's chart data for an issue run that has none "
+                                              "(from the database only: no downloads, no analysis)")
+    p.add_argument("issue", nargs="?", help="issue key like 2026-22 (default: latest)")
+    p.add_argument("--force", action="store_true", help="replace chart data that is already stored")
 
     pp = sub.add_parser("portfolio", help="portfolio commands")
     ps = pp.add_subparsers(dest="pcmd", required=True)
@@ -110,6 +116,10 @@ def main(argv: list[str] | None = None) -> int:
                 print("note:", n)
         elif args.cmd == "report":
             print(agent.biweekly(args.issue))
+        elif args.cmd == "rebuild-charts":
+            print(json.dumps(rebuild_issue_charts(cfg, store, market_provider=agent.market.provider,
+                                                  issue_key=args.issue, force=args.force),
+                             ensure_ascii=False, indent=1))
         elif args.cmd == "portfolio":
             if args.pcmd == "import":
                 n = import_csv(store, Path(args.csv), agent.today, args.replace)

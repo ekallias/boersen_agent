@@ -1,21 +1,25 @@
 """End-to-end: fake Paperless + CSV prices + synthetic rates -> both reports."""
+import io
 import json
 import subprocess
 import tempfile
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 from types import SimpleNamespace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
 from boersen_agent import agent as agent_mod
-from boersen_agent import chart_data, config, marketdata
+from boersen_agent import chart_data, cli, config, marketdata
 from boersen_agent.agent import Agent
 from boersen_agent.marketdata import CSVProvider, Market
 from boersen_agent.newsletter import Issue
 from boersen_agent.portfolio import import_csv
+from boersen_agent.rebuild import rebuild_issue_charts
 from boersen_agent.store import Store
+from boersen_agent.web.api import issue_payload
+from boersen_agent.web.store_ro import ReadOnlyStore
 from tests.helpers import write_csv
 
 END = date(2026, 11, 5)
@@ -225,6 +229,48 @@ class AgentEndToEnd(unittest.TestCase):
         self.assertIn("scatter", {it["kind"] for it in issue})
         loaded = chart_data.load(self.store, "2026-11-05", "issue:2026-22")
         self.assertTrue(loaded["regime"])
+
+    def test_rebuild_restores_the_chart_inputs_of_an_issue_run(self):
+        self.run_agent(FakeAI())
+        scope, run = "issue:2026-22", "2026-11-05"
+        original = self.store.chart_inputs(run, scope)
+        self.store.save_chart_inputs(run, scope, [])  # the state a run without chart storage left behind
+        # data that arrived after the run must not show up in the rebuilt charts
+        self.store.save_prices("csv:TW.SW", [("2026-11-12", 999.0)], "2026-11-12")
+        self.store.save_issue(issue(24, "2026-11-23"), None, "2026-11-23T08:00:00")
+        before = list(self.store.db.iterdump())
+
+        offline = mock.Mock(side_effect=AssertionError("the rebuild must not download"))
+        provider = SimpleNamespace(name="csv", history=offline, quote=offline, search=offline)
+        with mock.patch.dict(marketdata.RATE_SOURCES, {k: offline for k in rates()}):
+            result = rebuild_issue_charts(self.cfg, self.store, provider, "2026-22")
+
+        offline.assert_not_called()
+        rebuilt = self.store.chart_inputs(run, scope)
+        self.assertEqual(rebuilt, original)
+        self.assertEqual((result["run_date"], result["items"]), (run, len(original)))
+        self.assertGreater(result["stock_charts"], 0)
+        added = set(self.store.db.iterdump()) - set(before)
+        self.assertTrue(all(line.startswith('INSERT INTO "chart_inputs"') for line in added), added)
+        ro = ReadOnlyStore.open(self.cfg.db_path)
+        self.addCleanup(ro.close)
+        page = issue_payload(ro, self.cfg.reports_dir, "2026-22")
+        self.assertTrue(page["regime"])
+        self.assertTrue(any(c["series"] for c in page["position_calls"]))
+
+    def test_rebuild_does_not_replace_stored_inputs_without_force(self):
+        self.run_agent(FakeAI())
+        provider = self.market.provider
+        with self.assertRaisesRegex(ValueError, "already stored"):
+            rebuild_issue_charts(self.cfg, self.store, provider, "2026-22")
+        toml = self.cfg.data_dir.parent / "config.toml"
+        toml.write_text('[paths]\ndata_dir = "data"\n[market]\nprovider = "csv"\n')
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(cli.main(["--config", str(toml), "rebuild-charts", "--force"]), 0)
+        self.assertGreater(json.loads(out.getvalue())["items"], 0)
+        with self.assertRaisesRegex(ValueError, "unknown issue"):
+            rebuild_issue_charts(self.cfg, self.store, provider, "1999-01")
 
     def test_chart_storage_failure_does_not_stop_the_report(self):
         with mock.patch.object(chart_data, "save", side_effect=RuntimeError("disk full")):

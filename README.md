@@ -173,6 +173,7 @@ python3 -m boersen_agent finish              # hand-off: validate analysis.json,
 python3 -m boersen_agent ingest              # pull new issues (+ report)
 python3 -m boersen_agent ingest-file X.pdf   # parse a local PDF
 python3 -m boersen_agent report [2026-22]    # rewrite an issue report
+python3 -m boersen_agent rebuild-charts [K]  # web view charts for an issue run without them (database only)
 python3 -m boersen_agent portfolio import|buy|sell|show
 python3 -m boersen_agent symbols list|set
 ```

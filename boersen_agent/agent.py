@@ -253,25 +253,33 @@ class Agent:
             self.notes.append(f"position charts failed: {e}")
         go("value_history", charts.value_history, self.store.snapshots())
         if issue_scope:
-            hist = [dict(r) for r in self.store.db.execute("SELECT issue_date, dashboard FROM issues ORDER BY issue_date")]
-            gesamt_rows = [{"date": h["issue_date"], "score": json.loads(h["dashboard"]).get("gesamt", {}).get("score")}
-                           for h in hist]
-            out["gesamt_rows"] = gesamt_rows  # raw data for the SVG charts in the report
-            go("gesamt_history", charts.gesamt_history, gesamt_rows)
-            comp = zins_at_dates(self.market, self.cfg, [h["issue_date"] for h in hist])
-            zins_rows = [(h["issue_date"], json.loads(h["dashboard"]).get("zinsstruktur_value"), comp.get(h["issue_date"]))
-                         for h in hist]
-            out["zins_rows"] = zins_rows
-            go("zins_history", charts.zins_history, zins_rows)
-            groups = {"newsletter buy (K)": [s.universe for s in ctx.suggestions if s.newsletter_rec == "K" and s.universe],
-                      "your holdings": [s.universe for s in ctx.suggestions if s.in_portfolio and s.universe],
-                      "new candidates": [s.universe for s in ctx.suggestions if s.newsletter_rec is None
-                                         and not s.in_portfolio and s.universe]}
-            out["scatter"] = {"universe": ctx.issue_rows["universe"], "highlights": groups,
-                              "top_n": self.cfg.rule("rs_top_n"), "kuv_max": self.cfg.rule("kuv_normal_max")}
-            go("rs_kuv", charts.rs_kuv, ctx.issue_rows["universe"], groups, self.cfg.rule("rs_top_n"),
-               self.cfg.rule("kuv_normal_max"))
+            data = self._issue_chart_data(ctx)
+            out.update(data)  # raw data for the SVG charts in the report
+            go("gesamt_history", charts.gesamt_history, data["gesamt_rows"])
+            go("zins_history", charts.zins_history, data["zins_rows"])
+            scatter = data["scatter"]
+            go("rs_kuv", charts.rs_kuv, scatter["universe"], scatter["highlights"], scatter["top_n"],
+               scatter["kuv_max"])
         return {k: v for k, v in out.items() if v}
+
+    def _issue_chart_data(self, ctx, ingested_until: str | None = None) -> dict:
+        """The history and scatter data of an issue report's charts. `ingested_until` leaves out issues that
+        were ingested after that time (for rebuilding an older run)."""
+        hist = [dict(r) for r in self.store.db.execute(
+            "SELECT issue_date, dashboard FROM issues WHERE ? IS NULL OR ingested_at <= ? OR issue_key = ?"
+            " ORDER BY issue_date", (ingested_until, ingested_until, (ctx.issue or {}).get("issue_key")))]
+        gesamt_rows = [{"date": h["issue_date"], "score": json.loads(h["dashboard"]).get("gesamt", {}).get("score")}
+                       for h in hist]
+        comp = zins_at_dates(self.market, self.cfg, [h["issue_date"] for h in hist])
+        zins_rows = [(h["issue_date"], json.loads(h["dashboard"]).get("zinsstruktur_value"), comp.get(h["issue_date"]))
+                     for h in hist]
+        groups = {"newsletter buy (K)": [s.universe for s in ctx.suggestions if s.newsletter_rec == "K" and s.universe],
+                  "your holdings": [s.universe for s in ctx.suggestions if s.in_portfolio and s.universe],
+                  "new candidates": [s.universe for s in ctx.suggestions if s.newsletter_rec is None
+                                     and not s.in_portfolio and s.universe]}
+        scatter = {"universe": ctx.issue_rows["universe"], "highlights": groups,
+                   "top_n": self.cfg.rule("rs_top_n"), "kuv_max": self.cfg.rule("kuv_normal_max")}
+        return {"gesamt_rows": gesamt_rows, "zins_rows": zins_rows, "scatter": scatter}
 
     CHARTED_ACTIONS = ("SELL", "REDUCE", "REVIEW", "BUY")
 

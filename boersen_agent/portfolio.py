@@ -192,6 +192,14 @@ def fx_to_eur(market, cfg, currency: str | None) -> float | None:
     return q.price * scale if q else None
 
 
+def stock_share(rows: list[dict], diversified_weight: float) -> float | None:
+    """The actual stock share in percent from stored valuation rows, as `valuation` computes it."""
+    total = sum(r["value_eur"] for r in rows if r.get("value_eur") is not None)
+    stocks = sum((r.get("exposure_eur") or {}).get("stocks", 0.0)
+                 + diversified_weight * (r.get("exposure_eur") or {}).get("diversified", 0.0) for r in rows)
+    return stocks / total * 100 if total else None
+
+
 def valuation(hold: list[Holding], market, cfg, resolve, fund_allocations: dict | None = None) -> dict:
     """resolve(holding) -> (symbol, verified). Per-position values and totals in EUR. Bonds without a
     quote are valued at cost (flagged). Fund equity exposure uses provider data; unavailable fund mix

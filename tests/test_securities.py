@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from boersen_agent.store import Store
 from tests import web_support as ws
 
-KEY = "isin:DE0000000001"
+KEY = "DE0000000001"
 
 
 class SecurityTestCase(unittest.TestCase):
@@ -32,7 +32,7 @@ class SecurityApiTests(SecurityTestCase):
         self.assertEqual(fresh.get(f"/api/securities/{KEY}").status_code, 401)
 
     def test_unknown_key_is_404(self):
-        r = self.client.get("/api/securities/isin:NOPE")
+        r = self.client.get("/api/securities/NOPE")
         self.assertEqual(r.status_code, 404)
         self.assertEqual(r.json()["error"], "not_found")
 
@@ -64,7 +64,7 @@ class SecurityPageTests(SecurityTestCase):
         self.assertIn("Testgrund", r.text)
 
     def test_unknown_security_page_is_404(self):
-        self.assertEqual(self.client.get("/securities/isin:NOPE").status_code, 404)
+        self.assertEqual(self.client.get("/securities/NOPE").status_code, 404)
 
     def test_page_redirects_without_session(self):
         fresh = TestClient(ws.make_app(self.root))

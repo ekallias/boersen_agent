@@ -7,8 +7,8 @@ from tests import web_support as ws
 
 
 def brief_action(dates):
-    return {"kind": "brief_action", "key": "isin:DE0000000001", "position": 0, "data": {
-        "key": "isin:DE0000000001", "name": "Beispiel AG", "closes": [10.0, 10.5, 11.0],
+    return {"kind": "brief_action", "key": "DE0000000001", "position": 0, "data": {
+        "key": "DE0000000001", "name": "Beispiel AG", "closes": [10.0, 10.5, 11.0],
         "stops": [9.0, 9.0, 9.5], "dates": dates, "today": 11.2, "caption": "Testbeschriftung"}}
 
 

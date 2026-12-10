@@ -44,13 +44,13 @@ def seed(root: Path) -> None:
         "headline": "Testlauf Tagesbericht", "summary": "Synthetische Zusammenfassung.",
         "market_view": {"stance": "neutral", "confidence": 50, "reasoning": "Testwerte."},
         "risks": ["Testrisiko"], "questions_for_user": ["Testfrage?"],
-        "position_calls": [{"key": "isin:DE0000000001", "name": "Beispiel AG", "action": "SELL",
+        "position_calls": [{"key": "DE0000000001", "name": "Beispiel AG", "action": "SELL",
                             "confidence": 70, "rationale": "Testbegründung", "rule_action": "SELL",
                             "rule_agreement": "agrees", "override_reason": ""}],
     }
     store.save_analysis(DAILY_DATE, "daily", SimpleNamespace(model="test-model", data=daily, usage={}),
                         "2026-11-05T08:00:00+01:00")
-    store.save_suggestions(DAILY_DATE, "daily", [{"key": "isin:DE0000000001", "name": "Beispiel AG",
+    store.save_suggestions(DAILY_DATE, "daily", [{"key": "DE0000000001", "name": "Beispiel AG",
                                                   "action": "SELL", "confidence": 70,
                                                   "isin": "DE0000000001", "symbol": None}])
     store.save_snapshot(DAILY_DATE, 1000.0, {})

@@ -39,7 +39,8 @@ Series {                      // one weekly price chart; stored in chart_inputs
 }
 
 Call {                        // one security judgement
-  key: string                 // "isin:CH0000000017" | "name:beispiel"
+  key: string                 // holding: "CH0000000017" (its bare ISIN), or its symbol when it has none;
+                              // cash: "CASH:EUR"; newsletter name without a holding: "name:beispiel"
   name: string
   isin: string | null
   symbol: string | null

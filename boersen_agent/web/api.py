@@ -303,6 +303,12 @@ def issue_payload(store: ReadOnlyStore, reports: Path, issue_key: str) -> dict |
 
 ASSET_CLASSES = ("stock", "fund", "bond", "cash")
 EXPOSURE_BUCKETS = ("high_risk", "stocks", "diversified", "safe", "unclassified")
+# A holding's key is its bare ISIN when it has one, else its symbol; cash rows are CASH:<currency> (portfolio.holdings).
+ISIN_KEY = re.compile(r"[A-Z]{2}[A-Z0-9]{9}[0-9]")
+
+
+def _isin_of_key(key: str) -> str | None:
+    return key if ISIN_KEY.fullmatch(key) else None
 
 
 def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> dict:
@@ -340,7 +346,7 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
         sug = sugg.get(key) or {}
         live = _live(sug)
         rows.append({
-            "key": key, "name": _display_name(r.get("name")), "isin": key.split(":", 1)[1] if key.startswith("isin:") else None,
+            "key": key, "name": _display_name(r.get("name")), "isin": _isin_of_key(key),
             "symbol": r.get("symbol"), "asset": kind, "quantity": r.get("quantity"), "price": r.get("price"),
             "currency": r.get("currency"), "value_eur": value,
             "weight_pct": value / total * 100 if value is not None and total else None,

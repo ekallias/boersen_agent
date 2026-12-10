@@ -198,6 +198,8 @@ the whole snapshot.
 ```
 Strategy buckets are the config buckets (`high_risk`, `stocks`, `diversified`, `safe`, `unclassified`),
 not asset classes: targets come from `[strategy.targets]`, and actual shares sum each row's exposure.
+`stocks` also includes `diversified` × `diversified_weight` (the funds' stock share, as in the daily brief and the
+weekly report); `diversified` itself is the full share, so the actual shares can add up to more than 100 %.
 
 ### `GET /api/securities/{key}`
 404 when the key has never had a call. `run` is the run the call comes from.

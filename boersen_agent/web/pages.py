@@ -126,6 +126,7 @@ def positions_page(request: Request, asset: str | None = None, store: ReadOnlySt
     chosen = asset if asset in api.ASSET_CLASSES else None
     data = api.positions_payload(store, request.app.state.cfg, chosen)
     ctx = {"p": data, "asset": chosen, "classes": api.ASSET_CLASSES, "whatif": None, "whatif_error": None,
+           "diversified_weight": request.app.state.cfg.diversified_weight,
            "inputs": {"stocks": request.query_params.get("stocks", ""), "bonds": request.query_params.get("bonds", ""),
                       "cash": request.query_params.get("cash", "")}}
     raw = [ctx["inputs"][k] for k in ("stocks", "bonds", "cash")]

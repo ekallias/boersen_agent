@@ -316,6 +316,30 @@ class AgentEndToEnd(unittest.TestCase):
         self.assertEqual(market.errors, [])
         self.assertIsNone(self.store.fetched_on("csv:TW.SW"))
 
+    def test_positions_stocks_share_matches_the_brief_when_a_fund_has_stock_exposure(self):
+        csvdir = self.cfg.data_dir / "csv"
+        write_csv(csvdir, "FUNDX.US", back_series(800, lambda i: 50.0))
+        p = Path(self.tmp.name) / "funds.csv"
+        p.write_text("isin,symbol,name,quantity,avg_price,currency,buy_date,asset\n"
+                     "CH0000000017,TW.SW,Testwerk,10,50,CHF,2025-12-05,stock\n"
+                     "US0000000009,BSP,Beispiel Corp,5,100,USD,2026-01-16,stock\n"
+                     "LU0000000002,FUNDX.US,Testfonds,4,50,EUR,2025-12-05,fund\n"
+                     ",CASH,Cash,1000,1,EUR,,cash\n")
+        import_csv(self.store, p, END, replace=True)
+        self.cfg.fund_allocations = {"LU0000000002": {"stock": 0.5, "bond": 0.3, "cash": 0.0, "other": 0.2}}
+        self.run_agent()
+
+        web = positions_payload(ReadOnlyStore.open(self.cfg.db_path), self.cfg)["strategy"]["actual_pct"]
+        # The daily brief's Stocks row is built from the same run portfolio (brief.daily_data: ctx.portfolio).
+        port = Agent(self.cfg, self.store, self.market, None, datetime(2026, 11, 5, 18, 0)).context(
+            with_candidates=False, newsletter_scope=False).portfolio
+        exposure, total = port["asset_exposure_eur"], port["known_total_eur"]
+        self.assertGreater(exposure["diversified"], 0)
+        self.assertAlmostEqual(web["stocks"], port["strategy"]["actual_pct"]["stocks"], places=6)
+        self.assertAlmostEqual(web["stocks"],
+                               (exposure["stocks"] + 0.5 * exposure["diversified"]) / total * 100, places=6)
+        self.assertAlmostEqual(web["diversified"], exposure["diversified"] / total * 100, places=6)
+
     def test_chart_storage_failure_does_not_stop_the_report(self):
         with mock.patch.object(chart_data, "save", side_effect=RuntimeError("disk full")):
             paths = self.run_agent(FakeAI())

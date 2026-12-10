@@ -117,3 +117,12 @@ def static_file(name: str):
         raise HTTPException(status_code=404)
     return Response(body, media_type="application/javascript",
                     headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/positions", response_class=HTMLResponse)
+def positions_page(request: Request, asset: str | None = None, store: ReadOnlyStore = Depends(_store)):
+    if not _authed(request):
+        return RedirectResponse("/login", status_code=303)
+    chosen = asset if asset in api.ASSET_CLASSES else None
+    data = api.positions_payload(store, request.app.state.cfg, chosen)
+    return _page(request, "positions.html", "Positions", p=data, asset=chosen, classes=api.ASSET_CLASSES)

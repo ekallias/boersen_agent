@@ -1,6 +1,7 @@
 """End-to-end: fake Paperless + CSV prices + synthetic rates -> both reports."""
 import io
 import json
+import re
 import subprocess
 import tempfile
 import unittest
@@ -18,7 +19,7 @@ from boersen_agent.newsletter import Issue
 from boersen_agent.portfolio import import_csv
 from boersen_agent.rebuild import CachedMarket, rebuild_issue_charts
 from boersen_agent.store import Store
-from boersen_agent.web.api import issue_payload
+from boersen_agent.web.api import daily_payload, issue_payload, positions_payload
 from boersen_agent.web.store_ro import ReadOnlyStore
 from tests.helpers import write_csv
 
@@ -317,6 +318,37 @@ class AgentEndToEnd(unittest.TestCase):
             paths = self.run_agent(FakeAI())
         self.assertTrue(all(p.read_bytes()[:5] == b"%PDF-" for p in paths))
         self.assertEqual(self.store.chart_inputs("2026-11-05", "daily"), [])
+
+
+class WebDistanceToStop(unittest.TestCase):
+    """The web view shows the brief's distance to the stop (issue #32). Its own class, so that it runs once
+    and in English: it reads the "Above stop" label out of the brief."""
+    setUp = AgentEndToEnd.setUp
+    tearDown = AgentEndToEnd.tearDown
+    run_agent = AgentEndToEnd.run_agent
+
+    def test_web_shows_the_same_distance_to_stop_as_the_brief(self):
+        self.run_agent(FakeAI())
+        day = "2026-11-05"
+        html = (self.cfg.reports_dir / f"{day}_daily-brief.html").read_text()
+        # one "Above stop" value per action card, in card order; the minus is U+2212
+        shown = [float(v.replace("\u2212", "-"))
+                 for v in re.findall(r">Above stop</span><span[^>]*>([^<]+)%</span>", html)]
+        live = {s["key"]: s["live"] or {} for s in self.store.suggestion_details(day, "daily")}
+        store = ReadOnlyStore.open(self.cfg.db_path)
+        try:
+            calls = daily_payload(store, self.cfg.reports_dir, day)["calls"]
+            rows = positions_payload(store, self.cfg)["rows"]
+        finally:
+            store.close()
+        self.assertTrue(shown)
+        self.assertEqual([round(c["dist_to_stop_pct"], 1) for c in calls], shown)
+        for c in calls:
+            self.assertEqual(c["dist_to_stop_pct"], live[c["key"]]["dist_to_stop_pct"])
+        priced = [r for r in rows if live.get(r["key"], {}).get("dist_to_stop_pct") is not None]
+        for r in rows:
+            self.assertEqual(r["dist_to_stop_pct"], live.get(r["key"], {}).get("dist_to_stop_pct"), r["name"])
+            self.assertEqual(r["stop"], live.get(r["key"], {}).get("stop"), r["name"])
 
 
 if __name__ == "__main__":

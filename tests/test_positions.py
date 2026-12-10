@@ -1,4 +1,5 @@
 """Positions table (phase 3a): /api/positions, the /positions page, and the strategy shares."""
+import re
 import unittest
 
 from fastapi.testclient import TestClient
@@ -90,6 +91,67 @@ class PositionsApiTests(PositionsTestCase):
         body = self.client.get("/api/positions").json()
         self.assertEqual(body["rows"], [])
         self.assertIn("no position rows", " ".join(body["notes"]))
+
+
+class DistanceToStopTests(PositionsTestCase):
+    """Stop and distance come from the live numbers of the daily suggestion (issue #32)."""
+
+    def save_live(self, by_key):
+        """Replace the daily suggestions; by_key: key -> live dict, or None for no price history."""
+        store = Store(self.root / "data" / "agent.db")
+        store.save_suggestions(ws.DAILY_DATE, "daily", [
+            {"key": key, "name": key, "action": "HOLD", "confidence": 55, "live": live}
+            for key, live in by_key.items()])
+        store.close()
+
+    def rows(self):
+        return {r["name"]: r for r in self.client.get("/api/positions").json()["rows"]}
+
+    def page_cells(self, name):
+        """The last two cells (Stop, Distance to stop) of one security's row on the Positions page."""
+        html = self.client.get("/positions").text
+        row = next(r for r in html.split("<tr>") if f">{name}</a>" in r)
+        return re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)[-2:]
+
+    def test_holding_without_an_action_card_has_stop_and_distance(self):
+        self.seed_snapshot()  # no chart inputs at all, as for a holding without a card
+        self.save_live({"isin:LU0000000002": {"stop": 45.5, "dist_to_stop_pct": 9.89}})
+        row = self.rows()["Testfonds"]
+        self.assertEqual((row["stop"], row["dist_to_stop_pct"]), (45.5, 9.89))
+        self.assertEqual(self.page_cells("Testfonds"), ["45.50", "9.9 %"])
+
+    def test_distance_of_exactly_zero_is_not_unknown(self):
+        self.seed_snapshot()
+        self.save_live({"isin:DE0000000001": {"stop": 50.0, "dist_to_stop_pct": 0.0}})
+        self.assertEqual(self.rows()["Beispiel AG"]["dist_to_stop_pct"], 0.0)
+        self.assertEqual(self.page_cells("Beispiel AG"), ["50.00", "0.0 %"])
+        daily = self.client.get(f"/api/daily/{ws.DAILY_DATE}").json()
+        self.assertEqual(daily["calls"][0]["dist_to_stop_pct"], 0.0)
+
+    def test_without_suggestion_or_live_data_the_values_are_null(self):
+        self.seed_snapshot()
+        self.save_live({"isin:DE0000000001": None})  # the other rows have no suggestion
+        rows = self.rows()
+        for name in ("Beispiel AG", "Testfonds", "Cash EUR"):
+            self.assertIsNone(rows[name]["stop"], name)
+            self.assertIsNone(rows[name]["dist_to_stop_pct"], name)
+            self.assertEqual(self.page_cells(name), ["–", "–"], name)
+        daily = self.client.get(f"/api/daily/{ws.DAILY_DATE}").json()
+        self.assertIsNone(daily["calls"][0]["dist_to_stop_pct"])
+
+    def test_issue_and_security_responses_carry_the_suggestion_distance(self):
+        self.seed_snapshot()
+        store = Store(self.root / "data" / "agent.db")
+        store.save_suggestions(ws.ISSUE_RUN, f"issue:{ws.ISSUE_KEY}", [
+            {"key": "name:testwert", "name": "Testwert", "action": "WATCH", "confidence": 55,
+             "live": {"stop": 20.0, "dist_to_stop_pct": 2.5}},
+            {"key": "name:testpick", "name": "Testpick", "action": "BUY", "confidence": 60, "live": None}])
+        store.close()
+        issue = self.client.get(f"/api/issues/{ws.ISSUE_KEY}").json()
+        self.assertEqual(issue["new_ideas"][0]["dist_to_stop_pct"], 2.5)
+        self.assertIsNone(issue["newsletter_picks"][0]["dist_to_stop_pct"])
+        security = self.client.get("/api/securities/name:testwert").json()
+        self.assertEqual(security["call"]["dist_to_stop_pct"], 2.5)
 
 
 class PositionsPageTests(PositionsTestCase):

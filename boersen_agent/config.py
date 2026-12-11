@@ -129,9 +129,13 @@ def _market_items(raw) -> list[dict]:
     return out
 
 
-# The four settings the web view may change (#68) and the Config field each one sets.
+# The settings the web view may change (#68, #99) and the Config field each one sets. The two model fields are
+# the config.toml values as written: None means "use [ai] model" (the fallback), as in _analyse.
 SETTING_FIELDS = {"report.language": "report_language", "brief.market_items": "market_items",
-                  "email.daily_format": "email_daily_format", "report.conclusion_page": "conclusion_page"}
+                  "email.daily_format": "email_daily_format", "report.conclusion_page": "conclusion_page",
+                  "ai.model_daily": "ai_model_daily", "ai.model_issue": "ai_model_issue"}
+# The models config.example.toml names (#99): the web view's drop-downs always offer them.
+EXAMPLE_AI_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5")
 
 
 def base_settings(cfg: Config) -> dict:

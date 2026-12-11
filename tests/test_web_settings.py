@@ -17,7 +17,7 @@ from boersen_agent.web.app import create_app
 from tests import web_support as ws
 
 SENTINELS = ["SENTINEL-SMTP-PW", "sentinel-recipient@example.test", "SENTINEL-PAPERLESS-TOKEN",
-             "SENTINEL-PROVIDER-TOKEN"]
+             "SENTINEL-PROVIDER-TOKEN", "SENTINEL-AI-GATEWAY"]
 
 
 def market(rows=None) -> dict:
@@ -48,6 +48,7 @@ class SettingsWebBase(unittest.TestCase):
         self.cfg.email_to = [SENTINELS[1]]
         self.cfg.paperless_token = SENTINELS[2]
         self.cfg.provider_token = SENTINELS[3]
+        self.cfg.ai_base_url = SENTINELS[4]
         self.app = create_app(self.cfg, password_hash=auth.hash_password(ws.PASSWORD, n=2 ** 10),
                               secret=ws.TEST_SECRET, cookie_secure=False)
         self.client = TestClient(self.app)
@@ -299,6 +300,97 @@ class NoRunTests(SettingsWebBase):
         self.assertEqual(list((self.root / "reports").iterdir()), [])
 
 
+_MODEL_SELECT = re.compile(r'<select[^>]*name="(model_daily|model_issue)"[^>]*>(.*?)</select>', re.S)
+
+
+def model_options(html: str) -> dict:
+    """The drop-down values per model field, as a browser lists them."""
+    return {name: re.findall(r'<option value="([^"]*)"', body) for name, body in _MODEL_SELECT.findall(html)}
+
+
+class ModelTests(SettingsWebBase):
+    """The AI model drop-downs (#99): a list only, one stored value per run type, the config.toml value stores nothing."""
+
+    def models(self, **values) -> dict:
+        return {"model_daily": "claude-opus-5-5", "model_issue": "claude-opus-5-5", **values}
+
+    def test_drop_downs_list_the_example_and_config_models_once(self):
+        options = model_options(self.client.get("/settings").text)
+        self.assertEqual(set(options), {"model_daily", "model_issue"})
+        for name, values in options.items():
+            with self.subTest(name):
+                self.assertEqual(len(values), len(set(values)))
+                for model in config.EXAMPLE_AI_MODELS:
+                    self.assertIn(model, values)
+                self.assertIn(self.cfg.ai_model, values)
+
+    def test_a_stored_model_not_in_the_list_is_offered_as_the_current_choice(self):
+        so.save(self.file, {"ai.model_issue": "retired-model-9"})
+        self.app.state.cfg = config.apply_web_settings(self.cfg)  # as at start-up: the file is read
+        page = self.client.get("/settings").text
+        self.assertIn("retired-model-9", model_options(page)["model_issue"])
+        self.assertRegex(page, r'<option value="retired-model-9" selected>')
+
+    def test_unlisted_value_is_rejected_and_nothing_is_written(self):
+        r = self.post("/settings/models", self.models(model_daily="my-own-free-text"))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("Model for the daily brief", r.text)
+        self.assertFalse(self.file.exists())
+        self.assertIsNone(self.app.state.cfg.ai_model_daily)  # nothing changed in the running config
+
+    def test_chosen_model_is_stored_and_applied_and_the_config_value_is_not(self):
+        r = self.post("/settings/models", self.models(model_daily="claude-sonnet-5-5"))
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(r.headers["location"], "/settings?notice=models_saved")
+        self.assertEqual(so.read(self.file), {"ai.model_daily": "claude-sonnet-5-5"})
+        self.assertEqual(self.app.state.cfg.ai_model_daily, "claude-sonnet-5-5")
+        self.assertEqual(self.app.state.cfg.ai_model_issue, None)  # the config.toml value stays in use
+
+    def test_reset_of_one_model_keeps_the_other(self):
+        self.post("/settings/models", self.models(model_daily="claude-sonnet-5-5", model_issue="claude-sonnet-5-5"))
+        r = self.post("/settings/reset", {"setting": "ai.model_daily"})
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(so.read(self.file), {"ai.model_issue": "claude-sonnet-5-5"})
+
+    def test_saving_another_setting_keeps_a_stored_model_not_in_config_toml(self):
+        so.save(self.file, {"ai.model_issue": "retired-model-9"})
+        self.assertEqual(self.post("/settings", valid_form(language="de")).status_code, 303)
+        values = so.read(self.file)
+        self.assertEqual(values["ai.model_issue"], "retired-model-9")
+        self.assertEqual(values["report.language"], "de")
+
+    def test_saving_models_keeps_the_other_settings(self):
+        self.post("/settings", valid_form(language="de"))
+        self.post("/settings/models", self.models(model_daily="claude-sonnet-5-5"))
+        values = so.read(self.file)
+        self.assertEqual(values["report.language"], "de")
+        self.assertEqual(values["ai.model_daily"], "claude-sonnet-5-5")
+
+    def test_the_page_says_when_the_change_applies_and_what_it_costs(self):
+        page = self.client.get("/settings").text
+        self.assertIn("It applies from the next daily or weekly run", page)
+        self.assertIn("changes AI cost and the analysis text", page)
+
+    def test_note_when_ai_is_off(self):
+        self.app.state.cfg.ai_enabled = False
+        self.assertIn("has no effect", self.client.get("/settings").text)
+
+    def test_note_in_hand_off_mode(self):
+        self.app.state.cfg.ai_mode = "handoff"
+        page = self.client.get("/settings").text
+        self.assertIn("Hand-off mode: the model choice has no effect", page)
+
+    def test_models_form_needs_sign_in_and_a_token(self):
+        anon = TestClient(self.app)
+        r = anon.post("/settings/models", data={**self.models(model_daily="claude-sonnet-5-5"), "csrf": "x"},
+                      follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+        self.assertFalse(self.file.exists())
+        r = self.post("/settings/models", self.models(model_daily="claude-sonnet-5-5"), token=False)
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(self.file.exists())
+
+
 class NoOtherValuesTests(SettingsWebBase):
     def test_no_other_config_value_or_secret_is_shown_returned_or_logged(self):
         responses = [
@@ -308,6 +400,8 @@ class NoOtherValuesTests(SettingsWebBase):
             self.post("/settings", valid_form(language="fr")).text,
             self.post("/settings/reset", {"setting": "report.language"}).text,
             self.client.get("/settings?notice=reset").text,
+            self.post("/settings/models", {"model_daily": "claude-sonnet-5-5", "model_issue": "bad"}).text,
+            self.post("/settings/models", {"model_daily": "claude-sonnet-5-5", "model_issue": "claude-opus-5-5"}).text,
         ]
         for text in responses:
             for secret in SENTINELS:
@@ -318,11 +412,13 @@ class NoOtherValuesTests(SettingsWebBase):
                 self.assertNotIn(secret, line)
             self.assertNotIn(str(self.root), line)
 
-    def test_the_page_shows_only_the_four_settings(self):
+    def test_the_page_shows_the_settings_and_the_two_model_choices_only(self):
         text = self.client.get("/settings").text
-        for label in ("Report language", "Daily brief e-mail format", "Conclusion page", "Market strip"):
+        for label in ("Report language", "Daily brief e-mail format", "Conclusion page", "Market strip",
+                      "Model for the daily brief", "Model for the weekly report"):
             self.assertIn(label, text)
-        for other in ("Paperless", "SMTP", "history_years", "model", "fund_allocations", "strategy"):
+        for other in ("Paperless", "SMTP", "history_years", "fund_allocations", "strategy", "base_url",
+                      "max_tokens", "effort", "server_fallbacks", "SENTINEL-AI-GATEWAY"):
             self.assertNotIn(other, text)
 
     def test_the_web_view_stays_in_english_after_a_german_save(self):
@@ -340,9 +436,11 @@ class ApiContractTests(unittest.TestCase):
         self.assertIn(("/settings", ("GET",)), methods)
         self.assertIn(("/settings", ("POST",)), methods)
         self.assertIn(("/settings/reset", ("POST",)), methods)
+        self.assertIn(("/settings/models", ("POST",)), methods)
         self.assertFalse(any(r.path.startswith("/settings") for r in pages.router.routes))
         contract = (Path(__file__).resolve().parents[1] / "docs" / "api-contract.md").read_text(encoding="utf-8")
         self.assertIn("POST /settings/reset", contract)
+        self.assertIn("POST /settings/models", contract)
 
 
 if __name__ == "__main__":

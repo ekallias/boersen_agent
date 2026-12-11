@@ -8,7 +8,8 @@ Decisions behind it: LAN only, one owner account, English UI, desktop first, Pha
 ## Conventions
 
 - Base path `/api`. JSON, UTF-8. All endpoints are `GET` except `POST /api/login` and `POST /api/logout`, and the
-  Settings form (`POST /settings`, `POST /settings/reset`, see "Settings" below; the one exception to read-only, #68),
+  Settings forms (`POST /settings`, `POST /settings/reset`, `POST /settings/models`, see "Settings" below; the one
+  exception to read-only, #68, #99),
   and the signed-in trade forms (`/trades/...` POST routes, see "Trades" below; the only writes to the portfolio, #69).
   The web app never writes to config.toml or rules; the portfolio is written only by the two trade save paths.
 - Auth: session cookie `ba_session` (HttpOnly, SameSite=Lax). Every endpoint except `/healthz`,
@@ -104,11 +105,11 @@ Request `{"password": string}`. `200 {"ok": true}` and sets the cookie; `401 una
 ### `POST /api/logout`
 `204`, clears the cookie.
 
-## Settings (#68): the one write besides sign-in
+## Settings (#68, #99): the one write besides sign-in
 
-A signed-in HTML page at `/settings` (not under `/api`) changes four settings. They are saved to
-`web-settings.toml` in the data folder, which overrides the same settings in `config.toml`. `config.toml` is never
-written. Only these four keys are read or written, and nothing else from the file or the config is shown or returned:
+A signed-in HTML page at `/settings` (not under `/api`) changes four settings and the AI model of each run type. They
+are saved to `web-settings.toml` in the data folder, which overrides the same settings in `config.toml`. `config.toml`
+is never written. Only these keys are read or written, and nothing else from the file or the config is shown or returned:
 
 | Key | Values |
 |---|---|
@@ -116,6 +117,12 @@ written. Only these four keys are read or written, and nothing else from the fil
 | `brief.market_items` | 1 to 6 items, each with `label`, `symbol` and `kind` (`index`, `usd`, `fx`, `yield`) |
 | `email.daily_format` | `pdf` or `html` |
 | `report.conclusion_page` | a whole page number from 1, or `off` |
+| `ai.model_daily` | the model of the daily brief: one name from the drop-down list (see below) |
+| `ai.model_issue` | the model of the weekly report: one name from the drop-down list (see below) |
+
+The file may hold no other `[ai]` key. Any other key (for example `base_url`) makes loading fail with a message that
+names the key, never its value. A stored model must be non-empty text without control characters, at most 100
+characters; it need not be in the list (a model that a later `config.toml` no longer names stays in use until reset).
 
 - `GET /settings`: signed in, `200` page. Each setting shows its effective value, whether it comes from
   `config.toml` or was changed in the web view, and the `config.toml` value for Reset. Signed out: `303` to `/login`.
@@ -124,10 +131,22 @@ written. Only these four keys are read or written, and nothing else from the fil
   written. A missing or wrong `csrf` token (per session, HMAC of the session cookie): `400`, nothing written. Any
   invalid value: `400`, the page names each field, nothing is written and the entries stay on the page. Valid:
   the file is replaced in one step (temporary file, then rename), `303` to `/settings?notice=saved`.
-- `POST /settings/reset`: form fields `csrf` and `setting` (one of the four keys). Removes that key from the file
-  (the file is removed when no key is left), `303` to `/settings?notice=reset`.
+- `POST /settings/models`: form fields `csrf`, `model_daily` and `model_issue`, each one name from its drop-down.
+  Signed out: `303` to `/login`, nothing written. A missing or wrong `csrf` token: `400`, nothing written. A value that
+  is not in the list (the drop-down offers the models named in `config.toml` (`model`, `model_daily`, `model_issue`),
+  those in `config.example.toml`, and the one in effect now, without duplicates): `400`, the page names the field,
+  nothing is written. A value equal to the `config.toml` value stores nothing. Valid: the file is replaced in one step,
+  other keys in it are kept, `303` to `/settings?notice=models_saved`. The server never switches a model itself.
+- `POST /settings/reset`: form fields `csrf` and `setting` (one of the keys in the table). Removes that key from the file
+  (the file is removed when no key is left), `303` to `/settings?notice=reset`. Saving or resetting one setting keeps
+  the others, including a stored model that `config.toml` no longer names.
+- The model drop-downs show the effective model, its source (`config.toml` or web view), the `config.toml` value
+  (`[ai] model` when a run type has no entry of its own) and Reset. The page notes that a model change affects AI cost
+  and the analysis text, and that it has no effect when AI is off (`[ai] enabled = false`) or in hand-off mode.
 - The values apply from the next daily or weekly run, and the page says so. Reports already made do not change.
-  Saving or resetting starts no run and reads no market data.
+  Saving or resetting starts no run, makes no AI call and reads no market data. A model that fails during a run gives
+  the report without AI analysis, with the reason, as before; `server_fallbacks` is unchanged.
+- No API key, server address or other `[ai]` value is shown, returned, stored in the web view or logged.
 - The file is read at start-up and by each run. A file that does not check out makes loading fail with a message
   naming the file and the key (`web-settings.toml`, `report.language`, ...).
 - The web view stays in English whatever the report language.

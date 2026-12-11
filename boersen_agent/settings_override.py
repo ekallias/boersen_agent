@@ -1,8 +1,8 @@
-"""The four settings the web view may change (#68), kept in web-settings.toml in the data folder.
+"""The settings the web view may change (#68, #99), kept in web-settings.toml in the data folder.
 
 The file overrides the same settings in config.toml. config.toml itself is never written. Only these keys are
 read or written here; an unknown key, or a value that does not check out, makes loading fail and names the file
-and the key. Without the file, the configuration is exactly what config.toml says.
+and the key (never the value of an [ai] key). Without the file, the configuration is exactly what config.toml says.
 
 File layout (TOML, same section names as config.toml):
 
@@ -15,6 +15,10 @@ File layout (TOML, same section names as config.toml):
 
     [email]
     daily_format = "html"        # or "pdf"
+
+    [ai]
+    model_daily = "claude-sonnet-5-5"   # model for the daily brief
+    model_issue = "claude-opus-5-5"     # model for the weekly report
 """
 from __future__ import annotations
 
@@ -27,8 +31,12 @@ from typing import Any
 from . import config as _config  # module import: config.py imports this module too
 
 FILE_NAME = "web-settings.toml"
-KEYS = ("report.language", "brief.market_items", "email.daily_format", "report.conclusion_page")
-SECTIONS = ("report", "brief", "email")
+KEYS = ("report.language", "brief.market_items", "email.daily_format", "report.conclusion_page",
+        "ai.model_daily", "ai.model_issue")
+MODEL_KEYS = ("ai.model_daily", "ai.model_issue")
+MODEL_LABELS = {"ai.model_daily": "Model for the daily brief", "ai.model_issue": "Model for the weekly report"}
+MAX_MODEL = 100
+SECTIONS = ("report", "brief", "email", "ai")
 LANGUAGES = ("en", "de")
 DAILY_FORMATS = ("pdf", "html")
 MAX_MARKET_ITEMS = 6
@@ -68,7 +76,18 @@ def normalise(key: str, value: Any, *, skip_blank: bool = False):
         return _conclusion_page(key, value)
     if key == "brief.market_items":
         return _market_items(key, value, skip_blank=skip_blank)
+    if key in MODEL_KEYS:
+        return _model(key, value)
     raise SettingsError(key, "unknown setting")
+
+
+def _model(key: str, value: Any) -> str:
+    """A stored model name: non-empty text, at most 100 characters, no control characters. It need not be in
+    the web view's list, so a later edit of config.toml cannot stop a run. The value is never echoed."""
+    text = value.strip() if isinstance(value, str) else ""
+    if not text or len(text) > MAX_MODEL or _has_control(text):
+        raise SettingsError(key, f"must be a model name of 1 to {MAX_MODEL} characters", MODEL_LABELS[key])
+    return text
 
 
 def _shown(value: Any) -> str:

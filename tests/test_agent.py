@@ -197,6 +197,27 @@ class AgentEndToEnd(unittest.TestCase):
         self.assertEqual(len(self.pl.uploaded), 2)
         self.assertTrue(all(name.endswith(".pdf") for name, _ in self.pl.uploaded))
 
+    def test_daily_and_weekly_runs_send_their_own_chosen_model(self):
+        # #99: the daily brief and the weekly report each send their own model; the [ai] model is the fallback.
+        self.cfg.ai_model = "fallback-model"
+        self.cfg.ai_model_daily = "chosen-daily-model"
+        self.cfg.ai_model_issue = "chosen-issue-model"
+        ai = FakeAI()
+        self.run_agent(ai)
+        issue_req, daily_req = ai.requests
+        self.assertEqual(issue_req["model"], "chosen-issue-model")
+        self.assertEqual(daily_req["model"], "chosen-daily-model")
+
+    def test_a_run_without_its_own_choice_uses_the_fallback_model(self):
+        self.cfg.ai_model = "fallback-model"
+        self.cfg.ai_model_daily = "chosen-daily-model"
+        self.cfg.ai_model_issue = None
+        ai = FakeAI()
+        self.run_agent(ai)
+        issue_req, daily_req = ai.requests
+        self.assertEqual(issue_req["model"], "fallback-model")
+        self.assertEqual(daily_req["model"], "chosen-daily-model")
+
     def test_without_credentials_reports_fall_back_to_rules(self):
         with mock.patch.dict("os.environ", {}, clear=True):
             paths = self.run_agent(ai=None)

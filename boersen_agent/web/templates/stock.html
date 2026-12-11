@@ -8,9 +8,9 @@
 <h2>Dispo list</h2>
 {% if s.dispo %}
 <div class="table-wrap"><table>
-  <tr><th>List</th><td>{{ s.dispo.list | plain }}</td></tr>
+  <tr><th>List</th><td>{{ s.dispo.list | label }}</td></tr>
   <tr><th>Sector</th><td>{{ s.dispo.sector | plain }}</td></tr>
-  <tr><th>Recommendation</th><td>{{ s.dispo.rec | plain }}</td></tr>
+  <tr><th>Recommendation</th><td>{{ s.dispo.rec | label }}</td></tr>
   <tr><th>Recommendation date</th><td>{{ s.dispo.rec_date | date_short }}</td></tr>
   <tr><th>Recommendation price</th><td class="num">{{ s.dispo.rec_price | number }}</td></tr>
   <tr><th>Price in issue {{ s.issue_date | date_short }}</th><td class="num">{{ s.dispo.price_in_issue | number }}</td></tr>
@@ -22,10 +22,10 @@
 <h2>RS list</h2>
 {% if s.universe %}
 <div class="table-wrap"><table>
-  <tr><th>List</th><td>{{ s.universe.list | plain }}</td></tr>
+  <tr><th>List</th><td>{{ s.universe.list | label }}</td></tr>
   <tr><th>Rank in list</th><td class="num">{{ s.universe.list_rank | number(0) }}</td></tr>
   <tr><th>RS</th><td class="num">{{ s.universe.rs | number }}</td></tr>
-  <tr><th>HT</th><td>{{ s.universe.ht | plain }}</td></tr>
+  <tr><th>HT</th><td>{{ s.universe.ht | label }}</td></tr>
   <tr><th>KUV</th><td class="num">{{ s.universe.kuv | number }}</td></tr>
   <tr><th>KBV</th><td class="num">{{ s.universe.kbv | number }}</td></tr>
 </table></div>

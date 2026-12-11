@@ -10,7 +10,7 @@
   {% if o.daily %}
     <p><strong>{{ o.daily.headline }}</strong></p>
     <p>{{ o.daily.summary }}</p>
-    <p class="muted">Market view: {{ o.daily.market_view.stance | plain }} (confidence {{ o.daily.market_view.confidence | number(0) }}). {{ o.daily.market_view.reasoning }}</p>
+    <p class="muted">Market view: {{ o.daily.market_view.stance | label }} (confidence {{ o.daily.market_view.confidence | number(0) }}). {{ o.daily.market_view.reasoning }}</p>
     <a href="/daily/{{ o.daily.run_date }}">Open the brief for {{ o.daily.run_date | date_short }}</a>
   {% else %}
     <p class="muted">No daily brief yet.</p>

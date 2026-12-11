@@ -19,7 +19,7 @@
 {% if i.position_calls %}
 <div class="table-wrap"><table>
   <tr><th>Security</th><th>Call</th><th>Rules said</th><th class="num">Confidence</th><th>Rationale</th></tr>
-  {% for c in i.position_calls %}<tr><td>{{ c.name }}</td><td>{{ badge(c.action) }}</td><td>{{ c.rule_action | plain }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
+  {% for c in i.position_calls %}<tr><td>{{ c.name }}</td><td>{{ badge(c.action) }}</td><td>{{ c.rule_action | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
 {% else %}<p class="muted">No position calls.</p>{% endif %}
 

@@ -8,8 +8,11 @@ import unittest
 from datetime import date, datetime
 from html.parser import HTMLParser
 
+from types import SimpleNamespace
+
 from markupsafe import Markup
 
+from boersen_agent.store import Store
 from boersen_agent.web import formats as f
 from boersen_agent.web import pages
 from tests import web_support as ws
@@ -343,3 +346,43 @@ class PageFormatTests(ApiTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EnumWordsPageTests(ApiTestCase):
+    """Codes such as risk_off or adds_nuance show as words on the pages, never raw (#74 review)."""
+    AI_KEY = "DE0000000001"
+
+    def setUp(self):
+        super().setUp()
+        seed_all(self.root)
+        self.login()
+        daily = {
+            "headline": "Testlauf Tagesbericht", "summary": "Synthetische Zusammenfassung.",
+            "market_view": {"stance": "risk_off", "confidence": 50, "reasoning": "Testwerte."},
+            "risks": ["Testrisiko"], "questions_for_user": ["Testfrage?"],
+            "position_calls": [{"key": self.AI_KEY, "name": "Beispiel AG", "action": "SELL",
+                                "confidence": 70, "rationale": "Testbegründung", "rule_action": "SELL",
+                                "rule_agreement": "adds_nuance", "override_reason": ""}],
+        }
+        store = Store(self.root / "data" / "agent.db")
+        store.save_analysis(ws.DAILY_DATE, "daily", SimpleNamespace(model="test-model", data=daily, usage={}),
+                            "2026-11-05T08:00:00+01:00")
+        store.close()
+
+    def get_text(self, path: str) -> str:
+        r = self.client.get(path)
+        self.assertEqual(r.status_code, 200, path)
+        return "".join(read_page(r.text).text)
+
+    def assert_words_only(self, text: str, word: str, raw: str):
+        self.assertIn(word, text)
+        self.assertNotIn(raw, text)
+
+    def test_overview_shows_the_market_stance_as_words(self):
+        self.assert_words_only(self.get_text("/"), "Risk off", "risk_off")
+
+    def test_daily_page_shows_the_market_stance_as_words(self):
+        self.assert_words_only(self.get_text(f"/daily/{ws.DAILY_DATE}"), "Risk off", "risk_off")
+
+    def test_security_page_shows_the_rule_agreement_as_words(self):
+        self.assert_words_only(self.get_text(f"/securities/{self.AI_KEY}"), "Adds nuance", "adds_nuance")

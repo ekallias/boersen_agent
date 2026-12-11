@@ -10,7 +10,7 @@
   <p>{% if s.call.action %}{{ badge(s.call.action) }}{% else %}<strong>No call</strong>{% endif %}
   {% if s.call.confidence is not none %}<span class="muted">confidence {{ s.call.confidence | number(0) }}</span>{% endif %}
   {% if s.call.source == "rules" %}<span class="muted">rules only (no AI call in {{ s.run.run_date | date_short }} {{ s.run.scope }})</span>{% endif %}</p>
-  {% if s.call.rule_action %}<p class="muted">Rules said {{ s.call.rule_action }}{% if s.call.rule_agreement %} ({{ s.call.rule_agreement }}){% endif %}</p>{% endif %}
+  {% if s.call.rule_action %}<p class="muted">Rules said {{ s.call.rule_action | label }}{% if s.call.rule_agreement %} ({{ s.call.rule_agreement | label }}){% endif %}</p>{% endif %}
   {% if s.call.rationale %}<p>{{ s.call.rationale }}</p>{% endif %}
   {% if s.call.override_reason %}<p class="muted">Override: {{ s.call.override_reason }}</p>{% endif %}
 </div>
@@ -26,7 +26,7 @@
 {% if s.universe %}
 <div class="table-wrap"><table>
   <tr><th class="num">RS</th><th class="num">KUV</th><th class="num">KBV</th><th>List</th></tr>
-  <tr><td class="num">{{ s.universe.rs | number }}</td><td class="num">{{ s.universe.kuv | number }}</td><td class="num">{{ s.universe.kbv | number }}</td><td>{{ s.universe.list | plain }}</td></tr>
+  <tr><td class="num">{{ s.universe.rs | number }}</td><td class="num">{{ s.universe.kuv | number }}</td><td class="num">{{ s.universe.kbv | number }}</td><td>{{ s.universe.list | label }}</td></tr>
 </table></div>
 {% else %}<p class="muted">No universe data stored for this security.</p>{% endif %}
 

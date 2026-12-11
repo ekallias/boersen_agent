@@ -126,8 +126,18 @@ details.all-values summary { cursor: pointer; color: var(--link); font-size: 14p
 .regime .sign { font-weight: 600; color: var(--ink); }
 .regime .muted { grid-column: 2 / -1; }
 a { color: var(--link); }
-a.button { display: inline-block; margin-right: 12px; border: 1px solid var(--ink); padding: 2px 9px; font-size: 12px;
-  font-weight: 600; letter-spacing: .1em; text-decoration: none; color: var(--ink); }
+/* File buttons (#82): small secondary buttons, outlined in ink, 32 px high (44 px on phone). */
+a.button { display: inline-flex; align-items: center; box-sizing: border-box; height: 32px; margin: 0 8px 6px 0;
+  padding: 0 12px; border: 1px solid var(--ink); background: transparent; font-size: 12px; font-weight: 600;
+  letter-spacing: .1em; text-decoration: none; color: var(--ink); }
+a.button:hover { background: var(--hover); }
+
+/* Price and weekly charts (#82): a box of the chart's own height. "Loading chart…" until the chart is drawn;
+   "Chart unavailable." when drawing fails, or when JavaScript is off (the page class is no-js, see base.html). */
+.chart { position: relative; }
+.chart-state { display: flex; align-items: center; justify-content: center; height: 100%; margin: 0; padding: 0 12px;
+  border: 1px dashed var(--rule); text-align: center; font-size: 14px; color: var(--muted); }
+.no-js .chart-state.chart-loading, .js .chart-state.chart-nojs { display: none; }
 
 /* Buttons and inputs: 40 px high (44 px on phone). */
 button, .btn-primary, .btn-secondary { font: inherit; font-size: 13px; font-weight: 600; letter-spacing: .1em;
@@ -269,6 +279,7 @@ table.strategy tbody th { font-size: 14px; font-weight: 400; letter-spacing: 0; 
   table.strategy .c-target { grid-column: 2; grid-row: 3; justify-self: end; text-align: right; }
   table.strategy .cell-label { display: inline; color: var(--muted); font-size: 12px; }
   button, .btn-primary, .btn-secondary, input, select, .input { height: 44px; }
+  a.button { height: 44px; }
 }
 
 /* Labels for screen readers only (the Settings form, #68). */

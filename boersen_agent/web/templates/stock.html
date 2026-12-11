@@ -17,7 +17,7 @@
   <tr><th>KGV</th><td class="num">{{ s.dispo.kgv | number }}</td></tr>
   <tr><th>9-month stop</th><td class="num">{{ s.dispo.stop_9m | number }}</td></tr>
 </table></div>
-{% else %}<p class="muted">Not on the Dispo list in this issue.</p>{% endif %}
+{% else %}<div class="empty"><p class="title">No Dispo data</p><p>Not on the Dispo list in this issue.</p></div>{% endif %}
 
 <h2>RS list</h2>
 {% if s.universe %}
@@ -29,5 +29,5 @@
   <tr><th>KUV</th><td class="num">{{ s.universe.kuv | number }}</td></tr>
   <tr><th>KBV</th><td class="num">{{ s.universe.kbv | number }}</td></tr>
 </table></div>
-{% else %}<p class="muted">No RS list row has this exact full name in this issue.</p>{% endif %}
+{% else %}<div class="empty"><p class="title">No RS data</p><p>No RS list row has this exact full name in this issue.</p></div>{% endif %}
 {% endblock %}

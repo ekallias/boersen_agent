@@ -5,7 +5,36 @@
  * observation number instead. */
 (function () {
   "use strict";
-  if (typeof Plotly === "undefined") { return; }
+
+  // A chart box that cannot be drawn says so; the caption beside it (price, stop) stays readable (#82).
+  function unavailable(el) {
+    el.textContent = "";
+    var p = document.createElement("p");
+    p.className = "chart-state";
+    p.textContent = "Chart unavailable.";
+    el.appendChild(p);
+  }
+
+  // Draws into the box: the loading text goes, Plotly fills the box. A failed draw becomes "Chart unavailable.".
+  function plot(el, traces, layout, config) {
+    el.textContent = "";
+    try {
+      var done = Plotly.newPlot(el, traces, layout, config);
+      if (done && done.catch) { done.catch(function () { unavailable(el); }); }
+    } catch (e) { unavailable(el); }
+  }
+
+  // Any error while building one chart leaves that box saying "Chart unavailable.", not "Loading chart…".
+  function safely(fn) {
+    return function (el) {
+      try { fn(el); } catch (e) { unavailable(el); }
+    };
+  }
+
+  if (typeof Plotly === "undefined") {
+    document.querySelectorAll("div.chart").forEach(unavailable);
+    return;
+  }
 
   // Colours of the daily brief (brief.py): navy price line, grey stop line, paper background, rules.
   var PAPER = "#F6F4EE", BODY = "#2A2F37", MUTED = "#5B616B", RULE = "#CFCABB";
@@ -31,7 +60,7 @@
 
   function draw(el) {
     var s = parse(el);
-    if (!s || !s.closes || !s.closes.length) { return; }
+    if (!s || !s.closes || !s.closes.length) { unavailable(el); return; }
     var xs = xAxis(s);
     var traces = [{
       x: xs.x, y: s.closes, mode: "lines", name: "Close", line: { color: NAVY, width: 2 },
@@ -63,7 +92,7 @@
     }
     // The legend sits above the plot (anchored at its bottom edge, so Plotly makes room for it): at phone width
     // it wraps to several rows and must not cover the data (#67 review).
-    Plotly.newPlot(el, traces, {
+    plot(el, traces, {
       height: 320, margin: { l: 56, r: 20, t: 10, b: 44 }, hovermode: "x unified",
       paper_bgcolor: PAPER, plot_bgcolor: PAPER,
       font: { family: "'Inter', system-ui, sans-serif", color: MUTED, size: 12 },
@@ -196,12 +225,12 @@
   function drawIssue(el) {
     var build = ISSUE_CHARTS[el.getAttribute("data-chart-kind")];
     var data = null;
-    try { data = JSON.parse(el.getAttribute("data-chart")); } catch (e) { return; }
-    if (!build || !data) { return; }
+    try { data = JSON.parse(el.getAttribute("data-chart")); } catch (e) { data = null; }
+    if (!build || !data) { unavailable(el); return; }
     var chart = build(data);
-    Plotly.newPlot(el, chart.traces, chart.layout, { responsive: true, displaylogo: false });
+    plot(el, chart.traces, chart.layout, { responsive: true, displaylogo: false });
   }
 
-  document.querySelectorAll("div.chart[data-series]").forEach(draw);
-  document.querySelectorAll("div.chart[data-chart]").forEach(drawIssue);
+  document.querySelectorAll("div.chart[data-series]").forEach(safely(draw));
+  document.querySelectorAll("div.chart[data-chart]").forEach(safely(drawIssue));
 })();

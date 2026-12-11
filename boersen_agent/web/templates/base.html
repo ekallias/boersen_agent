@@ -1,9 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="no-js">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }} · Börsen Agent</title>
+{# The class tells the chart boxes whether JavaScript runs: without it they say "Chart unavailable." (#82). #}
+<script>document.documentElement.className = "js";</script>
 <link rel="stylesheet" href="/static/app.css?v={{ app_css_version() }}">
 </head>
 <body>

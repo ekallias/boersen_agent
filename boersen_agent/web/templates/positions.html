@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_badges.html" import badge %}
+{% from "_links.html" import name_link %}
 {% block eyebrow %}Portfolio{% endblock %}
 {% block content %}
 <h1>Positions</h1>
@@ -53,7 +54,7 @@
   <tbody>
   {% for r in p.rows %}
   <tr{% if r.action == "SELL" %} class="sell"{% endif %}>
-    <td class="c-security"><a href="/securities/{{ r.key }}">{{ r.name }}</a><br><span class="muted">{{ r.asset | label }}{% if r.isin %} · {{ r.isin }}{% endif %}</span></td>
+    <td class="c-security">{% if r.asset == "cash" %}{{ r.name }}{% else %}{{ name_link(r.key, r.name, linkable) }}{% endif %}<br><span class="muted">{{ r.asset | label }}{% if r.isin %} · {{ r.isin }}{% endif %}</span></td>
     <td class="num c-value">{{ r.value_eur | money }}</td>
     <td class="num c-weight" data-label="Weight">{% if r.weight_pct is not none %}<span class="weight-num">{{ r.weight_pct | pct }}</span> <progress class="weight-bar" max="100" value="{{ r.weight_pct }}">{{ r.weight_pct | pct }}</progress>{% else %}{{ r.weight_pct | pct }}{% endif %}</td>
     <td class="num c-pnl{% if r.pnl_pct is not none and r.pnl_pct > 0 %} up{% elif r.pnl_pct is not none and r.pnl_pct < 0 %} down{% endif %}">{{ r.pnl_pct | signed_pct }}</td>

@@ -93,6 +93,23 @@ def stocks_payload(store: ReadOnlyStore, q: str | None = None, list_name: str | 
     }
 
 
+def newsletter_stock(store: ReadOnlyStore, isin: str | None, name: str | None) -> dict | None:
+    """The stock of the latest issue that is this security (#95), for the security page's Newsletter data link.
+    Same ISIN, else exact name (fold); only one candidate. Unsure (no name, two candidates) gives None."""
+    iss = _issue(store)
+    if iss is None:
+        return None
+    rows = _entries(store, iss["issue_key"])
+    keys = {e["key"] for e in rows if isin and e["isin"] == isin}
+    if not keys and name:
+        keys = {e["key"] for e in rows if fold(nice_name(e["name"])) == fold(nice_name(name))}
+    if len(keys) != 1:
+        return None
+    key = keys.pop()
+    entry = next(e for e in rows if e["key"] == key)
+    return {"key": key, "name": nice_name(entry["name"])}
+
+
 def _call_link(refs: list[dict], isin: str | None, name: str) -> dict | None:
     """The stored call for the same stock: same ISIN, else exact name. Linked only when it is unambiguous."""
     if isin:

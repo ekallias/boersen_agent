@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from .. import __version__, chart_data, i18n
 from ..names import nice_name
 from . import auth
-from .stocks import stock_payload, stocks_payload
+from .stocks import newsletter_stock, stock_payload, stocks_payload
 from .store_ro import ReadOnlyStore, database_ok
 
 router = APIRouter()
@@ -632,6 +632,7 @@ def security_payload(store: ReadOnlyStore, key: str) -> dict | None:
         "rule_reasons": [{"text": r.get("text", "")} for r in detail.get("reasons") or []],
         "universe": ({k: universe.get(k) for k in ("rs", "kuv", "kbv", "list")}
                      if isinstance(universe, dict) else None),
+        "stock": newsletter_stock(store, call["isin"], call["name"]),  # the latest issue's stock, if certain (#95)
     }
 
 

@@ -1,0 +1,119 @@
+/* Börsen Agent web view styles (#72). Colours are the daily brief palette (brief.py) as variables, plus
+   --hover (ink at 4 %). Fonts are served by this web view (/static/fonts/), never from another host.
+   base.html links this file with a content version, so a changed file gets a new URL. */
+@font-face { font-family: "Fraunces"; src: url("/static/fonts/fraunces-500-600.woff2") format("woff2");
+  font-weight: 500 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("/static/fonts/inter-400-600.woff2") format("woff2");
+  font-weight: 400 600; font-style: normal; font-display: swap; }
+
+:root {
+  --paper: #F6F4EE;
+  --ink: #14171C;
+  --body: #2A2F37;
+  --muted: #5B616B;
+  --rule: #CFCABB;
+  --link: #1F3A5F;
+  --red: #B3261E;
+  --green: #1E6B4A;
+  --amber: #B97A00;      /* borders only: about 3.3:1 on paper, too weak for text */
+  --amber-ink: #5E3C00;  /* amber text: WCAG AA on paper */
+  --hover: rgba(20, 23, 28, .04);
+}
+
+body { font-family: 'Inter', system-ui, sans-serif; font-size: 15px; line-height: 1.5; margin: 0;
+  background: var(--paper); color: var(--body); }
+header { max-width: 1100px; margin: 0 auto; padding: 18px 24px 12px; display: flex; gap: 22px;
+  align-items: baseline; border-bottom: 1px solid var(--rule); }
+header strong { font-family: 'Fraunces', Georgia, serif; font-weight: 500; font-size: 20px; color: var(--ink);
+  margin-right: 8px; }
+header a { color: var(--ink); text-decoration: none; font-size: 12px; font-weight: 600; letter-spacing: .1em;
+  text-transform: uppercase; }
+header a:hover { text-decoration: underline; }
+header .spacer { flex: 1; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 24px 48px; }
+.eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
+  margin: 0 0 6px; }
+h1 { font-family: 'Fraunces', Georgia, serif; font-weight: 500; font-size: 34px; line-height: 1.1; color: var(--ink);
+  margin: 0 0 14px; padding-bottom: 10px; border-bottom: 2px solid var(--ink); overflow-wrap: anywhere; }
+h2 { font-family: 'Fraunces', Georgia, serif; font-weight: 500; font-size: 20px; line-height: 1.2; color: var(--ink);
+  margin: 30px 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--ink); overflow-wrap: anywhere; }
+.card { margin-bottom: 20px; }
+.login-form { max-width: 360px; }
+.logout-form { margin: 0; }
+.login-form .input { width: 100%; }
+.figures { display: flex; margin: 0 0 22px; }
+.fig { padding: 0 18px; border-left: 1px solid var(--rule); }
+.fig:first-child { padding-left: 0; border-left: 0; }
+.fig .label { font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.fig .value { font-family: 'Fraunces', Georgia, serif; font-size: 26px; font-weight: 500; line-height: 1.1;
+  color: var(--ink); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); font-size: 13px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
+  color: var(--muted); padding: 6px 12px 6px 0; border-bottom: 1px solid var(--ink); vertical-align: bottom; }
+td { text-align: left; padding: 7px 12px 7px 0; border-bottom: 1px solid var(--rule); font-size: 14px;
+  vertical-align: top; color: var(--body); }
+
+/* Badges: SELL is the only solid one; amber for REDUCE, REVIEW, WATCH; green outline for BUY and ADD;
+   HOLD an outline in the rule colour with muted text. */
+.badge { display: inline-block; box-sizing: border-box; min-width: 72px; padding: 2px 9px; border: 1px solid transparent;
+  text-align: center; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
+  line-height: 1.5; }
+.badge.SELL { background: var(--red); border-color: var(--red); color: #FFFFFF; }
+.badge.REDUCE, .badge.REVIEW, .badge.WATCH { background: transparent; border-color: var(--amber); color: var(--amber-ink); }
+.badge.BUY, .badge.ADD { background: transparent; border-color: var(--green); color: var(--green); }
+.badge.HOLD { background: transparent; border-color: var(--rule); color: var(--muted); }
+
+.error { color: var(--red); }
+.up { color: var(--green); }
+.down { color: var(--red); }
+.incomplete { color: var(--amber-ink); font-size: 13px; border-left: 3px solid var(--amber); padding-left: 8px; }
+a { color: var(--link); }
+a.button { display: inline-block; margin-right: 12px; border: 1px solid var(--ink); padding: 2px 9px; font-size: 12px;
+  font-weight: 600; letter-spacing: .1em; text-decoration: none; color: var(--ink); }
+
+/* Buttons and inputs: 40 px high (44 px on phone). */
+button, .btn-primary, .btn-secondary { font: inherit; font-size: 13px; font-weight: 600; letter-spacing: .1em;
+  text-transform: uppercase; box-sizing: border-box; height: 40px; padding: 0 16px; border: 1px solid var(--ink);
+  border-radius: 0; background: transparent; color: var(--ink); cursor: pointer; }
+button:hover, .btn-secondary:hover { background: var(--hover); }
+.btn-primary { background: var(--ink); color: var(--paper); }
+.btn-primary:hover { background: var(--body); }
+button:disabled, .btn-primary:disabled, .btn-secondary:disabled { opacity: .4; cursor: not-allowed; }
+button:disabled:hover, .btn-primary:disabled:hover, .btn-secondary:disabled:hover { background: transparent; }
+.btn-primary:disabled:hover { background: var(--ink); }
+
+input, select, .input { font: inherit; font-size: 15px; box-sizing: border-box; height: 40px; min-width: 0;
+  padding: 0 10px; border: 1px solid var(--rule); border-radius: 0; background: transparent; color: var(--ink); }
+input:hover, select:hover, .input:hover { background: var(--hover); }
+input:focus, select:focus, .input:focus { border-color: var(--link); }
+.input.error, input[aria-invalid="true"] { border-color: var(--red); }
+.input-group { display: flex; align-items: stretch; }
+.input-group .input { flex: 1; }
+.input-suffix { display: flex; align-items: center; padding: 0 10px; border: 1px solid var(--rule); border-left: 0;
+  color: var(--muted); font-size: 13px; white-space: nowrap; }
+
+/* Notices: stale (amber border, amber ink), error (red), ok (green). */
+.notice { margin: 0 0 16px; padding: 8px 12px; border-left: 3px solid var(--rule); color: var(--body); font-size: 14px; }
+.notice.stale { border-left-color: var(--amber); color: var(--amber-ink); }
+.notice.error { border-left-color: var(--red); color: var(--red); }
+.notice.ok { border-left-color: var(--green); color: var(--green); }
+
+/* Empty state: dashed box, a title and one line. */
+.empty { margin: 20px 0; padding: 24px; border: 1px dashed var(--rule); text-align: center; color: var(--muted); }
+.empty .title { margin: 0 0 6px; font-family: 'Fraunces', Georgia, serif; font-size: 18px; color: var(--ink); }
+.empty p { margin: 0; }
+
+/* Focus: a 2 px outline in the link colour, 2 px away from every link, button and input. */
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--link); outline-offset: 2px; }
+
+@media (max-width: 640px) {
+  header { flex-wrap: wrap; row-gap: 8px; column-gap: 18px; padding: 18px 16px 12px; }
+  header strong, header a, header button { white-space: nowrap; }
+  main { padding: 24px 16px 48px; }
+  h1 { font-size: 28px; }
+  .figures { flex-wrap: wrap; row-gap: 12px; }
+  .table-wrap { overflow-x: auto; max-width: 100%; }
+  button, .btn-primary, .btn-secondary, input, select, .input { height: 44px; }
+}

@@ -1,5 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Not found</h1>
-<p class="muted">No {{ what }} here.</p>
+<div class="empty">
+  <p class="title">Not found</p>
+  <p>No {{ what }} here.</p>
+</div>
 {% endblock %}

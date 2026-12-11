@@ -144,6 +144,49 @@ class PageBrowserTests(BrowserTestCase):
 
 
 PHONE_WIDTH, PHONE_HEIGHT = 390, 844
+DESKTOP_WIDTH, DESKTOP_HEIGHT = 1280, 800
+# Line boxes of the Sign out label: one rect per line of text, so 1 means the label is on one line.
+LABEL_LINE_BOXES_JS = (
+    "(() => { const b = document.querySelector('header button'); const r = document.createRange();"
+    " r.selectNodeContents(b); return r.getClientRects().length; })()")
+
+
+class DesktopLayoutBrowserTests(BrowserTestCase):
+    """#72: at desktop width no page scrolls sideways, and a keyboard-focused link or button shows the
+    2 px focus outline from app.css."""
+
+    def test_every_page_fits_the_desktop_width(self):
+        pages = [("sign-in", "/login")] + SIGNED_IN_PAGES + [NOT_FOUND_PAGE]
+        for name, path in pages:
+            with self.subTest(page=name):
+                context, seen = self.open_context(DESKTOP_WIDTH, DESKTOP_HEIGHT)
+                page = context.new_page()
+                self.watch(page, seen)
+                if name != "sign-in":
+                    self.sign_in(page)
+                page.goto(self.server.url + path)
+                page.wait_for_load_state("networkidle")
+                width = page.evaluate("document.documentElement.scrollWidth")
+                self.assertLessEqual(width, DESKTOP_WIDTH, f"{name}: the page is {width} px wide")
+                context.close()
+
+    def test_focused_link_and_button_show_the_focus_outline(self):
+        context, seen = self.open_context(DESKTOP_WIDTH, DESKTOP_HEIGHT)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(f"{self.server.url}/daily/{ws.DAILY_DATE}")
+        page.wait_for_load_state("networkidle")
+        for selector in ["header a", "header button"]:
+            with self.subTest(selector=selector):
+                page.locator(selector).first.focus()
+                page.keyboard.press("Shift+Tab")
+                page.keyboard.press("Tab")
+                outline = page.evaluate(
+                    "(() => { const s = getComputedStyle(document.activeElement);"
+                    " return [s.outlineStyle, s.outlineWidth, s.outlineOffset]; })()")
+                self.assertEqual(outline, ["solid", "2px", "2px"], selector)
+        context.close()
 
 
 class PhoneLayoutBrowserTests(BrowserTestCase):
@@ -175,7 +218,10 @@ class PhoneLayoutBrowserTests(BrowserTestCase):
                     self.assertGreaterEqual(button["x"], 0, f"{name}: Sign out starts off screen")
                     self.assertLessEqual(button["x"] + button["width"], PHONE_WIDTH,
                                          f"{name}: Sign out ends off screen")
-                    self.assertLess(button["height"], 40, f"{name}: Sign out is on more than one line")
+                    self.assertAlmostEqual(button["height"], 44, delta=0.5,
+                                           msg=f"{name}: Sign out is not the 44 px phone button height")
+                    lines = page.evaluate(LABEL_LINE_BOXES_JS)
+                    self.assertEqual(lines, 1, f"{name}: the Sign out label is on {lines} lines")
                 errors = seen["errors"]
                 if name == NOT_FOUND_PAGE[0]:  # the 404 answer of this page is the expected one
                     errors = [e for e in errors if "404" not in e and "Failed to load resource" not in e]

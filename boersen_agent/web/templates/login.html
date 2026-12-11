@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Sign in</h1>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
-<form method="post" action="/login" class="card" style="max-width: 360px">
-  <label>Password<br><input type="password" name="password" autofocus required style="width: 100%; padding: 6px"></label>
-  <p><button type="submit">Sign in</button></p>
+{% if error %}<p class="notice error">{{ error }}</p>{% endif %}
+<form method="post" action="/login" class="card login-form">
+  <label>Password<br><input class="input" type="password" name="password" autofocus required></label>
+  <p><button type="submit" class="btn-primary">Sign in</button></p>
 </form>
 {% endblock %}

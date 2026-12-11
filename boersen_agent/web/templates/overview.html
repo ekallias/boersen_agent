@@ -2,16 +2,16 @@
 {% from "_badges.html" import badge %}
 {% block content %}
 <h1>Overview</h1>
-<p class="muted">Latest run: {{ o.as_of or "no runs yet" }}</p>
-{% if o.total_eur is not none %}<div class="figures"><div class="fig"><div class="label">Portfolio value</div><div class="value">{{ "{:,.2f}".format(o.total_eur) }} EUR</div></div></div>{% endif %}
+<p class="muted">Latest run: {{ o.as_of | date_time if o.as_of else "no runs yet" }}</p>
+{% if o.total_eur is not none %}<div class="figures"><div class="fig"><div class="label">Portfolio value</div><div class="value">{{ o.total_eur | money_rounded }}</div></div></div>{% endif %}
 
 <div class="card">
   <h2 style="margin-top:0">Daily brief</h2>
   {% if o.daily %}
     <p><strong>{{ o.daily.headline }}</strong></p>
     <p>{{ o.daily.summary }}</p>
-    <p class="muted">Market view: {{ o.daily.market_view.stance }} (confidence {{ o.daily.market_view.confidence }}). {{ o.daily.market_view.reasoning }}</p>
-    <a href="/daily/{{ o.daily.run_date }}">Open the brief for {{ o.daily.run_date }}</a>
+    <p class="muted">Market view: {{ o.daily.market_view.stance | plain }} (confidence {{ o.daily.market_view.confidence | number(0) }}). {{ o.daily.market_view.reasoning }}</p>
+    <a href="/daily/{{ o.daily.run_date }}">Open the brief for {{ o.daily.run_date | date_short }}</a>
   {% else %}
     <p class="muted">No daily brief yet.</p>
   {% endif %}
@@ -20,7 +20,7 @@
 <div class="card">
   <h2 style="margin-top:0">Newsletter issue</h2>
   {% if o.issue %}
-    <p>Issue {{ o.issue.issue_key }} ({{ o.issue.issue_date }}){% if o.issue.headline %}: {{ o.issue.headline }}{% endif %}</p>
+    <p>Issue {{ o.issue.issue_key }} ({{ o.issue.issue_date | date_short }}){% if o.issue.headline %}: {{ o.issue.headline }}{% endif %}</p>
     <a href="/issues/{{ o.issue.issue_key }}">Open issue {{ o.issue.issue_key }}</a>
   {% else %}
     <p class="muted">No newsletter issue ingested yet.</p>
@@ -30,9 +30,9 @@
 <h2>Attention</h2>
 {% if o.attention %}
 <div class="table-wrap"><table>
-  <tr><th>Security</th><th>Call</th><th>Confidence</th><th>Caption</th></tr>
+  <tr><th>Security</th><th>Call</th><th class="num">Confidence</th><th>Caption</th></tr>
   {% for a in o.attention %}
-  <tr><td>{{ a.name }}</td><td>{{ badge(a.action) }}</td><td>{{ a.confidence }}</td><td>{{ a.caption }}</td></tr>
+  <tr><td>{{ a.name }}</td><td>{{ badge(a.action) }}</td><td class="num">{{ a.confidence | number(0) }}</td><td>{{ a.caption }}</td></tr>
   {% endfor %}
 </table></div>
 {% else %}
@@ -44,7 +44,7 @@
 <div class="table-wrap"><table>
   <tr><th>Component</th><th>Computed</th><th>Newsletter</th><th>Diverges</th></tr>
   {% for r in o.regime %}
-  <tr><td>{{ r.label }}</td><td>{{ r.now }}</td><td>{{ r.newsletter }}</td><td>{{ "yes" if r.diverges else "no" }}</td></tr>
+  <tr><td>{{ r.label | plain }}</td><td>{{ r.now | signal }}</td><td>{{ r.newsletter | signal }}</td><td>{{ "Yes" if r.diverges else "No" }}</td></tr>
   {% endfor %}
 </table></div>
 {% else %}
@@ -59,9 +59,9 @@
 <h2>Value history</h2>
 {% if o.value_history %}
 <div class="table-wrap"><table>
-  <tr><th>Date</th><th>Total (EUR)</th></tr>
+  <tr><th>Date</th><th class="num">Total</th></tr>
   {% for p in o.value_history %}
-  <tr><td>{{ p.date }}</td><td>{{ "{:,.2f}".format(p.total_eur) if p.total_eur is not none else "unknown" }}</td></tr>
+  <tr><td>{{ p.date | date_short }}</td><td class="num">{{ p.total_eur | money }}</td></tr>
   {% endfor %}
 </table></div>
 {% else %}

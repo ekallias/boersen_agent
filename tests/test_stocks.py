@@ -9,6 +9,8 @@ from boersen_agent.store import Store
 from boersen_agent.web.stocks import rs_key
 from tests import web_support as ws
 
+DASH = '<span class="muted">–</span>'  # the muted dash for a missing value
+
 NEW_KEY, NEW_DATE = "2026-30", "2026-12-03"
 OLD_KEY, OLD_DATE = "2026-10", "2026-02-01"
 RUN_DATE = "2026-12-05"
@@ -125,7 +127,7 @@ class StockListTests(StocksTestCase):
         self.assertIn('href="/stocks"', self.client.get("/").text)
         self.assertIn('name="q"', text)
         self.assertIn(f'<option value="{LIST_EU}"', text)
-        self.assertIn(f"Latest issue {NEW_KEY} ({NEW_DATE})", text)
+        self.assertIn(f"Latest issue {NEW_KEY} (3 Dec 2026)", text)
 
     def test_list_page_says_when_nothing_matches(self):
         self.assertIn("No stock matches.", self.client.get("/stocks?q=nichtda").text)
@@ -146,7 +148,7 @@ class StockPageTests(StocksTestCase):
 
     def test_price_is_labelled_as_price_in_issue_on_the_page(self):
         text = self.client.get("/stocks/DE0000000001").text
-        self.assertIn(f"Price in issue {NEW_DATE}", text)
+        self.assertIn("Price in issue 3 Dec 2026", text)
         self.assertIn("88.00", text)
 
     def test_missing_values_show_dash_and_a_real_zero_shows_zero(self):
@@ -155,8 +157,8 @@ class StockPageTests(StocksTestCase):
         self.assertEqual(body["dispo"]["stop_9m"], 0.0)
         self.assertIsNone(body["dispo"]["sector"])
         text = self.client.get("/stocks/DE0000000003").text
-        self.assertIn("KGV</th><td>–</td>", text)
-        self.assertIn("9-month stop</th><td>0.00</td>", text)
+        self.assertIn(f'KGV</th><td class="num">{DASH}</td>', text)
+        self.assertIn('9-month stop</th><td class="num">0.00</td>', text)
 
     def test_dispo_only_stock_says_no_rs_row_matches(self):
         body = self.client.get("/api/stocks/DE0000000002").json()

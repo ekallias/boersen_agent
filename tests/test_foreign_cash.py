@@ -9,6 +9,8 @@ from boersen_agent.portfolio import Holding, valuation
 from boersen_agent.store import Store
 from tests import web_support as ws
 
+DASH = '<span class="muted">–</span>'  # the muted dash for a missing value
+
 OLDER, LATEST = "2026-11-04", ws.DAILY_DATE
 
 
@@ -79,8 +81,8 @@ class ForeignCashPositionsTests(ForeignCashTestCase):
 
     def test_page_says_partial_total_incomplete(self):
         text = self.client.get("/positions").text
-        self.assertIn("partial total 500 EUR, incomplete", text)
-        self.assertNotIn("· total 500 EUR", text)
+        self.assertIn("partial total 500.00 EUR, incomplete", text)
+        self.assertNotIn("· total 500.00 EUR", text)
 
     def test_what_if_uses_the_priced_rows_and_keeps_the_note(self):
         body = self.client.get("/api/strategy/whatif?stocks=60&bonds=20&cash=20").json()
@@ -101,8 +103,8 @@ class ForeignCashOnlyTests(ForeignCashTestCase):
 
     def test_page_shows_a_dash_not_zero(self):
         text = self.client.get("/positions").text
-        self.assertIn("· total –", text)
-        self.assertNotIn("total 0 EUR", text)
+        self.assertIn("· total " + DASH, text)
+        self.assertNotIn("total 0.00 EUR", text)
 
     def test_zero_cash_balance_without_a_rate_is_unpriced_too(self):
         zero = Holding("CASH:CHF", None, "CASH", "Cash CHF", 0, 1.0, "CHF", "2026-11-05", asset="cash")
@@ -128,7 +130,7 @@ class ForeignCashOverviewTests(ForeignCashTestCase):
     def test_page_has_no_portfolio_value_and_unknown_in_history(self):
         text = self.client.get("/").text
         self.assertNotIn("Portfolio value", text)
-        self.assertIn("unknown", text)
+        self.assertIn(DASH, text)
 
     def test_a_complete_latest_snapshot_keeps_its_value(self):
         store = Store(self.root / "data" / "agent.db")
@@ -160,7 +162,7 @@ class OldStoredSnapshotTests(ForeignCashTestCase):
         self.assertIn("Cash CHF", body["notes"][0])
 
     def test_page_says_partial_total_incomplete(self):
-        self.assertIn("partial total 500 EUR, incomplete", self.client.get("/positions").text)
+        self.assertIn("partial total 500.00 EUR, incomplete", self.client.get("/positions").text)
 
 
 class ValuationUnpricedCashTests(unittest.TestCase):
@@ -195,7 +197,7 @@ class CompleteSnapshotTests(ForeignCashTestCase):
         self.assertEqual(body["total_eur"], v["total_eur"])
         self.assertEqual(body["known_total_eur"], v["total_eur"])
         self.assertFalse(any(n.startswith("Incomplete") for n in body["notes"]))
-        self.assertIn(f"total {v['total_eur']:.0f} EUR", self.client.get("/positions").text)
+        self.assertIn(f"total {v['total_eur']:,.2f} EUR", self.client.get("/positions").text)
 
     def test_no_stored_rows_keeps_the_stored_total(self):
         body = self.client.get("/api/positions").json()  # the seed's snapshot: total 1000, no rows

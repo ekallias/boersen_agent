@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Stocks</h1>
 {% if s.issue_key %}
-<p class="muted">Latest issue {{ s.issue_key }} ({{ s.issue_date }}) · {{ s["items"]|length }} shown</p>
+<p class="muted">Latest issue {{ s.issue_key }} ({{ s.issue_date | date_short }}) · {{ s["items"]|length }} shown</p>
 <form method="get" action="/stocks" style="margin: 0 0 16px">
   <input type="search" name="q" value="{{ s.q }}" placeholder="Name or ISIN" aria-label="Name or ISIN">
   <select name="list" aria-label="List">
@@ -15,7 +15,7 @@
 {% if s["items"] %}
 <div class="table-wrap"><table>
   <tr><th>Name</th><th>ISIN</th><th>Sector</th><th>Lists</th></tr>
-  {% for i in s["items"] %}<tr><td><a href="/stocks/{{ i.key | urlencode }}">{{ i.name }}</a></td><td>{{ i.isin or "–" }}</td><td>{{ i.sector or "–" }}</td><td>{{ i.lists | join(", ") }}</td></tr>{% endfor %}
+  {% for i in s["items"] %}<tr><td><a href="/stocks/{{ i.key | urlencode }}">{{ i.name }}</a></td><td>{{ i.isin | plain }}</td><td>{{ i.sector | plain }}</td><td>{{ i.lists | join(", ") }}</td></tr>{% endfor %}
 </table></div>
 {% else %}<p class="muted">No stock matches.</p>{% endif %}
 {% else %}<p class="muted">No newsletter issue has been ingested yet.</p>{% endif %}

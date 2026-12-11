@@ -61,6 +61,8 @@ th { text-align: left; font-size: 11px; font-weight: 600; letter-spacing: .1em; 
   color: var(--muted); padding: 6px 12px 6px 0; border-bottom: 1px solid var(--ink); vertical-align: bottom; }
 td { text-align: left; padding: 7px 12px 7px 0; border-bottom: 1px solid var(--rule); font-size: 14px;
   vertical-align: top; color: var(--body); }
+/* Numbers (#74): right-aligned, header and cells alike, with tabular figures so the digits line up. */
+th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Badges: SELL is the only solid one; amber for REDUCE, REVIEW, WATCH; green outline for BUY and ADD;
    HOLD an outline in the rule colour with muted text. */

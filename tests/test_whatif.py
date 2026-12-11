@@ -1,4 +1,5 @@
 """Strategy what-if (phase 3c): display only, checked against the latest snapshot."""
+import re
 import unittest
 
 from fastapi.testclient import TestClient
@@ -80,7 +81,7 @@ class WhatIfPageTests(WhatIfTestCase):
     def test_form_shows_the_comparison(self):
         r = self.client.get("/positions?stocks=50&bonds=20&cash=30")
         self.assertEqual(r.status_code, 200)
-        self.assertIn("What-if", r.text)
+        self.assertIn("Strategy what-if", r.text)
         self.assertIn("+20.0 pts", r.text)
 
     def test_invalid_inputs_show_a_message(self):
@@ -91,6 +92,91 @@ class WhatIfPageTests(WhatIfTestCase):
 
     def test_page_without_inputs_has_no_comparison(self):
         self.assertNotIn("+", self.client.get("/positions").text.split("Strategy what-if")[1].split("</form>")[1])
+
+
+class WhatIfFormTests(WhatIfTestCase):
+    def page(self, query=""):
+        return self.client.get(f"/positions?{query}" if query else "/positions").text
+
+    @staticmethod
+    def input_tag(html, name):
+        return re.search(rf'<input id="whatif-{name}"[^>]*>', html).group(0)
+
+    def test_the_form_has_three_labelled_fields_and_a_compare_button(self):
+        html = self.page()
+        self.assertIn('action="/positions#what-if"', html)
+        self.assertIn('<h2 id="what-if">', html)
+        for name, text in (("stocks", "Stocks"), ("bonds", "Bonds"), ("cash", "Cash")):
+            self.assertIn(f'<label for="whatif-{name}">{text}</label>', html)
+            self.assertIn('<span class="input-suffix" aria-hidden="true">%</span>', html)
+        self.assertIn(">Compare</button>", html)
+
+    def test_a_total_of_95_names_the_total(self):
+        html = self.page("stocks=50&bonds=30&cash=15")
+        self.assertIn("Shares must add up to 100 %. Now 95 %.", html)
+        for name in ("stocks", "bonds", "cash"):
+            tag = self.input_tag(html, name)
+            self.assertIn('aria-invalid="true"', tag)
+            self.assertIn('aria-describedby="whatif-total-error"', tag)
+        self.assertIn('<p id="whatif-total-error" class="error whatif-total">', html)
+
+    def test_a_total_of_105_names_the_total(self):
+        self.assertIn("Shares must add up to 100 %. Now 105 %.", self.page("stocks=50&bonds=30&cash=25"))
+
+    def test_a_total_one_point_off_within_the_tolerance_is_valid(self):
+        html = self.page("stocks=50&bonds=30&cash=20.04")
+        self.assertNotIn("aria-invalid", html)
+        self.assertIn('<th class="num">Target</th>', html)  # the comparison table is shown
+
+    def test_text_marks_only_its_field_and_links_the_message(self):
+        html = self.page("stocks=abc&bonds=30&cash=70")
+        self.assertIn('aria-invalid="true"', self.input_tag(html, "stocks"))
+        self.assertIn('aria-describedby="whatif-stocks-error"', self.input_tag(html, "stocks"))
+        self.assertIn('<span id="whatif-stocks-error" class="error">Enter numbers for all three.</span>', html)
+        self.assertNotIn('aria-invalid', self.input_tag(html, "bonds"))
+        self.assertNotIn('aria-invalid', self.input_tag(html, "cash"))
+        self.assertNotIn("whatif-total-error", html)
+
+    def test_an_empty_field_gets_the_not_a_number_message(self):
+        html = self.page("stocks=&bonds=50&cash=50")
+        self.assertEqual(html.count("Enter numbers for all three."), 1)
+        self.assertIn('aria-describedby="whatif-stocks-error"', self.input_tag(html, "stocks"))
+
+    def test_nan_and_infinity_are_not_numbers(self):
+        self.assertIn("Enter numbers for all three.", self.page("stocks=nan&bonds=30&cash=70"))
+        self.assertIn("Enter numbers for all three.", self.page("stocks=inf&bonds=30&cash=70"))
+
+    def test_a_compare_with_all_fields_empty_shows_the_message_three_times(self):
+        self.assertEqual(self.page("stocks=&bonds=&cash=").count("Enter numbers for all three."), 3)
+
+    def test_a_negative_field_gets_the_negative_message(self):
+        html = self.page("stocks=120&bonds=-10&cash=-10")
+        self.assertEqual(html.count("Targets cannot be negative."), 2)
+        self.assertNotIn("Shares must add up", html)
+        self.assertIn('aria-describedby="whatif-bonds-error"', self.input_tag(html, "bonds"))
+        self.assertNotIn("aria-invalid", self.input_tag(html, "stocks"))
+
+    def test_the_values_are_kept_after_an_error(self):
+        html = self.page("stocks=abc&bonds=30&cash=70")
+        self.assertIn('value="abc"', html)
+        self.assertIn('value="30"', html)
+        self.assertIn('value="70"', html)
+        html = self.page("stocks=50&bonds=30&cash=5")
+        self.assertIn('value="50"', html)
+        self.assertIn('value="5"', html)
+
+    def test_a_valid_comparison_has_no_errors_and_the_plain_table(self):
+        html = self.page("stocks=50&bonds=20&cash=30")
+        self.assertNotIn("aria-invalid", html)
+        self.assertNotIn("What-if</th>", html)
+        self.assertIn('<th class="num">Target</th>', html)
+        self.assertIn("+20.0 pts", html)
+
+    def test_nothing_is_shown_before_a_compare(self):
+        html = self.page()
+        self.assertNotIn("aria-invalid", html)
+        self.assertNotIn("Enter numbers", html)
+        self.assertNotIn("Shares must add up", html)
 
 
 if __name__ == "__main__":

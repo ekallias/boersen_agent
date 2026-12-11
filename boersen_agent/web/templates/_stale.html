@@ -1,0 +1,1 @@
+{% if stale %}<p class="notice stale">Data is {{ stale.days }} days old. The latest run is from {{ stale.run_at | date_time }}. Figures may be out of date.</p>{% endif %}

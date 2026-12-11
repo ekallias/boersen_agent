@@ -10,7 +10,7 @@ from tests.test_stocks import DISPO_LIST, LIST_700, NEW_DATE, NEW_KEY, seed_stoc
 
 ANALYSIS_KEYS = {"headline", "summary", "market_view", "risks", "questions_for_user", "notes_for_next_run",
                  "market_news", "newsletter_summary", "company_profiles"}
-CALL_KEYS = {"key", "name", "isin", "symbol", "action", "confidence", "rationale", "rule_action",
+CALL_KEYS = {"key", "name", "isin", "symbol", "action", "confidence", "source", "rationale", "rule_action",
              "rule_agreement", "override_reason", "series", "caption", "dist_to_stop_pct"}
 FILE_KEYS = {"kind", "name", "url", "bytes"}
 
@@ -32,7 +32,8 @@ class ContractTests(ApiTestCase):
     def test_positions_shape(self):
         self.login()
         body = self.client.get("/api/positions").json()
-        self.assertEqual(keys(body), {"as_of", "total_eur", "known_total_eur", "rows", "notes", "strategy"})
+        self.assertEqual(keys(body), {"as_of", "total_eur", "known_total_eur", "calls_run_date", "rows", "notes",
+                                      "strategy"})
 
     def test_error_shape(self):
         r = self.client.get("/api/overview")
@@ -47,7 +48,7 @@ class ContractTests(ApiTestCase):
         self.assertEqual(keys(body["daily"]), {"run_date", "headline", "summary", "market_view"})
         self.assertEqual(keys(body["daily"]["market_view"]), {"stance", "confidence", "reasoning"})
         self.assertEqual(keys(body["issue"]), {"issue_key", "issue_date", "run_date", "headline"})
-        self.assertEqual(keys(body["attention"][0]), {"key", "name", "action", "confidence", "caption"})
+        self.assertEqual(keys(body["attention"][0]), {"key", "name", "action", "confidence", "source", "caption"})
         self.assertEqual(keys(body["value_history"][0]), {"date", "total_eur"})
 
     def test_runs_shape(self):

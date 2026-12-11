@@ -1,5 +1,6 @@
 /* Interactive price charts for the web view (issue #11). Plotly must load first (/static/plotly.min.js).
- * Each chart div carries its series as JSON in data-series: {dates, closes, stops, today}.
+ * Each chart div carries its series as JSON in data-series: {dates, closes, stops, today, averages}.
+ * averages is {ma10, ma39} as stored (null points are gaps) or null; the averages are only drawn, never computed.
  * Hover shows the values of the day, drag zooms, double-click resets. Older runs have no dates; they plot by
  * observation number instead. */
 (function () {
@@ -9,6 +10,12 @@
   // Colours of the daily brief (brief.py): navy price line, grey stop line, paper background, rules.
   var PAPER = "#F6F4EE", BODY = "#2A2F37", MUTED = "#5B616B", RULE = "#CFCABB";
   var NAVY = "#1F3A5F", STOP_GREY = "#8A8F98";
+  // The moving averages in the same colours as the weekly report's price cards (pricechart.py).
+  var AMBER = "#B97A00", TEAL = "#2F7A6E";
+  var AVERAGE_LINES = [
+    { key: "ma10", name: "10 W avg", colour: AMBER, dash: "solid" },
+    { key: "ma39", name: "39 W avg", colour: TEAL, dash: "dot" }
+  ];
 
   function parse(el) {
     try { return JSON.parse(el.getAttribute("data-series")); } catch (e) { return null; }
@@ -34,6 +41,17 @@
       traces.push({
         x: axis.x, y: s.stops, mode: "lines", name: "Stop", line: { color: STOP_GREY, width: 1.5, dash: "dash" },
         hovertemplate: "%{y:.2f}<extra>Stop</extra>"
+      });
+    }
+    if (s.averages) {
+      AVERAGE_LINES.forEach(function (line) {
+        var values = s.averages[line.key];
+        if (!values || values.length !== s.closes.length) { return; }
+        traces.push({
+          x: axis.x, y: values, mode: "lines", name: line.name, connectgaps: false,
+          line: { color: line.colour, width: 1.4, dash: line.dash },
+          hovertemplate: "%{y:.2f}<extra>" + line.name + "</extra>"
+        });
       });
     }
     if (typeof s.today === "number") {

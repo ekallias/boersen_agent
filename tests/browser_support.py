@@ -16,6 +16,8 @@ from tests import web_support as ws
 from tests.test_web_charts import brief_action
 
 CHART_DATES = ["2026-10-02", "2026-10-09", "2026-10-16"]
+# Generated averages of the daily chart: as long as its closes, the first 10-week point is a gap (#67).
+CHART_AVERAGES = {"ma10": [None, 10.2, 10.4], "ma39": [10.1, 10.2, 10.3]}
 STOCK_ISIN = "DE0000000001"
 # A long one-word name, so that the layout tests see a heading and a table cell that cannot wrap at a space.
 LONG_ISIN = "DE0000000005"
@@ -90,7 +92,7 @@ def seed_all(root) -> None:
     try:
         # Replaces the empty snapshot of ws.seed for the same day: the positions page then has rows.
         store.save_snapshot(ws.DAILY_DATE, POSITION_TOTAL, {"rows": POSITION_ROWS, "equity_share": 0.5})
-        store.save_chart_inputs(ws.DAILY_DATE, "daily", [brief_action(CHART_DATES)])
+        store.save_chart_inputs(ws.DAILY_DATE, "daily", [brief_action(CHART_DATES, CHART_AVERAGES)])
         chart_data.save(store, ws.ISSUE_RUN, f"issue:{ws.ISSUE_KEY}", ws.issue_chart_figs())
     finally:
         store.close()

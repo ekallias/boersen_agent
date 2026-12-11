@@ -100,12 +100,12 @@ def portfolio_section(port) -> list[str]:
     if not port["rows"]:
         return out + ["No portfolio imported yet (`python -m boersen_agent portfolio import FILE.csv`).", ""]
     total = port["total_eur"] if port["total_eur"] is not None else port["known_total_eur"]
-    out.append(f"Value: **{_fmt(total)} EUR**" + (" (incomplete)" if port["total_eur"] is None else "")
+    out.append(f"Value: **{_fmt(total)} EUR**" + (f" ({_('incomplete')})" if port["total_eur"] is None else "")
                + (f" · {_('Known equity share').lower()} {_fmt(port['equity_share'], 0, '%')}"
                   if port["equity_share"] is not None else ""))
     out += strategy_lines(port)
     if port["missing"]:
-        out.append(f"No price for: {', '.join(port['missing'])}")
+        out.append(_("No price for: ") + ", ".join(port["missing"]))
     if port.get("at_cost"):
         out.append(f"Valued at cost (no quote): {', '.join(port['at_cost'])}")
     if port.get("unknown_allocation"):
@@ -251,9 +251,11 @@ def daily(ctx, cfg, now: datetime, analysis=None, err=None) -> str:
     port = ctx.portfolio
     total = port["total_eur"] if port["total_eur"] is not None else port["known_total_eur"]
     lines += ["", "## " + _("Portfolio snapshot"), "",
-              f"- Value: {_fmt(total)} EUR" + (" (incomplete)" if port["total_eur"] is None else ""),
+              f"- Value: {_fmt(total)} EUR" + (f" ({_('incomplete')})" if port["total_eur"] is None else ""),
               f"- {_('Known equity share')}: {_fmt(port['equity_share'], 0, '%') if port['equity_share'] is not None else '–'}"]
     lines += [f"- {line}" for line in strategy_lines(port)]
+    if port["missing"]:
+        lines.append(f"- {_('No price for: ')}{', '.join(port['missing'])}")
     lines += [
               f"- {_('Positions')}: {len(mine)}"]
     if port.get("unknown_allocation"):

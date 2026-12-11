@@ -208,6 +208,7 @@ def build_facts(ctx, scope: str, now, changes: list[str] | None = None, previous
         "portfolio": {
             "total_eur": ctx.portfolio["total_eur"] or ctx.portfolio["known_total_eur"],
             "total_complete": ctx.portfolio["total_eur"] is not None,
+            "unpriced_names": list(ctx.portfolio["missing"]),
             "equity_share_pct": ctx.portfolio["equity_share"],
             "strategy": ctx.portfolio["strategy"],
             "asset_exposure_eur": ctx.portfolio["asset_exposure_eur"],

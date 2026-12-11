@@ -261,7 +261,9 @@ def render_issue(ctx, analysis, ai_error, now, changes: list[str], figs: dict, n
                      f"{num(r['price'], 2)} {esc(r['currency'] or '')}", num(r["value_eur"], 2), pnl_cell])
     portfolio_tbl = ("<div class='keep'>" + _h2(_("Portfolio")) + _table(
         [_("Position"), _("Type"), _("Qty"), _("Price"), _("Value €"), _("P/L")], prow, [34, 12, 12, 16, 16, 10]) + "</div>")
-    notes_html = "".join(f"<p class='note'>{esc(n)}</p>" for n in (port.get("notes") or []))
+    # Unpriced positions (securities or foreign cash without a rate) are named under the table (#58).
+    notes_html = (f"<p class='note'>{esc(_('No price for: ') + ', '.join(nice_name(n) for n in port['missing']))}</p>"
+                  if port["missing"] else "")
     p6 = _page(_strategy_block(port) + regime + portfolio_tbl + notes_html)
 
     # --- appendix and data notes

@@ -53,9 +53,12 @@ class ForeignCashPositionsTests(ForeignCashTestCase):
         self.v = snapshot([STOCK, CASH_CHF])  # 500 EUR stock; CHF cash has no rate, so no EUR value
         self.store_snapshot(LATEST, self.v)
 
-    def test_stored_total_is_stored_as_a_number_that_leaves_the_cash_out(self):
-        # The premise of the issue: valuation() gives the stock alone as the total, with no missing flag.
-        self.assertEqual(self.v["total_eur"], 500.0)
+    def test_valuation_counts_the_cash_as_unpriced(self):
+        # #58: the cash is unpriced like a security without a quote, so the run stores no total for the day.
+        self.assertIsNone(self.v["total_eur"])
+        self.assertEqual(self.v["known_total_eur"], 500.0)
+        self.assertEqual(self.v["missing"], ["Cash CHF"])
+        self.assertFalse(self.v["strategy"]["complete"])
         self.assertIsNone(next(r for r in self.v["rows"] if r["key"] == "CASH:CHF")["value_eur"])
 
     def test_total_is_null_and_known_total_is_the_priced_sum(self):
@@ -137,6 +140,49 @@ class ForeignCashOverviewTests(ForeignCashTestCase):
         self.assertIsNotNone(body["total_eur"])
         self.assertIsNotNone(dict((h["date"], h["total_eur"]) for h in body["value_history"])[LATEST])
         self.assertIn("Portfolio value", self.client.get("/").text)
+
+
+class OldStoredSnapshotTests(ForeignCashTestCase):
+    """Snapshots stored before #58 keep a number that leaves the cash out, next to a null cash row.
+    The web view must still show them as incomplete."""
+
+    def setUp(self):
+        super().setUp()
+        v = snapshot([STOCK, CASH_CHF])
+        store = Store(self.root / "data" / "agent.db")
+        store.save_snapshot(LATEST, 500.0, {"rows": v["rows"], "equity_share": 0.0})
+        store.close()
+
+    def test_old_number_is_not_shown_as_a_total(self):
+        body = self.client.get("/api/positions").json()
+        self.assertIsNone(body["total_eur"])
+        self.assertEqual(body["known_total_eur"], 500.0)
+        self.assertIn("Cash CHF", body["notes"][0])
+
+    def test_page_says_partial_total_incomplete(self):
+        self.assertIn("partial total 500 EUR, incomplete", self.client.get("/positions").text)
+
+
+class ValuationUnpricedCashTests(unittest.TestCase):
+    def test_foreign_cash_without_a_rate_is_missing(self):
+        v = snapshot([STOCK, CASH_CHF])
+        self.assertEqual(v["missing"], ["Cash CHF"])
+        self.assertIsNone(v["total_eur"])
+        self.assertEqual(v["known_total_eur"], 500.0)
+        self.assertFalse(v["strategy"]["complete"])
+
+    def test_zero_foreign_balance_without_a_rate_is_missing(self):
+        zero = Holding("CASH:CHF", None, "CASH", "Cash CHF", 0, 1.0, "CHF", "2026-11-05", asset="cash")
+        v = snapshot([STOCK, zero])
+        self.assertEqual(v["missing"], ["Cash CHF"])
+        self.assertIsNone(v["total_eur"])
+
+    def test_eur_cash_and_foreign_cash_with_a_rate_are_priced(self):
+        prices = {**STOCK_PRICES, "EURCHF=X": (0.95, "CHF")}
+        v = snapshot([STOCK, CASH_EUR, CASH_CHF], prices)
+        self.assertEqual(v["missing"], [])
+        self.assertIsNotNone(v["total_eur"])
+        self.assertTrue(v["strategy"]["complete"])
 
 
 class CompleteSnapshotTests(ForeignCashTestCase):

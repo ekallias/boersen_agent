@@ -225,23 +225,51 @@ def _positions_filters(counts: dict, chosen: str | None) -> list[dict]:
     return filters
 
 
+WHATIF_FIELDS = ("stocks", "bonds", "cash")
+WHATIF_NOT_A_NUMBER = "Enter numbers for all three."
+WHATIF_NEGATIVE = "Targets cannot be negative."
+
+
+def whatif_check(raw: dict[str, str]) -> tuple[dict[str, float] | None, dict[str, str], str | None]:
+    """Check the what-if inputs on the page. Returns (values if all valid, message per bad field, total message).
+    Field messages come first; the total is checked only when every field is a number and not negative."""
+    values: dict[str, float] = {}
+    field_errors: dict[str, str] = {}
+    for name in WHATIF_FIELDS:
+        try:
+            number = float(raw.get(name, ""))
+        except ValueError:
+            number = math.nan
+        if not math.isfinite(number):
+            field_errors[name] = WHATIF_NOT_A_NUMBER
+        elif number < 0:
+            field_errors[name] = WHATIF_NEGATIVE
+        else:
+            values[name] = number
+    if field_errors:
+        return None, field_errors, None
+    total = sum(values.values())
+    if abs(total - 100) > api.WHATIF_TOTAL_TOLERANCE:
+        return None, {}, f"Shares must add up to 100 %. Now {round(total, 2):g} %."
+    return values, {}, None
+
+
 @router.get("/positions", response_class=HTMLResponse)
 def positions_page(request: Request, asset: str | None = None, store: ReadOnlyStore = Depends(_store)):
     if not _authed(request):
         return RedirectResponse("/login", status_code=303)
     chosen = asset if asset in api.ASSET_CLASSES else None
     data = api.positions_payload(store, request.app.state.cfg, chosen)
+    raw = {k: request.query_params.get(k, "") for k in WHATIF_FIELDS}
+    submitted = any(k in request.query_params for k in WHATIF_FIELDS)  # a Compare click, even with empty fields
     ctx = {"p": data, "asset": chosen, "filters": _positions_filters(data["counts"], chosen),
-           "bars": strategy_bars.rows(data["strategy"]), "whatif": None, "whatif_error": None,
-           "diversified_weight": request.app.state.cfg.diversified_weight,
-           "inputs": {"stocks": request.query_params.get("stocks", ""), "bonds": request.query_params.get("bonds", ""),
-                      "cash": request.query_params.get("cash", "")}}
-    raw = [ctx["inputs"][k] for k in ("stocks", "bonds", "cash")]
-    if any(raw):
-        try:
-            ctx["whatif"] = api.whatif_payload(store, *[float(v) for v in raw])
-        except (ValueError, api.ApiError) as e:
-            ctx["whatif_error"] = e.message if isinstance(e, api.ApiError) else "Enter numbers for all three."
+           "bars": strategy_bars.rows(data["strategy"]), "whatif": None, "whatif_errors": {},
+           "whatif_total_error": None, "inputs": raw,
+           "diversified_weight": request.app.state.cfg.diversified_weight}
+    if submitted:
+        values, ctx["whatif_errors"], ctx["whatif_total_error"] = whatif_check(raw)
+        if values is not None:
+            ctx["whatif"] = api.whatif_payload(store, values["stocks"], values["bonds"], values["cash"])
     return _page(request, "positions.html", "Positions", **ctx)
 
 

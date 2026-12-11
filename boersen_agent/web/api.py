@@ -632,6 +632,7 @@ def security_payload(store: ReadOnlyStore, key: str) -> dict | None:
 
 
 WHATIF_ROW_CLASS = {"stock": "stocks", "bond": "bonds", "cash": "cash", "fund": "funds"}
+WHATIF_TOTAL_TOLERANCE = 0.05  # percentage points that stocks + bonds + cash may differ from 100
 
 
 def whatif_payload(store: ReadOnlyStore, stocks: float, bonds: float, cash: float) -> dict:
@@ -639,7 +640,7 @@ def whatif_payload(store: ReadOnlyStore, stocks: float, bonds: float, cash: floa
     snapshot's actual shares. Nothing is stored. Funds are shown as they are; they are not a target."""
     if min(stocks, bonds, cash) < 0:
         raise ApiError("bad_request", "Targets cannot be negative.")
-    if abs(stocks + bonds + cash - 100) > 0.05:
+    if abs(stocks + bonds + cash - 100) > WHATIF_TOTAL_TOLERANCE:
         raise ApiError("bad_request", "stocks, bonds and cash must add up to 100.")
     snap = store.latest_snapshot()
     values = {"stocks": 0.0, "bonds": 0.0, "cash": 0.0, "funds": 0.0}

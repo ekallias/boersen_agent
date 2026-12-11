@@ -168,6 +168,54 @@ class PositionsBrowserTests(BrowserTestCase):
                 self.assertEqual(seen["errors"], [])
                 page.close()
 
+    def test_whatif_compare_reopens_the_section_and_marks_a_wrong_total(self):
+        """#78: Compare reopens the page at the what-if section; a total that is not 100 marks all three fields and
+        names the total under the row. No sideways scroll; on the phone the fields and the button are 44 px high."""
+        for width, height in [(DESKTOP_WIDTH, DESKTOP_HEIGHT), (PHONE_WIDTH, PHONE_HEIGHT)]:
+            with self.subTest(width=width):
+                page, seen = self.open_positions(width, height)
+                for name, value in (("stocks", "50"), ("bonds", "30"), ("cash", "15")):
+                    page.fill(f"#whatif-{name}", value)
+                page.get_by_role("button", name="Compare").click()
+                page.wait_for_load_state("networkidle")
+                self.assertTrue(page.url.endswith("#what-if"), page.url)
+                top = page.locator("#what-if").bounding_box()["y"]
+                self.assertTrue(0 <= top < height, f"the what-if section starts at {top} px, not in view")
+                self.assertEqual(page.locator(".whatif-form input[aria-invalid='true']").count(), 3)
+                self.assertEqual(page.locator("#whatif-total-error").inner_text(),
+                                 "Shares must add up to 100 %. Now 95 %.")
+                scroll = page.evaluate("document.documentElement.scrollWidth")
+                self.assertLessEqual(scroll, width, f"the positions page is {scroll} px wide at {width}")
+                if width == PHONE_WIDTH:
+                    for locator in (page.locator("#whatif-stocks"), page.locator("#whatif-bonds"),
+                                    page.locator("#whatif-cash"), page.locator(".whatif-form button")):
+                        self.assertGreaterEqual(locator.bounding_box()["height"], 44)
+                self.assertEqual(seen["errors"], [])
+                page.close()
+
+    def test_whatif_field_message_is_linked_to_its_field(self):
+        page, seen = self.open_positions(DESKTOP_WIDTH, DESKTOP_HEIGHT, "?stocks=abc&bonds=30&cash=70")
+        linked = page.evaluate("(() => { const i = document.getElementById('whatif-stocks');"
+                               " return document.getElementById(i.getAttribute('aria-describedby')).textContent; })()")
+        self.assertEqual(linked, "Enter numbers for all three.")
+        self.assertEqual(page.locator("#whatif-bonds").get_attribute("aria-invalid"), None)
+        self.assertEqual(seen["errors"], [])
+        page.close()
+
+    def test_whatif_error_screenshots(self):
+        out = os.environ.get("POSITIONS_SCREENSHOTS")
+        if not out:
+            self.skipTest("set POSITIONS_SCREENSHOTS to a folder to write the what-if error screenshots")
+        folder = Path(out)
+        folder.mkdir(parents=True, exist_ok=True)
+        for width, height in [(DESKTOP_WIDTH, DESKTOP_HEIGHT), (PHONE_WIDTH, PHONE_HEIGHT)]:
+            page, seen = self.open_positions(width, height, "?stocks=50&bonds=30&cash=15")
+            page.locator("#what-if").scroll_into_view_if_needed()
+            target = folder / f"whatif-error-{width}.png"
+            page.screenshot(path=str(target), full_page=True)
+            self.assertTrue(target.stat().st_size > 0)
+            page.close()
+
     def test_screenshots(self):
         out = os.environ.get("POSITIONS_SCREENSHOTS")
         if not out:

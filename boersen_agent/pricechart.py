@@ -14,6 +14,18 @@ AVERAGES_MIN_WIDTH = 300     # narrower charts (the daily brief's lines, 230) dr
 SANS = "Inter, system-ui, sans-serif"
 
 
+def drawn_average_keys(closes, averages, w: float) -> set[str]:
+    """The averages (ma10, ma39) that price_svg draws for a chart of width `w` with these closes (#105).
+
+    One rule for the drawing and for the report's note, so they cannot drift apart: the chart is wide enough,
+    there are at least 2 closes, the list is as long as the closes, and it has at least one value."""
+    n = len(closes or [])
+    if w < AVERAGES_MIN_WIDTH or n < 2:
+        return set()
+    return {k for k, v in (averages or {}).items()
+            if k in ("ma10", "ma39") and len(v) == n and any(x is not None for x in v)}
+
+
 def window_averages(full_closes: list[float], window_len: int) -> dict[str, list[float | None]]:
     """Moving averages of the weekly closes, aligned to the last `window_len` closes.
 
@@ -66,9 +78,8 @@ def price_svg(closes, stops, *, dates=None, today=None, colour=NAVY, w=230, h=54
     top, bottom = (22, 22) if big else (6, 15)
     ahead = 2 if today is not None else 0
     # an average with no value yet (less history than its window) is not drawn and gets no legend entry
-    avgs = {k: v for k, v in (averages or {}).items()
-            if w >= AVERAGES_MIN_WIDTH and k in ("ma10", "ma39") and len(v) == n
-            and any(x is not None for x in v)}
+    keys = drawn_average_keys(closes, averages, w)
+    avgs = {k: v for k, v in (averages or {}).items() if k in keys}
     if avgs and not big:
         top = 16  # room for the legend line above the plot
     values = list(closes) + list(stops) + ([today] if today is not None else [])

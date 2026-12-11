@@ -88,6 +88,8 @@ DE = {
         "Wochenschlusskurse des letzten Jahres. Die gestrichelte Linie ist der laufende 9-Monats-Stopp (39 Wochen).",
     "Amber line: 10-week average. Teal line: 39-week average.":
         "Bernsteinfarben: 10-Wochen-Durchschnitt. Petrol: 39-Wochen-Durchschnitt.",
+    "Amber line: 10-week average.": "Bernsteinfarben: 10-Wochen-Durchschnitt.",
+    "Teal line: 39-week average.": "Petrol: 39-Wochen-Durchschnitt.",
     "What to watch today": "Was heute zu beobachten ist",
     "Börsen-Agent · Daily brief": "Börsen-Agent · Tagesbrief",
     "Börsen-Agent · Weekly report": "Börsen-Agent · Newsletter-Bericht",

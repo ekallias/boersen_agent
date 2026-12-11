@@ -3,16 +3,19 @@ from __future__ import annotations
 
 import hashlib
 import math
+from datetime import date, datetime
 from functools import lru_cache
 from html import escape
 from pathlib import Path
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
+from .. import trading_days
 from . import api, auth, formats, strategy_bars
 from .store_ro import ReadOnlyStore
 
@@ -20,10 +23,28 @@ router = APIRouter()
 STATIC_DIR = Path(__file__).parent / "static"
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 formats.install(templates.env)  # {{ value | money }}, | date_short, | pct, ... (issue #74)
+BERLIN = ZoneInfo("Europe/Berlin")
 
 
 def _authed(request: Request) -> bool:
     return request.app.state.sessions.valid(request.cookies.get(auth.COOKIE))
+
+
+def _today() -> date:
+    return datetime.now(BERLIN).date()
+
+
+def _stale_notice(store: ReadOnlyStore, today: date | None = None) -> dict | None:
+    """The stale-data notice (#81) from the latest daily run: how many calendar days old it is and when it ran.
+    None when there is no daily run or it is not yet older than one trading day."""
+    daily = store.latest_analysis("daily")
+    if not daily:
+        return None
+    run_day = date.fromisoformat(str(daily["run_date"])[:10])
+    days = trading_days.stale_days(run_day, today or _today())
+    if days is None:
+        return None
+    return {"days": days, "run_at": daily["created_at"] or daily["run_date"]}
 
 
 def _page(request: Request, name: str, title: str, status_code: int = 200, **ctx) -> HTMLResponse:
@@ -84,7 +105,7 @@ def overview_page(request: Request, store: ReadOnlyStore = Depends(_store)):
     if not _authed(request):
         return RedirectResponse("/login", status_code=303)
     data = _overview_view(api.overview_payload(store, _reports(request)))
-    return _page(request, "overview.html", "Overview", o=data)
+    return _page(request, "overview.html", "Overview", o=data, stale=_stale_notice(store))
 
 
 # Chart geometry of the value history (viewBox units). Left margin holds the value labels.
@@ -272,6 +293,7 @@ def positions_page(request: Request, asset: str | None = None, store: ReadOnlySt
     raw = {k: request.query_params.get(k, "") for k in WHATIF_FIELDS}
     submitted = any(k in request.query_params for k in WHATIF_FIELDS)  # a Compare click, even with empty fields
     ctx = {"p": data, "asset": chosen, "filters": _positions_filters(data["counts"], chosen),
+           "stale": _stale_notice(store),
            "bars": strategy_bars.rows(data["strategy"]), "whatif": None, "whatif_errors": {},
            "whatif_total_error": None, "inputs": raw,
            "diversified_weight": request.app.state.cfg.diversified_weight}

@@ -19,13 +19,16 @@ ROW_BOX_JS = ("(name) => { const tr = Array.from(document.querySelectorAll('tabl
               " return { name: box('c-name'), isin: box('c-isin'), sector: box('c-sector'), lists: box('c-lists') }; }")
 
 
+LONG_SECTOR = "Software & IT-Dienstleistungen und Beratung Gesundheitswesen"
+
+
 class StocksBrowserTests(BrowserTestCase):
     @classmethod
     def seed(cls, root):
         ws.seed(root)
         store = Store(root / "data" / "agent.db")
         try:
-            save_issue(store, NEW_KEY, NEW_DATE, stock_rows(120), [])
+            save_issue(store, NEW_KEY, NEW_DATE, stock_rows(120, sector=LONG_SECTOR), [])
         finally:
             store.close()
 
@@ -69,6 +72,20 @@ class StocksBrowserTests(BrowserTestCase):
         self.assertLess(boxes["name"][1], boxes["isin"][1], "phone: ISIN sits under the name")
         self.assertEqual(boxes["isin"][1], boxes["sector"][1], "phone: ISIN and sector share a line")
         self.assertLess(boxes["isin"][1], boxes["lists"][1], "phone: lists sit under the ISIN and sector")
+        page.close()
+
+    def test_a_long_sector_on_a_phone_does_not_run_into_the_isin(self):
+        page, _ = self.open_stocks(PHONE_WIDTH, PHONE_HEIGHT, "?page=1")
+        # The ISIN's text, not its cell: when the cell is too narrow the text runs out of it into the sector.
+        rects = page.evaluate("() => { const tr = document.querySelector('table.stocks tbody tr');"
+                              " const cell = s => tr.querySelector(s);"
+                              " const text = document.createRange(); text.selectNodeContents(cell('.c-isin'));"
+                              " const box = e => e.getBoundingClientRect();"
+                              " return { isinTextRight: text.getBoundingClientRect().right,"
+                              " sectorLeft: box(cell('.c-sector')).left, sectorRight: box(cell('.c-sector')).right,"
+                              " rowRight: box(tr).right }; }")
+        self.assertLessEqual(rects["isinTextRight"], rects["sectorLeft"], "the ISIN runs into the sector")
+        self.assertLessEqual(rects["sectorRight"], rects["rowRight"], "the sector runs past the row")
         page.close()
 
     def test_each_row_is_one_link_and_clicking_a_cell_follows_it(self):

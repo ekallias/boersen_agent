@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Stocks</h1>
 {% if s.issue_key %}
-<p class="muted">Latest issue {{ s.issue_key }} ({{ s.issue_date | date_short }}) · {{ paging.total }} stocks</p>
+<p class="muted">Latest issue {{ s.issue_key }} ({{ s.issue_date | date_short }}) · {{ paging.total }} stock{{ "" if paging.total == 1 else "s" }}</p>
 <form method="get" action="/stocks" class="stock-search">
   <div class="field">
     <label for="stock-q">Name or ISIN</label>
@@ -40,6 +40,8 @@
 </nav>
 {% elif s.q %}
 <p class="muted">No stocks match “{{ s.q }}”. <a href="{% if s.list %}/stocks?list={{ s.list | urlencode }}{% else %}/stocks{% endif %}">Clear search</a></p>
+{% elif s.list %}
+<p class="muted">No stocks in this list. <a href="/stocks">Clear filter</a></p>
 {% else %}<p class="muted">No stock matches.</p>{% endif %}
 {% else %}<p class="muted">No newsletter issue has been ingested yet.</p>{% endif %}
 {% endblock %}

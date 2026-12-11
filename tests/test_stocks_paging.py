@@ -191,6 +191,28 @@ class EmptyStateTests(StocksPageTestCase):
         html = self.page("q=nichtda&list=Dispo")
         self.assertIn('<a href="/stocks?list=Dispo">Clear search</a>', html)
 
+    def test_a_list_filter_with_no_match_says_so_and_offers_clear_filter(self):
+        html = self.page("list=Nope")
+        self.assertIn("No stocks in this list.", html)
+        self.assertIn('<a href="/stocks">Clear filter</a>', html)
+        self.assertNotIn("Clear search", html)
+
+
+class SubtitleCountTests(StocksPageTestCase):
+    def test_one_stock_is_singular(self):
+        self.open_stocks(stock_rows(1))
+        html = self.page()
+        self.assertIn("· 1 stock</p>", html)
+        self.assertNotIn("1 stocks", html)
+
+    def test_one_match_from_a_search_is_singular(self):
+        self.open_stocks(stock_rows(3))
+        self.assertIn("· 1 stock</p>", self.page("q=Stock 002"))
+
+    def test_several_stocks_are_plural(self):
+        self.open_stocks(stock_rows(2))
+        self.assertIn("· 2 stocks</p>", self.page())
+
     def test_no_issue_loaded_keeps_its_message(self):
         root = ws.make_root()
         self.addCleanup(ws.cleanup, root)

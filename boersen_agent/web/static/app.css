@@ -287,7 +287,7 @@ table.stocks td.c-isin { white-space: nowrap; }
   table.stocks thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
     white-space: nowrap; }
   table.stocks, table.stocks tbody { display: block; width: 100%; }
-  table.stocks tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 4px;
+  table.stocks tr { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; row-gap: 4px;
     padding: 10px 0; border-bottom: 1px solid var(--rule); }
   table.stocks td { display: block; padding: 0; border: 0; min-width: 0; }
   table.stocks .c-name { grid-column: 1 / -1; font-size: 15px; }

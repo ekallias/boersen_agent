@@ -104,7 +104,7 @@
     {% if err %}<span id="whatif-{{ name }}-error" class="error">{{ err }}</span>{% endif %}
   </div>
   {% endfor %}
-  <button type="submit">Compare</button>
+  <button type="submit" class="btn-primary">Compare</button>
   {% if whatif_total_error %}<p id="whatif-total-error" class="error whatif-total">{{ whatif_total_error }}</p>{% endif %}
 </form>
 {% if whatif %}

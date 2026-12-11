@@ -109,7 +109,7 @@ class WhatIfFormTests(WhatIfTestCase):
         for name, text in (("stocks", "Stocks"), ("bonds", "Bonds"), ("cash", "Cash")):
             self.assertIn(f'<label for="whatif-{name}">{text}</label>', html)
             self.assertIn('<span class="input-suffix" aria-hidden="true">%</span>', html)
-        self.assertIn(">Compare</button>", html)
+        self.assertIn('<button type="submit" class="btn-primary">Compare</button>', html)  # the primary button
 
     def test_a_total_of_95_names_the_total(self):
         html = self.page("stocks=50&bonds=30&cash=15")

@@ -182,7 +182,8 @@ def daily_page(run_date: str, request: Request, store: ReadOnlyStore = Depends(_
     data = api.daily_payload(store, _reports(request), run_date)
     if data is None:
         return _page(request, "missing.html", "Not found", 404, what="daily brief for that date")
-    return _page(request, "daily.html", f"Daily brief {formats.date_short(run_date)}", d=data)
+    return _page(request, "daily.html", f"Daily brief {formats.date_short(run_date)}", d=data,
+                 linkable=store.security_keys())
 
 
 @router.get("/issues/{issue_key}", response_class=HTMLResponse)
@@ -192,7 +193,8 @@ def issue_page(issue_key: str, request: Request, store: ReadOnlyStore = Depends(
     data = api.issue_payload(store, _reports(request), issue_key)
     if data is None:
         return _page(request, "missing.html", "Not found", 404, what="newsletter issue")
-    return _page(request, "issue.html", f"Issue {issue_key}", i=data, cards=api.issue_chart_cards(data["charts"]))
+    return _page(request, "issue.html", f"Issue {issue_key}", i=data, cards=api.issue_chart_cards(data["charts"]),
+                 linkable=store.security_keys())
 
 
 @router.get("/archive", response_class=HTMLResponse)
@@ -293,7 +295,7 @@ def positions_page(request: Request, asset: str | None = None, store: ReadOnlySt
     raw = {k: request.query_params.get(k, "") for k in WHATIF_FIELDS}
     submitted = any(k in request.query_params for k in WHATIF_FIELDS)  # a Compare click, even with empty fields
     ctx = {"p": data, "asset": chosen, "filters": _positions_filters(data["counts"], chosen),
-           "stale": _stale_notice(store),
+           "stale": _stale_notice(store), "linkable": store.security_keys(),
            "bars": strategy_bars.rows(data["strategy"]), "whatif": None, "whatif_errors": {},
            "whatif_total_error": None, "inputs": raw,
            "diversified_weight": request.app.state.cfg.diversified_weight}

@@ -356,8 +356,12 @@ in every view; storage is unchanged (no per-issue analyses, no migration).
 `{ key, run: { run_date, scope }, call: Call,
    history: { run_date, scope, action: Action, confidence: number | null, source: "ai"|"rules",
               rules_action: Action, rules_confidence: number | null, label: "" | "rules only" }[],
-   rule_reasons: { text: string }[], universe: { rs, kuv, kbv, list } | null }`
+   rule_reasons: { text: string }[], universe: { rs, kuv, kbv, list } | null,
+   stock: { key: string, name: string } | null }`
 Rule reasons and universe are read from the stored suggestion detail of that run.
+`stock` (#95, additive) is the same stock in the latest newsletter issue, for the page's "Newsletter data" link: the
+same ISIN, else the exact name, and only one candidate. It is null when the match is not certain or the stock is not in
+that issue. Its `key` is the key of `GET /api/stocks/{key}`.
 
 ### `GET /api/strategy/whatif?stocks=&bonds=&cash=`
 Display only: the allocation that results from the given target percentages, against the current one.

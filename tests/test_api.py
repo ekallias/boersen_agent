@@ -217,7 +217,8 @@ class IssueNewsletterRecTests(ApiTestCase):
         return {p["name"]: p for p in self.client.get(f"/api/issues/{ws.ISSUE_KEY}").json()["newsletter_picks"]}
 
     def pick_cells(self, html, name):
-        row = next(r for r in re.findall(r"<tr>(.*?)</tr>", html, re.S) if f"<td>{name}</td>" in r)
+        # The name is a link only when its security page exists (#95): plain text cell or a link inside it.
+        row = next(r for r in re.findall(r"<tr>(.*?)</tr>", html, re.S) if f">{name}<" in r and "<td" in r)
         # Text of each cell: action badges are <span> elements, the words are the same.
         return [re.sub(r"<[^>]+>", "", cell) for cell in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
 

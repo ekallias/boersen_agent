@@ -38,6 +38,13 @@ class ContractTests(ApiTestCase):
         self.assertEqual(keys(body["summary"]), {"positions", "largest_weight", "nearest_stop", "calls_open"})
         self.assertEqual(keys(body["summary"]["calls_open"]), {"SELL", "REDUCE", "REVIEW", "BUY"})
 
+    def test_security_has_the_newsletter_stock_field_null_without_a_certain_match(self):
+        # #95: additive `stock` field, { key, name } or null.
+        self.login()
+        body = self.client.get("/api/securities/DE0000000001").json()
+        self.assertIn("stock", body)
+        self.assertIsNone(body["stock"])
+
     def test_error_shape(self):
         r = self.client.get("/api/overview")
         self.assertEqual(keys(r.json()), {"error", "message"})

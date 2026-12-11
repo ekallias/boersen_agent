@@ -162,7 +162,7 @@ class DistanceToStopTests(PositionsTestCase):
     def page_to_stop(self, name):
         """The To stop cell of one security's row on the Positions page, as text (the stop price is not on the table)."""
         html = self.client.get("/positions").text
-        row = next(r for r in html.split("<tr") if f">{name}</a>" in r)
+        row = next(r for r in html.split("<tr")[1:] if f">{name}<" in r)  # a link only when the security page exists (#95)
         cell = re.search(r'<td class="num c-stop"[^>]*>(.*?)</td>', row, re.S).group(1)
         return re.sub(r"<[^>]+>", "", cell)
 

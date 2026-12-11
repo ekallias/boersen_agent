@@ -14,8 +14,9 @@ DASH = '<span class="muted">–</span>'
 
 
 def row_of(html: str, name: str) -> str:
-    """The <tr> of one security on the Positions page."""
-    return next(r for r in html.split("<tr") if f">{name}</a>" in r)
+    """The <tr> of one security on the Positions page. The name is a link only when its security page exists
+    (#95), so it is matched as the text between a tag's > and the next <."""
+    return next(r for r in html.split("<tr")[1:] if f">{name}<" in r)  # [1:] skips the text before the table
 
 
 def cell(row: str, cell_class: str) -> str:
@@ -151,8 +152,17 @@ class TableTests(PositionsTableTestCase):
         self.assertEqual(row.count("<a "), 1)  # one link per row
 
     def test_rows_are_sorted_by_value_largest_first_and_unpriced_last(self):
-        names = re.findall(r'<td class="c-security"><a href="[^"]+">([^<]+)</a>', self.page())
+        names = re.findall(r'<td class="c-security">(?:<a href="[^"]+">)?([^<]+)', self.page())
         self.assertEqual(names, ["Alpha AG", "Beta AG", "Gamma Fonds", "Delta Anleihe", "Cash EUR", "Epsilon AG"])
+
+    def test_a_name_is_a_link_only_when_its_security_page_exists(self):
+        # Delta has no stored call or suggestion and Cash is not a security: both stay plain text (#95).
+        text = self.page()
+        self.assertNotIn(f'href="/securities/{ps.DELTA}"', text)
+        self.assertNotIn(f'href="/securities/{ps.CASH}"', text)
+        self.assertNotIn("Delta Anleihe</a>", text)
+        self.assertNotIn("Cash EUR</a>", text)
+        self.assertIn(f'<a href="/securities/{ps.EPSILON}">Epsilon AG</a>', text)
 
     def test_a_sell_row_is_marked_and_the_others_are_not(self):
         text = self.page()

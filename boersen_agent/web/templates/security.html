@@ -5,6 +5,7 @@
 {% block content %}
 <h1>{{ s.call.name }}</h1>
 <p class="muted">{% if s.call.isin %}{{ s.call.isin }} · {% endif %}Latest run {{ s.run.run_date | date_short }} ({{ s.run.scope }})</p>
+{% if s.stock %}<p><a href="/stocks/{{ s.stock.key | urlencode }}">Newsletter data</a></p>{% endif %}
 
 <div class="card">
   <p>{% if s.call.action %}{{ badge(s.call.action) }}{% else %}<strong>No call</strong>{% endif %}

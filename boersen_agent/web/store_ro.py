@@ -104,6 +104,10 @@ class ReadOnlyStore:
         return self._rows("SELECT run_date, scope, action, confidence FROM suggestions WHERE key=? "
                           "ORDER BY run_date DESC, scope", (key,))
 
+    def security_keys(self) -> set[str]:
+        """The keys that have a security page (#95): a key with any stored call. Same rule as security_payload."""
+        return {r["key"] for r in self._rows("SELECT DISTINCT key FROM suggestions")}
+
     def latest_suggestion_for(self, key: str) -> dict | None:
         r = self._one("SELECT run_date, scope, key, name, action, confidence, detail FROM suggestions "
                       "WHERE key=? ORDER BY run_date DESC, scope = 'daily' DESC LIMIT 1", (key,))

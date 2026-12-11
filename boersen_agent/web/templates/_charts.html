@@ -1,3 +1,4 @@
+{% from "_links.html" import name_link %}
 {# The Plotly scripts: each page that draws a chart loads them once, after its chart divs. #}
 {% macro chart_scripts() %}
 <script src="/static/plotly.min.js"></script>
@@ -17,13 +18,13 @@
 {% endfor %}
 {% endmacro %}
 
-{% macro price_charts(calls, scripts=true) %}
+{% macro price_charts(calls, scripts=true, linkable=none) %}
 {% set charted = calls | selectattr("series") | list %}
 {% if charted %}
 <h2>Price charts</h2>
 {% for c in charted %}
 <div class="card">
-  <p><strong>{{ c.name }}</strong>{% if c.caption %} <span class="muted">{{ c.caption }}</span>{% endif %}</p>
+  <p><strong>{{ name_link(c.key, c.name, linkable) }}</strong>{% if c.caption %} <span class="muted">{{ c.caption }}</span>{% endif %}</p>
   <div class="chart" data-series='{{ c.series | tojson }}'></div>
 </div>
 {% endfor %}

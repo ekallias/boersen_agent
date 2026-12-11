@@ -12,6 +12,8 @@ from tests.test_browser import DESKTOP_HEIGHT, DESKTOP_WIDTH, PHONE_HEIGHT, PHON
 
 RED = "rgb(179, 38, 30)"       # --red
 AMBER_INK = "rgb(94, 60, 0)"  # --amber-ink
+# Rows whose name links to a security page: each has a stored suggestion (#95).
+LINKED_ROWS = {"Alpha AG": ps.ALPHA, "Beta AG": ps.BETA, "Gamma Fonds": ps.GAMMA, "Epsilon AG": ps.EPSILON}
 
 ROW_BOX_JS = ("(name) => { const tr = Array.from(document.querySelectorAll('table.positions tbody tr'))"
               ".find(r => r.querySelector('.c-security a') && r.querySelector('.c-security a').textContent === name);"
@@ -48,15 +50,19 @@ class PositionsBrowserTests(BrowserTestCase):
                 self.assertEqual(seen["external"], [])
                 page.close()
 
-    def test_each_row_is_one_link_to_its_security_and_clicking_a_cell_follows_it(self):
+    def test_a_row_with_a_security_page_is_one_link_and_clicking_a_cell_follows_it(self):
         page, seen = self.open_positions(DESKTOP_WIDTH, DESKTOP_HEIGHT)
         rows = page.locator("table.positions tbody tr")
         self.assertEqual(rows.count(), 6)
         for i in range(rows.count()):
-            with self.subTest(row=i):
+            name = rows.nth(i).locator("td.c-security").inner_text().splitlines()[0].strip()
+            with self.subTest(row=name):
                 links = rows.nth(i).locator("a")
-                self.assertEqual(links.count(), 1)
-                self.assertTrue(links.get_attribute("href").startswith("/securities/"))
+                if name in LINKED_ROWS:  # a name is a link only when its security page exists (#95)
+                    self.assertEqual(links.count(), 1)
+                    self.assertEqual(links.get_attribute("href"), f"/securities/{LINKED_ROWS[name]}")
+                else:  # Delta (no stored call) and the cash row stay plain text
+                    self.assertEqual(links.count(), 0)
         box = page.locator("table.positions tbody tr", has_text="Alpha AG").locator("td.c-value").bounding_box()
         page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)  # a real click on the value cell
         page.wait_for_url(f"**/securities/{ps.ALPHA}", timeout=10000)
@@ -65,7 +71,7 @@ class PositionsBrowserTests(BrowserTestCase):
     def test_every_row_link_has_the_focus_outline(self):
         page, seen = self.open_positions(DESKTOP_WIDTH, DESKTOP_HEIGHT)
         links = page.locator("table.positions td.c-security a")
-        self.assertEqual(links.count(), 6)
+        self.assertEqual(links.count(), len(LINKED_ROWS))
         for i in range(links.count()):
             with self.subTest(link=i):
                 link = links.nth(i)

@@ -1,0 +1,2 @@
+{# A stock name as a link to its security page (#95) when that page exists (key in linkable); plain text otherwise. #}
+{% macro name_link(key, name, linkable) %}{% if linkable and key in linkable %}<a href="/securities/{{ key | urlencode }}">{{ name }}</a>{% else %}{{ name }}{% endif %}{% endmacro %}

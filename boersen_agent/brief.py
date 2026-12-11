@@ -245,6 +245,7 @@ html, body {{ margin: 0; background: {PAPER}; -webkit-print-color-adjust: exact;
 <div style="margin-top: 14px; font-size: 11.5px; color: {MUTED}; display: flex; flex-direction: column; gap: 6px">
 <div><span style="display: inline-block; width: 2px; height: 10px; background: {INK}; margin-right: 6px; vertical-align: -1px"></span>{esc(alloc["legend"])}</div>
 <div>{esc(alloc["note"])}</div>
+{f'<div style="color: {INK}">{esc(d["unpriced"])}</div>' if d.get("unpriced") else ""}
 </div>
 </div>
 </div>
@@ -454,6 +455,7 @@ def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total
         "watch": watch,
         "allocation": {"rows": rows, "legend": _("Strategy target · {n} positions in total").format(
             n=len(port["rows"]) - sum(1 for r in port["rows"] if r.get("cash"))), "note": note},
+        "unpriced": (_("No price for: ") + ", ".join(nice_name(n) for n in port["missing"])) if port["missing"] else "",
         "footer": footer,
     }
 

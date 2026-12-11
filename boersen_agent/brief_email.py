@@ -217,6 +217,7 @@ def render_email(d: dict) -> str:
 {alloc_rows}
 <div style="font-size: 12px; color: {MUTED}; margin-top: 6px">{esc(alloc["legend"])}</div>
 <div style="font-size: 12px; color: {MUTED}">{esc(alloc["note"])}</div>
+{f'<div style="font-size: 12px; color: {INK}">{esc(d["unpriced"])}</div>' if d.get("unpriced") else ""}
 </td></tr>
 
 <tr><td class="pad" style="padding: 20px 20px 24px">

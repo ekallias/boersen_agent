@@ -220,6 +220,8 @@ def valuation(hold: list[Holding], market, cfg, resolve, fund_allocations: dict 
             if eur is not None:
                 total += eur
                 exposure["safe"] += eur
+            else:  # foreign cash without an exchange rate is unpriced, like a security without a quote (#58)
+                missing.append(h.name)
             continue
         unit = 0.01 if h.asset == "bond" else 1.0
         sym, _ = resolve(h)

@@ -307,7 +307,7 @@ class PageFormatTests(ApiTestCase):
 
     def test_overview_shows_the_latest_run_time_and_a_rounded_figure(self):
         text = self.get_text("/")
-        self.assertIn("Latest run: 5 Nov 2026, 08:00", text)
+        self.assertIn("Updated 5 Nov 2026, 08:00", text)
         self.assertIn("1,150 EUR", text)  # the figure strip is rounded
 
     def test_issue_and_archive_dates_are_written_out(self):

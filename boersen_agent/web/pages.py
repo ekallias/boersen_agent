@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import hashlib
 from functools import lru_cache
+from html import escape
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup
 
 from . import api, auth, formats
 from .store_ro import ReadOnlyStore
@@ -70,8 +72,75 @@ def logout_submit():
 def overview_page(request: Request, store: ReadOnlyStore = Depends(_store)):
     if not _authed(request):
         return RedirectResponse("/login", status_code=303)
-    data = api.overview_payload(store, _reports(request))
+    data = _overview_view(api.overview_payload(store, _reports(request)))
     return _page(request, "overview.html", "Overview", o=data)
+
+
+# Chart geometry of the value history (viewBox units). Left margin holds the value labels.
+_CHART_W, _CHART_H = 640, 200
+_CHART_L, _CHART_R, _CHART_T, _CHART_B = 84, 16, 14, 30
+
+
+def _overview_view(o: dict) -> dict:
+    """The overview payload with what only the page needs: attention in the order of the brief (SELL, REDUCE,
+    REVIEW, BUY, then the higher confidence first) and the history chart drawn as SVG. Data is not changed."""
+    order = {action: i for i, action in enumerate(api.OPEN_ACTIONS)}
+    attention = sorted(o["attention"], key=lambda a: (order.get(a["action"], len(order)), -(a["confidence"] or 0)))
+    return {**o, "attention": attention, "history_svg": _history_svg(o["value_history"])}
+
+
+def _history_svg(points: list[dict]) -> Markup | None:
+    """An inline SVG line of the known totals, oldest left. An unknown total breaks the line (a gap, never zero).
+    None with fewer than two known values: the page then says so in text."""
+    n = len(points)
+    known = [p["total_eur"] for p in points if p["total_eur"] is not None]
+    if n < 2 or len(known) < 2:
+        return None
+    lo_v, hi_v = min(known), max(known)
+    span = (hi_v - lo_v) or abs(hi_v) or 1.0
+    pad = span * 0.08
+    lo, hi = lo_v - pad, hi_v + pad
+    plot_w = _CHART_W - _CHART_L - _CHART_R
+    plot_h = _CHART_H - _CHART_T - _CHART_B
+
+    def x(i: int) -> float:
+        return _CHART_L + i * plot_w / (n - 1)
+
+    def y(v: float) -> float:
+        return _CHART_T + (hi - v) / (hi - lo) * plot_h
+
+    segments: list[str] = []
+    current: list[str] = []
+    dots: list[str] = []
+    for i, p in enumerate(points):
+        v = p["total_eur"]
+        if v is None:
+            if current:
+                segments.append(" ".join(current))
+            current = []
+            continue
+        current.append(f"{'M' if not current else 'L'}{x(i):.1f} {y(v):.1f}")
+        dots.append(f'<circle cx="{x(i):.1f}" cy="{y(v):.1f}" r="3"/>')
+    if current:
+        segments.append(" ".join(current))
+    first, last = points[0]["date"], points[-1]["date"]
+    parts = [
+        f'<svg class="history" viewBox="0 0 {_CHART_W} {_CHART_H}" role="img" aria-label="Line chart of the stored '
+        f'portfolio values, {escape(formats.date_short(first))} to {escape(formats.date_short(last))}">',
+        f'<line class="axis" x1="{_CHART_L}" y1="{y(hi_v):.1f}" x2="{_CHART_W - _CHART_R}" y2="{y(hi_v):.1f}"/>',
+        f'<line class="axis" x1="{_CHART_L}" y1="{y(lo_v):.1f}" x2="{_CHART_W - _CHART_R}" y2="{y(lo_v):.1f}"/>',
+        f'<text class="tick" x="{_CHART_L - 8}" y="{y(hi_v) + 4:.1f}" text-anchor="end">'
+        f'{escape(formats.money_rounded(hi_v))}</text>',
+        f'<text class="tick" x="{_CHART_L - 8}" y="{y(lo_v) + 4:.1f}" text-anchor="end">'
+        f'{escape(formats.money_rounded(lo_v))}</text>',
+        f'<text class="tick" x="{_CHART_L}" y="{_CHART_H - 8}" text-anchor="start">{escape(formats.date_short(first))}</text>',
+        f'<text class="tick" x="{_CHART_W - _CHART_R}" y="{_CHART_H - 8}" text-anchor="end">'
+        f'{escape(formats.date_short(last))}</text>',
+    ]
+    parts += [f'<path class="line" d="{d}"/>' for d in segments]
+    parts += dots
+    parts.append("</svg>")
+    return Markup("".join(parts))
 
 
 @router.get("/daily/{run_date}", response_class=HTMLResponse)

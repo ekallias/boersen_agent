@@ -538,5 +538,103 @@ class PriceAveragesAbsentBrowserTests(BrowserTestCase):
         context.close()
 
 
+# The axis titles of every price chart on the page, with the boxes of the chart, its titles and tick labels (#100).
+PRICE_AXES_JS = """() => Array.from(document.querySelectorAll('.chart[data-series]')).map(el => {
+    const box = (n) => { const b = n.getBoundingClientRect(); return {l: b.left, r: b.right, t: b.top, b: b.bottom}; };
+    const text = (sel) => { const n = el.querySelector(sel); return n ? n.textContent.trim() : null; };
+    const xt = el.querySelector('.g-xtitle'), yt = el.querySelector('.g-ytitle');
+    return {
+        x: text('.g-xtitle'), y: text('.g-ytitle'), chart: box(el),
+        xtitle: xt ? box(xt) : null, ytitle: yt ? box(yt) : null,
+        xticks: Array.from(el.querySelectorAll('.xtick text')).map(box),
+        yticks: Array.from(el.querySelectorAll('.ytick text')).map(box)
+    };
+})"""
+
+
+class PriceAxisChecks:
+    """Mixin: the price charts of a page show 'Price' vertically and the given horizontal title; both titles are
+    inside the chart and clear of the tick labels."""
+
+    def check_price_axis_titles(self, path, expected_x, width=1280, height=800):
+        context, seen = self.open_context(width=width, height=height)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(f"{self.server.url}{path}")
+        page.wait_for_selector(".chart[data-series] .main-svg", timeout=20000)
+        charts = page.evaluate(PRICE_AXES_JS)
+        self.assertTrue(charts, f"no price chart on {path}")
+        for i, c in enumerate(charts):
+            where = f"chart {i} on {path} at {width} px"
+            self.assertEqual(c["x"], expected_x, f"horizontal title on {where}")
+            self.assertEqual(c["y"], "Price", f"vertical title on {where}")
+            ch = c["chart"]
+            for name in ("xtitle", "ytitle"):
+                t = c[name]
+                self.assertIsNotNone(t, f"{name} missing on {where}")
+                inside = (t["l"] >= ch["l"] - 1 and t["r"] <= ch["r"] + 1
+                          and t["t"] >= ch["t"] - 1 and t["b"] <= ch["b"] + 1)
+                self.assertTrue(inside, f"{name} is outside the chart on {where}")
+            if c["xticks"]:
+                below = max(b["b"] for b in c["xticks"])
+                self.assertGreaterEqual(c["xtitle"]["t"], below - 1,
+                                        f"horizontal title overlaps the tick labels on {where}")
+            if c["yticks"]:
+                left = min(b["l"] for b in c["yticks"])
+                self.assertLessEqual(c["ytitle"]["r"], left + 1,
+                                     f"vertical title overlaps the tick labels on {where}")
+        self.assertEqual(seen["errors"], [], f"console or network errors on {path} at {width} px")
+        context.close()
+
+
+class PriceAxisTitlesBrowserTests(PriceAxisChecks, BrowserTestCase):
+    """#100: the daily, security and issue price charts show 'Date' and 'Price' at desktop and phone width.
+    The data is browser_support.seed_all (generated)."""
+
+    def test_daily_price_chart_titles(self):
+        self.check_price_axis_titles(f"/daily/{ws.DAILY_DATE}", "Date")
+
+    def test_daily_price_chart_titles_at_390_px(self):
+        self.check_price_axis_titles(f"/daily/{ws.DAILY_DATE}", "Date", width=390, height=844)
+
+    def test_security_price_chart_titles(self):
+        self.check_price_axis_titles(f"/securities/{STOCK_ISIN}", "Date")
+
+    def test_security_price_chart_titles_at_390_px(self):
+        self.check_price_axis_titles(f"/securities/{STOCK_ISIN}", "Date", width=390, height=844)
+
+    def test_issue_price_chart_titles(self):
+        self.check_price_axis_titles(f"/issues/{ws.ISSUE_KEY}", "Date")
+
+    def test_issue_price_chart_titles_at_390_px(self):
+        self.check_price_axis_titles(f"/issues/{ws.ISSUE_KEY}", "Date", width=390, height=844)
+
+
+class PriceAxisObservationBrowserTests(PriceAxisChecks, BrowserTestCase):
+    """#100: a run stored without dates (an older run) shows 'Observation' on the horizontal axis."""
+
+    @classmethod
+    def seed(cls, root):
+        from boersen_agent.store import Store
+        from tests.test_web_charts import brief_action
+        ws.seed(root)
+        ws.write_reports(root)
+        store = Store(root / "data" / "agent.db")
+        try:
+            store.save_chart_inputs(ws.DAILY_DATE, "daily", [brief_action([])])
+        finally:
+            store.close()
+
+    def test_daily_price_chart_without_dates_says_observation(self):
+        self.check_price_axis_titles(f"/daily/{ws.DAILY_DATE}", "Observation")
+
+    def test_daily_price_chart_without_dates_says_observation_at_390_px(self):
+        self.check_price_axis_titles(f"/daily/{ws.DAILY_DATE}", "Observation", width=390, height=844)
+
+    def test_security_price_chart_without_dates_says_observation(self):
+        self.check_price_axis_titles(f"/securities/{STOCK_ISIN}", "Observation")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -44,11 +44,15 @@ class ContractTests(ApiTestCase):
         self.login()
         body = self.client.get("/api/overview").json()
         self.assertEqual(keys(body), {"as_of", "daily", "issue", "total_eur", "value_history", "regime",
-                                      "attention", "questions_for_user"})
+                                      "attention", "questions_for_user", "incomplete", "previous_total", "change",
+                                      "needs_action", "regime_summary", "value_history_summary"})
+        self.assertEqual(keys(body["needs_action"]), {"count", "by_action"})
+        self.assertEqual(keys(body["regime_summary"]), {"positive", "total", "differing"})
         self.assertEqual(keys(body["daily"]), {"run_date", "headline", "summary", "market_view"})
         self.assertEqual(keys(body["daily"]["market_view"]), {"stance", "confidence", "reasoning"})
         self.assertEqual(keys(body["issue"]), {"issue_key", "issue_date", "run_date", "headline"})
-        self.assertEqual(keys(body["attention"][0]), {"key", "name", "action", "confidence", "source", "caption"})
+        self.assertEqual(keys(body["attention"][0]), {"key", "name", "action", "confidence", "source", "caption",
+                                                      "price", "stop", "dist_to_stop_pct"})
         self.assertEqual(keys(body["value_history"][0]), {"date", "total_eur"})
 
     def test_runs_shape(self):

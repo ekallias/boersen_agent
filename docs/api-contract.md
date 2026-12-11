@@ -107,13 +107,34 @@ Request `{"password": string}`. `200 {"ok": true}` and sets the cookie; `401 una
   total_eur: number | null          // null when the latest snapshot has a row with no EUR value (see positions)
   value_history: { date, total_eur: number | null }[]   // snapshots, oldest first; null for a snapshot with such a row
   regime: { key, label, now: State, newsletter: State, diverges: boolean }[]
-  attention: { key, name, action: Action, confidence, source: "ai"|"rules", caption }[]
+  attention: { key, name, action: Action, confidence, source: "ai"|"rules", caption,
+               price: number | null, stop: number | null, dist_to_stop_pct: number | null }[]
                                     // latest daily run: SELL, REDUCE, REVIEW, BUY. action and confidence follow the
-                                    // shared rule below (the same numbers as the Positions page and the security card)
+                                    // shared rule below (the same numbers as the Positions page and the security card).
+                                    // price, stop and dist_to_stop_pct are the live numbers of that run (null when unknown)
   questions_for_user: string[]      // from the latest daily run
+
+  // Added for the overview page (#75); existing keys above are unchanged.
+  incomplete: boolean               // the latest snapshot has no complete total (total_eur is null, not zero)
+  previous_total: { date, total_eur: number | null } | null   // the snapshot before the latest
+  change: { since: date, amount_eur: number, pct: number | null } | null
+                                    // latest total minus previous total, in value (buys, sells and cash moves
+                                    // included, so not a return). null when either total is unknown
+  needs_action: { count: number, by_action: { SELL, REDUCE, REVIEW, BUY: number } }
+                                    // count = attention rows; by_action has all four keys, zero when none
+  regime_summary: { positive: number, total: number, differing: number }
+                                    // positive: components with now = +1; total: rows; differing: rows with diverges
+  value_history_summary: {
+    first_date: date, last_date: date  // first and last stored snapshot
+    known: number                      // snapshots with a known total
+    low: { date, total_eur } | null    // lowest known total
+    change: { from: date, to: date, amount_eur: number, pct: number | null } | null
+                                       // first to last known total; null with fewer than two known totals
+  } | null                             // null without snapshots
 }
 ```
-Empty database: all objects `null`, all arrays `[]`; still `200`.
+Empty database: all objects `null`, all arrays `[]`; still `200`. `incomplete` is `false`, `needs_action`
+has `count` 0 and four zero counts, `regime_summary` has zeros, and `value_history_summary` is `null`.
 
 ### `GET /api/runs?scope=daily|issue&limit=`
 Newest first. Without `scope`, both.

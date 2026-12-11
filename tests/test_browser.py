@@ -34,12 +34,17 @@ class BrowserTestCase(unittest.TestCase):
                                     f"(python -m playwright install chromium): {e}") from e
         try:
             cls.root = ws.make_root()
-            seed_all(cls.root)
+            cls.seed(cls.root)
             cls.server = LiveServer(ws.make_app(cls.root))
             cls.server.__enter__()
         except BaseException:  # setUpClass failed: release the browser and the folder before reporting it
             cls.tearDownClass()
             raise
+
+    @classmethod
+    def seed(cls, root):
+        """The data the server shows; a test class with other data overrides this."""
+        seed_all(root)
 
     @classmethod
     def tearDownClass(cls):

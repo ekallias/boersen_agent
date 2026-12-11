@@ -91,6 +91,31 @@ def signed_pct(value, nd: int = 1):
     return f"{'+' if d > 0 else ''}{_text(d, nd)}{THIN_SPACE}%"
 
 
+def signed_money_rounded(value):
+    """A change in value, whole euros: +150 EUR, −12 EUR. Zero has no sign: 0 EUR. Figure strips only."""
+    if _absent(value):
+        return MISSING_HTML
+    d = _quantized(value, 0)
+    return f"{'+' if d > 0 else ''}{_text(d, 0)} EUR"
+
+
+# Distance to the stop, in percent above the stop. Under "near" the row is red and says Near; from "near" up to
+# and including "caution" it is amber; above "caution" it is plain. One place for the Overview and Positions.
+STOP_DISTANCE_PCT = {"near": 5.0, "caution": 10.0}
+
+
+def stop_zone(value):
+    """3.2 -> "near", 7.5 -> "caution", 12.0 -> None, missing -> None (no tone without a distance)."""
+    if _absent(value):
+        return None
+    d = float(value)
+    if d < STOP_DISTANCE_PCT["near"]:
+        return "near"
+    if d <= STOP_DISTANCE_PCT["caution"]:
+        return "caution"
+    return None
+
+
 def signed_pts(value, nd: int = 1):
     """A difference between two percentages (a weight change): +20.0 pts, −3.0 pts. Zero has no sign."""
     if _absent(value):
@@ -189,6 +214,7 @@ def plain(value):
 
 FILTERS = {
     "number": number, "money": money, "money_rounded": money_rounded, "pct": pct, "signed_pct": signed_pct, "signed_pts": signed_pts,
+    "signed_money_rounded": signed_money_rounded, "stop_zone": stop_zone,
     "date_short": date_short, "date_time": date_time, "date_long": date_long, "dates_in_text": dates_in_text,
     "label": label, "signal": signal, "plain": plain,
 }

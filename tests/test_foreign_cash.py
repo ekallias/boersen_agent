@@ -127,9 +127,10 @@ class ForeignCashOverviewTests(ForeignCashTestCase):
         self.assertEqual(history[OLDER], 600.0)
         self.assertIsNone(history[LATEST])
 
-    def test_page_has_no_portfolio_value_and_unknown_in_history(self):
+    def test_page_shows_incomplete_instead_of_a_value_and_unknown_in_history(self):
         text = self.client.get("/").text
-        self.assertNotIn("Portfolio value", text)
+        self.assertIn('<div class="label">Portfolio value</div>', text)
+        self.assertIn('<div class="value incomplete-value">incomplete</div>', text)
         self.assertIn(f'<td class="num">{DASH}</td>', text)  # the history row's Total cell, not any dash
 
     def test_a_complete_latest_snapshot_keeps_its_value(self):

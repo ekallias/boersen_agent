@@ -205,7 +205,6 @@ def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
         issue = {"issue_key": iss["issue_key"], "issue_date": iss["issue_date"],
                  "run_date": run if analysis else None,
                  "headline": (analysis or {}).get("data", {}).get("headline")}
-    snap = store.latest_snapshot()
     unpriced = store.unpriced_snapshot_dates()
     daily_chart_run = store.latest_chart_run("daily")
     attention = []
@@ -215,24 +214,66 @@ def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
         for s in store.suggestions(daily["run_date"], "daily"):
             shown = picked(calls.get(s["key"]), s)
             if shown["action"] in OPEN_ACTIONS:
+                live = _live(s)
                 attention.append({"key": s["key"], "name": _display_name(s["name"]), "action": shown["action"],
                                   "confidence": shown["confidence"], "source": shown["source"],
-                                  "caption": (chart.get(s["key"]) or {}).get("caption") or ""})
+                                  "caption": (chart.get(s["key"]) or {}).get("caption") or "",
+                                  "price": live.get("price"), "stop": live.get("stop"),
+                                  "dist_to_stop_pct": live.get("dist_to_stop_pct")})
+    history = [{"date": r["date"], "total_eur": _published_total(r["total_eur"], r["date"] in unpriced)}
+               for r in store.snapshots()]
+    total = history[-1]["total_eur"] if history else None
+    previous = history[-2] if len(history) >= 2 else None
+    regime = [{"key": r["key"], "label": r["label"], "now": r["now"], "newsletter": r["newsletter"],
+               "diverges": r["diverges"]}
+              for r in _regime_rows(store, daily_chart_run, "daily")]
     return {
         "as_of": (daily or {}).get("created_at") or (issue_row[0]["ingested_at"] if issue_row else None),
         "daily": {"run_date": daily["run_date"], "headline": daily["data"].get("headline", ""),
                   "summary": daily["data"].get("summary", ""),
                   "market_view": _analysis_out(daily["data"])["market_view"]} if daily else None,
         "issue": issue,
-        "total_eur": _published_total(snap["total_eur"], snap["date"] in unpriced) if snap else None,
-        "value_history": [{"date": r["date"], "total_eur": _published_total(r["total_eur"], r["date"] in unpriced)}
-                          for r in store.snapshots()],
-        "regime": [{"key": r["key"], "label": r["label"], "now": r["now"], "newsletter": r["newsletter"],
-                    "diverges": r["diverges"]}
-                   for r in _regime_rows(store, daily_chart_run, "daily")],
+        "total_eur": total,
+        "value_history": history,
+        "regime": regime,
         "attention": attention,
         "questions_for_user": (daily["data"].get("questions_for_user", []) if daily else []),
+        # Added for the overview page (#75). Existing keys above keep their meaning.
+        "incomplete": bool(history) and total is None,
+        "previous_total": previous,
+        "change": _change(total, previous) if history else None,
+        "needs_action": {"count": len(attention),
+                         "by_action": {a: sum(1 for r in attention if r["action"] == a) for a in OPEN_ACTIONS}},
+        "regime_summary": {"positive": sum(1 for r in regime if r["now"] == 1), "total": len(regime),
+                           "differing": sum(1 for r in regime if r["diverges"])},
+        "value_history_summary": _history_summary(history),
     }
+
+
+def _change(total: float | None, previous: dict | None) -> dict | None:
+    """The change in value since the previous snapshot. None when either total is unknown (a gap, never zero)."""
+    if total is None or previous is None or previous["total_eur"] is None:
+        return None
+    amount = total - previous["total_eur"]
+    base = previous["total_eur"]
+    return {"since": previous["date"], "amount_eur": round(amount, 2),
+            "pct": round(amount / base * 100, 2) if base else None}
+
+
+def _history_summary(history: list[dict]) -> dict | None:
+    """First and last stored date, how many values are known, the change between the first and last known
+    value, and the low point among the known values. None without snapshots."""
+    if not history:
+        return None
+    known = [h for h in history if h["total_eur"] is not None]
+    low = min(known, key=lambda h: h["total_eur"]) if known else None
+    change = None
+    if len(known) >= 2:
+        first, last = known[0], known[-1]
+        delta = _change(last["total_eur"], first)
+        change = {"from": first["date"], "to": last["date"], "amount_eur": delta["amount_eur"], "pct": delta["pct"]}
+    return {"first_date": history[0]["date"], "last_date": history[-1]["date"], "known": len(known),
+            "low": low, "change": change}
 
 
 def runs_payload(store: ReadOnlyStore, reports: Path, scope: str | None, limit: int) -> dict:

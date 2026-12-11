@@ -72,15 +72,19 @@
 {% endif %}
 
 <h2>Strategy</h2>
-<div class="table-wrap"><table>
-  <tr><th>Bucket</th><th class="num">Actual</th><th class="num">Target</th></tr>
-  {% for b, actual in p.strategy.actual_pct.items() %}
+<div class="table-wrap"><table class="strategy">
+  <thead><tr><th scope="col">Bucket</th><th scope="col">Share against target</th><th scope="col" class="num">Actual</th><th scope="col" class="num">Target</th><th scope="col">Status</th></tr></thead>
+  <tbody>
+  {% for r in bars %}
   <tr>
-    <td>{{ b | label }}</td>
-    <td class="num">{{ actual | pct }}</td>
-    <td class="num">{{ p.strategy.target_pct[b] | pct }}</td>
+    <th scope="row" class="c-bucket">{{ r.label }}</th>
+    <td class="c-bar"><span class="bar" aria-hidden="true">{% if r.fill is not none %}<span class="bar-fill" style="width: {{ r.fill }}%"></span>{% endif %}{% if r.tick is not none %}<span class="bar-tick" style="left: {{ r.tick }}%"></span>{% endif %}</span></td>
+    <td class="num c-actual"><span class="cell-label" aria-hidden="true">Actual </span>{{ r.actual | pct }}</td>
+    <td class="num c-target"><span class="cell-label" aria-hidden="true">Target </span>{{ r.target | pct }}</td>
+    <td class="c-status">{{ r.status }}</td>
   </tr>
   {% endfor %}
+  </tbody>
 </table></div>
 <p class="muted">The funds' stock share counts at {{ (diversified_weight * 100) | pct }} in the stocks bucket, so the actual column can add up to more than 100 %.</p>
 

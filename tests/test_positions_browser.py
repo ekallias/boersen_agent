@@ -145,6 +145,29 @@ class PositionsBrowserTests(BrowserTestCase):
                     "(() => { const s = getComputedStyle(document.activeElement); return s.outlineStyle; })()")
                 self.assertEqual(outline, "solid")
 
+    def test_strategy_bars_fill_their_track_and_the_tick_sits_inside_it(self):
+        """#77: the bars are decoration, but their geometry must hold at both widths: the stocks share is above
+        60 %, so its bar is full, and every target tick lies inside its bar."""
+        for width, height in [(DESKTOP_WIDTH, DESKTOP_HEIGHT), (PHONE_WIDTH, PHONE_HEIGHT)]:
+            with self.subTest(width=width):
+                page, seen = self.open_positions(width, height)
+                self.assertEqual(page.locator("table.strategy .bar").count(), 5)
+                stocks = page.locator("table.strategy tr", has_text="Stocks").locator(".bar")
+                bar = stocks.bounding_box()
+                fill = stocks.locator(".bar-fill").bounding_box()
+                self.assertAlmostEqual(fill["width"], bar["width"], delta=1.0)
+                for row in range(page.locator("table.strategy .bar").count()):
+                    bar_row = page.locator("table.strategy .bar").nth(row)
+                    box = bar_row.bounding_box()
+                    tick = bar_row.locator(".bar-tick")
+                    if tick.count():
+                        t = tick.bounding_box()
+                        self.assertGreaterEqual(t["x"] + 1.0, box["x"], f"tick {row} left of its bar")
+                        self.assertLessEqual(t["x"] + t["width"], box["x"] + box["width"] + 1.0,
+                                             f"tick {row} right of its bar")
+                self.assertEqual(seen["errors"], [])
+                page.close()
+
     def test_screenshots(self):
         out = os.environ.get("POSITIONS_SCREENSHOTS")
         if not out:

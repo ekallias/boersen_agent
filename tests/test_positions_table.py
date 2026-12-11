@@ -125,7 +125,7 @@ class FilterTests(PositionsTableTestCase):
         text = client.get("/positions?asset=cash").text
         self.assertIn("No cash positions", text)
         self.assertIn('<a href="/positions">Show all positions</a>', text)
-        self.assertNotIn("<tbody>", text)  # no table for an empty class
+        self.assertNotIn('<table class="positions"', text)  # no table for an empty class
 
     def test_api_counts_include_cash_and_are_zero_without_it(self):
         counts = self.client.get("/api/positions").json()["counts"]
@@ -138,7 +138,8 @@ class FilterTests(PositionsTableTestCase):
 class TableTests(PositionsTableTestCase):
     def test_columns_are_security_value_weight_pnl_call_and_to_stop_only(self):
         text = self.page()
-        headers = re.findall(r'<th scope="col"[^>]*>(.*?)</th>', text)
+        positions = re.search(r'<table class="positions">(.*?)</table>', text, re.S).group(1)  # not the Strategy table
+        headers = re.findall(r'<th scope="col"[^>]*>(.*?)</th>', positions)
         self.assertEqual(headers, ["Security", "Value EUR", "Weight", "P&amp;L", "Call", "To stop"])
         self.assertNotIn("Confidence", text)
         self.assertNotIn(">Stop<", text)
@@ -213,7 +214,7 @@ class TableTests(PositionsTableTestCase):
         client.post("/login", data={"password": ws.PASSWORD})
         text = client.get("/positions").text
         self.assertIn("No positions.", text)
-        self.assertNotIn("<tbody>", text)
+        self.assertNotIn('<table class="positions"', text)
 
 
 class SecurityStopTests(PositionsTableTestCase):

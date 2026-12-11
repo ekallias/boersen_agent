@@ -1,4 +1,23 @@
-{% macro price_charts(calls) %}
+{# The Plotly scripts: each page that draws a chart loads them once, after its chart divs. #}
+{% macro chart_scripts() %}
+<script src="/static/plotly.min.js"></script>
+<script src="/static/charts.js"></script>
+{% endmacro %}
+
+{# The weekly report's three charts of an issue (issue #66). cards: the charts that have enough data (api.issue_chart_cards). #}
+{% macro issue_charts(cards) %}
+<h2>Charts</h2>
+{% for c in cards %}
+<div class="card">
+  <p><strong>{{ c.title }}</strong></p>
+  <div class="chart" data-chart-kind="{{ c.kind }}" data-chart='{{ c.data | tojson }}'></div>
+</div>
+{% else %}
+<p class="muted">No chart data is stored for this issue.</p>
+{% endfor %}
+{% endmacro %}
+
+{% macro price_charts(calls, scripts=true) %}
 {% set charted = calls | selectattr("series") | list %}
 {% if charted %}
 <h2>Price charts</h2>
@@ -8,7 +27,6 @@
   <div class="chart" data-series='{{ c.series | tojson }}'></div>
 </div>
 {% endfor %}
-<script src="/static/plotly.min.js"></script>
-<script src="/static/charts.js"></script>
+{% if scripts %}{{ chart_scripts() }}{% endif %}
 {% endif %}
 {% endmacro %}

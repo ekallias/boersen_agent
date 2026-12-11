@@ -52,5 +52,133 @@
     }, { responsive: true, displaylogo: false });
   }
 
+  // ---- The weekly report's charts of an issue (issue #66). The data is the stored chart input, unchanged; the
+  // colours and thresholds are the report's (svgcharts.py): green when positive votes beat negative, the 1.5 line,
+  // the warning line at 0, the top-N and KUV lines, and the same group colours in the same order.
+  var GREEN = "#1E6B4A", RED = "#B3261E", ORANGE = "#C2622D", DOT = "#B8B3A6";
+  // By label, not by position: the JSON keys arrive sorted (Jinja tojson), so the order is not the report's.
+  var GROUP_COLOURS = { "newsletter buy (K)": NAVY, "your holdings": ORANGE, "new candidates": GREEN };
+
+  function baseLayout(height, extra) {
+    var layout = {
+      height: height, margin: { l: 56, r: 20, t: 10, b: 44 }, hovermode: "closest",
+      paper_bgcolor: PAPER, plot_bgcolor: PAPER,
+      font: { family: "'Inter', system-ui, sans-serif", color: MUTED, size: 12 },
+      legend: { orientation: "h", y: 1.12, font: { color: BODY } }
+    };
+    Object.keys(extra).forEach(function (k) { layout[k] = extra[k]; });
+    return layout;
+  }
+
+  function axis(title, extra) {
+    // Plotly 3 drops a bare string title; the object form renders it (the price charts above keep theirs).
+    var a = { title: { text: title }, gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED };
+    Object.keys(extra || {}).forEach(function (k) { a[k] = extra[k]; });
+    return a;
+  }
+
+  function hline(y, color, dash) {
+    return { type: "line", xref: "paper", x0: 0, x1: 1, y0: y, y1: y, line: { color: color, width: 1.2, dash: dash } };
+  }
+
+  function gesamtChart(rows) {
+    var x = rows.map(function (r) { return String(r.date); });
+    var pos = rows.map(function (r) { return r.score[0]; });
+    return {
+      traces: [{
+        type: "bar", x: x, y: pos, text: rows.map(function (r) { return r.score[0] + ":" + r.score[1]; }),
+        textposition: "outside", cliponaxis: false, name: "positive votes",
+        marker: { color: rows.map(function (r) { return r.score[0] > r.score[1] ? GREEN : RED; }) },
+        hovertemplate: "%{x}<br>positive:negative %{text}<extra></extra>"
+      }],
+      layout: baseLayout(260, {
+        xaxis: axis("Issue", { type: "category" }),
+        yaxis: axis("Positive votes", { range: [0, 3.5], tick0: 0, dtick: 1 }),
+        shapes: [hline(1.5, MUTED, "dash")],
+        annotations: [{ xref: "paper", x: 1, xanchor: "right", y: 1.5, yanchor: "bottom", text: "positive above",
+                        showarrow: false, font: { color: MUTED } }],
+        showlegend: false
+      })
+    };
+  }
+
+  function zinsChart(rows) {
+    var dates = rows.map(function (r) { return r.date; });
+    return {
+      traces: [
+        { x: dates, y: rows.map(function (r) { return r.published; }), mode: "lines+markers", name: "newsletter",
+          line: { color: NAVY, width: 2.4 }, connectgaps: false,
+          hovertemplate: "%{y:.2f}<extra>newsletter</extra>" },
+        { x: dates, y: rows.map(function (r) { return r.computed; }), mode: "lines+markers", name: "computed",
+          line: { color: ORANGE, width: 2.4 }, connectgaps: false,
+          hovertemplate: "%{y:.2f}<extra>computed</extra>" }
+      ],
+      layout: baseLayout(280, {
+        xaxis: axis("Issue date", { type: "date" }),
+        yaxis: axis("Zinsstruktur value"),
+        shapes: [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: 0, y1: 0, line: { color: RED, width: 1.2 } }],
+        annotations: [{ xref: "paper", x: 1, xanchor: "right", y: 0, yanchor: "bottom", text: "warning below 0",
+                        showarrow: false, font: { color: RED } }]
+      })
+    };
+  }
+
+  function scatterChart(s) {
+    var universe = (s.universe || []).filter(function (u) { return u.rs && u.kuv; });
+    var ranked = (s.universe || []).map(function (u) { return u.rs; }).filter(function (v) { return !!v; })
+      .sort(function (a, b) { return b - a; });
+    // The top-N line sits at the RS of the N-th strongest stock, as in the report; null when there are fewer.
+    var cut = ranked.length >= s.top_n ? ranked[s.top_n - 1] : null;
+    var shapes = [];
+    if (cut !== null) {
+      shapes.push({ type: "line", xref: "x", x0: cut, x1: cut, yref: "paper", y0: 0, y1: 1,
+                    line: { color: MUTED, width: 1.2, dash: "dash" } });
+    }
+    var kuvMax = s.kuv_max;
+    shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, yref: "y", y0: kuvMax, y1: kuvMax,
+                  line: { color: MUTED, width: 1.2, dash: "dash" } });
+    var all = universe.map(function (u) { return u.kuv; }).concat([kuvMax]);
+    var yTop = Math.max.apply(null, all) * 1.3;
+    var traces = [{
+      x: universe.map(function (u) { return u.rs; }), y: universe.map(function (u) { return u.kuv; }),
+      mode: "markers", name: "stock list", text: universe.map(function (u) { return u.name; }),
+      marker: { color: DOT, size: 5 },
+      hovertemplate: "%{text}<br>RS %{x:.1f}<br>KUV %{y:.2f}<extra></extra>"
+    }];
+    Object.keys(s.highlights || {}).forEach(function (label) {
+      var items = (s.highlights[label] || []).filter(function (u) { return u.rs && u.kuv; });
+      if (!items.length) { return; }
+      traces.push({
+        x: items.map(function (u) { return u.rs; }), y: items.map(function (u) { return u.kuv; }),
+        mode: "markers", name: label, text: items.map(function (u) { return u.name; }),
+        marker: { color: GROUP_COLOURS[label] || MUTED, size: 9, line: { color: PAPER, width: 1.2 } },
+        hovertemplate: "%{text}<br>RS %{x:.1f}<br>KUV %{y:.2f}<extra></extra>"
+      });
+    });
+    return {
+      traces: traces,
+      layout: baseLayout(440, {
+        margin: { l: 56, r: 20, t: 40, b: 56 }, hovermode: "closest",
+        xaxis: axis("relative strength (price ÷ 15-month median × 100)"),
+        yaxis: axis("KUV (price / sales, log)", { type: "log", range: [Math.log10(0.03), Math.log10(yTop)] }),
+        shapes: shapes,
+        annotations: cut === null ? [] : [{ xref: "x", x: cut, xanchor: "left", yref: "paper", y: 1, yanchor: "top",
+                        text: "top " + s.top_n + " by RS", showarrow: false, font: { color: MUTED } }]
+      })
+    };
+  }
+
+  var ISSUE_CHARTS = { gesamt: gesamtChart, zins: zinsChart, scatter: scatterChart };
+
+  function drawIssue(el) {
+    var build = ISSUE_CHARTS[el.getAttribute("data-chart-kind")];
+    var data = null;
+    try { data = JSON.parse(el.getAttribute("data-chart")); } catch (e) { return; }
+    if (!build || !data) { return; }
+    var chart = build(data);
+    Plotly.newPlot(el, chart.traces, chart.layout, { responsive: true, displaylogo: false });
+  }
+
   document.querySelectorAll("div.chart[data-series]").forEach(draw);
+  document.querySelectorAll("div.chart[data-chart]").forEach(drawIssue);
 })();

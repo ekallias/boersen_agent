@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_badges.html" import badge %}
 {% block eyebrow %}Newsletter{% endblock %}
-{% from "_charts.html" import price_charts %}
+{% from "_charts.html" import price_charts, issue_charts, chart_scripts %}
 {% block content %}
 <h1>Issue {{ i.issue_key }} ({{ i.issue_date | date_short }})</h1>
 {% if i.analysis %}
@@ -41,7 +41,10 @@
 </table></div>
 {% else %}<p class="muted">No new ideas.</p>{% endif %}
 
-{{ price_charts((i.position_calls or []) + (i.newsletter_picks or []) + (i.new_ideas or [])) }}
+{% set calls = (i.position_calls or []) + (i.newsletter_picks or []) + (i.new_ideas or []) %}
+{{ issue_charts(cards) }}
+{{ price_charts(calls, false) }}
+{% if cards or (calls | selectattr("series") | list) %}{{ chart_scripts() }}{% endif %}
 
 <h2>Files</h2>
 {% for f in i.files %}<a class="button" href="{{ f.url }}">{{ f.kind | upper }}</a>{% else %}<p class="muted">No report files for this issue.</p>{% endfor %}

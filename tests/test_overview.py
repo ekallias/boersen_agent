@@ -1,30 +1,15 @@
 """The overview page and its API fields (#75). Generated data only: every name, price and total here is made up.
 
-The helpers below write a daily run, snapshots and regime rows into a throwaway data folder, the same way a real
-run stores them, so the fields are checked against the stored shape and not against hand-made JSON."""
+The helpers in tests/overview_support.py write a daily run, snapshots and regime rows the way a real run stores
+them, so the fields are checked against the stored shape and not against hand-made JSON."""
 import unittest
-from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from boersen_agent.store import Store
 from boersen_agent.web import formats as f
+from tests import overview_support
 from tests import web_support as ws
-
-DAY1, DAY2, DAY3 = "2026-11-01", "2026-11-05", "2026-11-09"
-UNPRICED_DETAIL = {"rows": [{"key": "CASH:CHF", "name": "Testkonto", "value_eur": None}], "equity_share": 0.0}
-MARKET_VIEW = {"stance": "risk_off", "confidence": 35, "reasoning": "Synthetische Begründung."}
-
-
-def live(price=None, stop=None, dist=None):
-    """The live numbers a daily suggestion keeps (suggest.Live); only the ones the overview reads."""
-    return {"price": price, "stop": stop, "dist_to_stop_pct": dist}
-
-
-def regime_row(key, now, newsletter=0, diverges=False):
-    return {"key": key, "label": f"Testkomponente {key}", "now": now, "newsletter": newsletter, "source": "test",
-            "marker": None, "detail": "", "diverges": diverges}
-
+from tests.overview_support import (CALLS, DAY1, DAY2, DAY3, live, regime_row)
 
 class OverviewDataCase(unittest.TestCase):
     """A throwaway folder with no runs. Helpers write what a run stores; the client is made after the writes."""
@@ -33,32 +18,11 @@ class OverviewDataCase(unittest.TestCase):
         self.root = ws.make_root()
         self.addCleanup(ws.cleanup, self.root)
 
-    def store(self):
-        return Store(self.root / "data" / "agent.db")
-
     def save_snapshots(self, rows):
-        """rows: (date, total_eur, unpriced)."""
-        store = self.store()
-        for date, total, unpriced in rows:
-            store.save_snapshot(date, total, UNPRICED_DETAIL if unpriced else {})
-        store.close()
+        overview_support.save_snapshots(self.root, rows)
 
     def save_daily(self, calls, regime=None, questions=(), run_date=ws.DAILY_DATE):
-        """calls: (key, name, action, confidence, live dict or None). regime: list of regime_row dicts."""
-        store = self.store()
-        data = {"headline": "Synthetische Schlagzeile", "summary": "Synthetische Zusammenfassung.",
-                "market_view": MARKET_VIEW, "risks": [], "questions_for_user": list(questions),
-                "position_calls": [{"key": k, "name": n, "action": a, "confidence": c, "rationale": "Test",
-                                    "rule_action": a, "rule_agreement": "agrees", "override_reason": ""}
-                                   for k, n, a, c, _ in calls]}
-        store.save_analysis(run_date, "daily", SimpleNamespace(model="test-model", data=data, usage={}),
-                            f"{run_date}T08:00:00+01:00")
-        store.save_suggestions(run_date, "daily", [
-            {"key": k, "name": n, "action": a, "confidence": c, "isin": None, "symbol": None, "live": lv}
-            for k, n, a, c, lv in calls])
-        if regime is not None:
-            store.save_chart_inputs(run_date, "daily", [{"kind": "regime", "key": "all", "data": regime}])
-        store.close()
+        overview_support.save_daily(self.root, calls, regime, questions, run_date)
 
     def api(self, path="/api/overview"):
         app = ws.make_app(self.root)
@@ -180,12 +144,6 @@ def row_of(html: str, name: str) -> str:
 class OverviewPageTests(OverviewDataCase):
     """The rendered overview: order of the sections, figures, attention rows, history chart, regime list."""
 
-    CALLS = [("A", "Alpha", "SELL", 70, live(10.5, 9.0, 3.0)),       # near the stop (under 5 %)
-             ("B", "Beta", "BUY", 60, live(20.0, 18.0, 12.0)),        # above 10 %: plain
-             ("C", "Gamma", "REVIEW", 55, live(30.0, 27.0, 7.5)),     # 5 to 10 %: caution
-             ("D", "Delta", "REDUCE", 80, None),                       # no live numbers at all
-             ("E", "Epsilon", "REVIEW", 65, live(None, None, None))]   # no live price
-
     def page(self):
         app = ws.make_app(self.root)
         client = TestClient(app)
@@ -196,7 +154,7 @@ class OverviewPageTests(OverviewDataCase):
 
     def seed_full(self, questions=("Testfrage eins?",)):
         self.save_snapshots([(DAY1, 1000.0, False), (DAY2, 1150.0, False), (DAY3, 1150.0, False)])
-        self.save_daily(self.CALLS, questions=questions, regime=[
+        self.save_daily(CALLS, questions=questions, regime=[
             regime_row("r1", 1, newsletter=1), regime_row("r2", -1, newsletter=1, diverges=True),
             regime_row("r3", 0), regime_row("r4", 1)])
 
@@ -225,7 +183,7 @@ class OverviewPageTests(OverviewDataCase):
     def test_each_attention_row_is_one_link_to_its_security(self):
         self.seed_full()
         html = self.page()
-        self.assertEqual(html.count('class="attn" href="/securities/'), len(self.CALLS))
+        self.assertEqual(html.count('class="attn" href="/securities/'), len(CALLS))
         self.assertIn('href="/securities/A"', row_of(html, "Alpha"))
 
     def test_row_shows_price_and_stop_or_no_live_price(self):
@@ -261,7 +219,7 @@ class OverviewPageTests(OverviewDataCase):
         html = self.page()
         self.assertIn('<section class="questions"', html)
         self.assertIn("Testfrage eins?", html)
-        self.save_daily(self.CALLS, questions=())
+        self.save_daily(CALLS, questions=())
         self.assertNotIn("Questions for you", self.page())
 
     def test_regime_figure_and_list_say_how_many_are_positive_and_differ(self):
@@ -275,7 +233,7 @@ class OverviewPageTests(OverviewDataCase):
         self.assertIn("Negative", html)
 
     def test_regime_says_none_differ_when_none_do(self):
-        self.save_daily(self.CALLS, regime=[regime_row("r1", 1, newsletter=1)])
+        self.save_daily(CALLS, regime=[regime_row("r1", 1, newsletter=1)])
         self.assertIn("None differ from the newsletter", self.page())
 
     def test_nothing_needs_action_when_the_brief_has_no_open_call(self):

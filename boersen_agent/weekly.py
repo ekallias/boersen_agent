@@ -234,8 +234,7 @@ def render_issue(ctx, analysis, ai_error, now, changes: list[str], figs: dict, n
     chart_parts.append(_alloc_bars(ctx))
     p4 = _page("".join(chart_parts))
     p5 = _page(_h2(_("Price charts: stocks labelled SELL, REDUCE, REVIEW or BUY"))
-               + "<p class='note'>" + esc(_("Weekly closes over the last year. The dashed line is the rolling 9-month stop (39 weeks).")) + " "
-               + esc(_("Amber line: 10-week average. Teal line: 39-week average.")) + "</p>"
+               + _price_section_note(stock_series)
                + _price_cards(stock_series), cont=True)
 
     # --- regime and portfolio
@@ -385,6 +384,14 @@ def _svg_figure(svg: str, caption: str, note: str | None = None) -> str:
         return ""
     nt = f"<p class='note'>{esc(note)}</p>" if note else ""
     return f"<div class='figure'><h3>{esc(caption)}</h3>{nt}{svg}</div>"
+
+
+def _price_section_note(series: list[dict]) -> str:
+    """The note under the price-chart heading; the averages line only when a card shows averages (#67)."""
+    text = _("Weekly closes over the last year. The dashed line is the rolling 9-month stop (39 weeks).")
+    if any(s.get("averages") for s in series):
+        text += " " + _("Amber line: 10-week average. Teal line: 39-week average.")
+    return "<p class='note'>" + esc(text) + "</p>"
 
 
 def _price_cards(series: list[dict]) -> str:

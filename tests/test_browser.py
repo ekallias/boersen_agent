@@ -475,6 +475,37 @@ class PriceAveragesBrowserTests(BrowserTestCase):
     def test_security_chart_draws_both_averages(self):
         self.check_averages_drawn(f"/securities/{STOCK_ISIN}")
 
+    def check_legend_clear_of_plot(self, path):
+        # At 390 px (a phone) the legend must sit above the plot, not over its data area (#67 review).
+        context, seen = self.open_context(width=390, height=844)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(f"{self.server.url}{path}")
+        page.wait_for_selector(".chart[data-series] .main-svg", timeout=20000)
+        boxes = page.evaluate("""() => {
+            const el = document.querySelector('.chart[data-series]');
+            const legend = el.querySelector('.legend');
+            const plot = el.querySelector('.nsewdrag');
+            const r = (node) => { const b = node.getBoundingClientRect(); return {top: b.top, bottom: b.bottom}; };
+            return {legend: legend ? r(legend) : null, plot: plot ? r(plot) : null,
+                    names: el._fullData.map(t => t.name)};
+        }""")
+        self.assertIsNotNone(boxes["legend"], f"no legend on {path}")
+        self.assertIsNotNone(boxes["plot"], f"no plot area on {path}")
+        self.assertLessEqual(boxes["legend"]["bottom"], boxes["plot"]["top"] + 1,
+                             f"the legend covers the top of the plot at 390 px on {path}")
+        for name in ("10 W avg", "39 W avg"):
+            self.assertIn(name, boxes["names"], f"{name} missing at 390 px on {path}")
+        self.assertEqual(seen["errors"], [], f"console or network errors at 390 px on {path}")
+        context.close()
+
+    def test_daily_legend_does_not_cover_the_plot_at_390_px(self):
+        self.check_legend_clear_of_plot(f"/daily/{ws.DAILY_DATE}")
+
+    def test_security_legend_does_not_cover_the_plot_at_390_px(self):
+        self.check_legend_clear_of_plot(f"/securities/{STOCK_ISIN}")
+
 
 class PriceAveragesAbsentBrowserTests(BrowserTestCase):
     """#67: a run stored without averages draws the price chart as before: no average traces, no error."""

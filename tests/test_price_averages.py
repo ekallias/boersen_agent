@@ -52,6 +52,13 @@ class PriceSvgAverageTests(unittest.TestCase):
         self.assertEqual(polylines(svg, AMBER), 0)
         self.assertNotIn("W avg", svg)
 
+    def test_an_average_with_no_value_yet_has_no_line_and_no_legend_entry(self):
+        empty = {"ma10": AVERAGES["ma10"], "ma39": [None] * N}  # less than 39 weeks of history
+        svg = pricechart.price_svg(CLOSES, STOPS, w=330, h=120, averages=empty)
+        self.assertEqual(polylines(svg, TEAL), 0)
+        self.assertNotIn("39 W avg", svg)
+        self.assertIn("10 W avg", svg)
+
     def test_an_average_that_does_not_match_the_closes_is_left_out_alone(self):
         short = {"ma10": AVERAGES["ma10"][:-1], "ma39": AVERAGES["ma39"]}
         svg = pricechart.price_svg(CLOSES, STOPS, w=330, h=120, averages=short)
@@ -76,6 +83,13 @@ class WeeklyPriceCardTests(unittest.TestCase):
         html = weekly._price_cards(self.series(None))
         self.assertEqual(polylines(html, AMBER), 0)
         self.assertIn("<svg", html)
+
+    def test_the_section_note_names_the_averages_only_when_cards_show_them(self):
+        with_avg = weekly._price_section_note(self.series(AVERAGES))
+        without = weekly._price_section_note(self.series(None))
+        self.assertIn("Amber line: 10-week average", with_avg)
+        self.assertNotIn("Amber line", without)
+        self.assertIn("dashed line is the rolling 9-month stop", without)
 
     def test_the_section_note_is_translated_to_german(self):
         english = "Amber line: 10-week average. Teal line: 39-week average."

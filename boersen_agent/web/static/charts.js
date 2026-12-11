@@ -47,6 +47,7 @@
       AVERAGE_LINES.forEach(function (line) {
         var values = s.averages[line.key];
         if (!values || values.length !== s.closes.length) { return; }
+        if (values.every(function (v) { return v === null; })) { return; }  // no value yet: no line, no legend entry
         traces.push({
           x: axis.x, y: values, mode: "lines", name: line.name, connectgaps: false,
           line: { color: line.colour, width: 1.4, dash: line.dash },
@@ -60,13 +61,15 @@
         marker: { color: PAPER, size: 10, line: { color: NAVY, width: 2 } }, hovertemplate: "%{y:.2f}<extra>Today</extra>"
       });
     }
+    // The legend sits above the plot (anchored at its bottom edge, so Plotly makes room for it): at phone width
+    // it wraps to several rows and must not cover the data (#67 review).
     Plotly.newPlot(el, traces, {
-      height: 300, margin: { l: 56, r: 20, t: 10, b: 44 }, hovermode: "x unified",
+      height: 320, margin: { l: 56, r: 20, t: 10, b: 44 }, hovermode: "x unified",
       paper_bgcolor: PAPER, plot_bgcolor: PAPER,
       font: { family: "'Inter', system-ui, sans-serif", color: MUTED, size: 12 },
       xaxis: { title: axis.title, gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED },
       yaxis: { title: "Price", gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED },
-      legend: { orientation: "h", y: 1.12, font: { color: BODY } }
+      legend: { orientation: "h", x: 0, xanchor: "left", y: 1.02, yanchor: "bottom", font: { color: BODY } }
     }, { responsive: true, displaylogo: false });
   }
 

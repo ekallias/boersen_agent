@@ -65,8 +65,10 @@ def price_svg(closes, stops, *, dates=None, today=None, colour=NAVY, w=230, h=54
     left, right = (46, 66) if big else (34, 48)
     top, bottom = (22, 22) if big else (6, 15)
     ahead = 2 if today is not None else 0
+    # an average with no value yet (less history than its window) is not drawn and gets no legend entry
     avgs = {k: v for k, v in (averages or {}).items()
-            if w >= AVERAGES_MIN_WIDTH and k in ("ma10", "ma39") and len(v) == n}
+            if w >= AVERAGES_MIN_WIDTH and k in ("ma10", "ma39") and len(v) == n
+            and any(x is not None for x in v)}
     if avgs and not big:
         top = 16  # room for the legend line above the plot
     values = list(closes) + list(stops) + ([today] if today is not None else [])

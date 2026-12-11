@@ -26,6 +26,8 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 PENDING_SECONDS = 15 * 60
 CSRF_MESSAGE = "This form is out of date or was not sent from this page. Reload the page and try again."
+CORRECTION_TOKEN_MESSAGE = ("This review is for a correction of a recorded buy, so nothing was saved here. "
+                            "Use the Save button of that correction review.")
 BUSY_MESSAGE = "The database is locked by another program. Nothing was saved; try again in a moment."
 WRITE_MESSAGE = "The database could not be written. Nothing was saved."
 NO_DB_MESSAGE = "There is no database yet, so nothing can be recorded. Nothing was saved."
@@ -95,6 +97,12 @@ def _message(e: Exception) -> str:
     field = getattr(e, "field", "")
     reason = getattr(e, "reason", None) or str(e)
     return f"{LABELS[field]}: {reason}" if field in LABELS else reason
+
+
+def _correction_token_page(request: Request, token: str, data: dict):
+    """A correction token sent to the record save: refused, and the token stays usable for its own Save (#110)."""
+    _pending(request).restore(token, data)
+    return pages._page(request, "trade_error.html", "Trades", status_code=400, message=CORRECTION_TOKEN_MESSAGE)
 
 
 def _busy_page(request: Request, status: int = 409):
@@ -221,6 +229,8 @@ async def record_save(request: Request):
     data = _pending(request).take(token) if token else None
     if data is None:
         return RedirectResponse("/trades?notice=already", status_code=303)
+    if data.get("edit_id") is not None:
+        return _correction_token_page(request, token, data)
     try:
         store = Store.open_existing(request.app.state.cfg.db_path)
     except FileNotFoundError:

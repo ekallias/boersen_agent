@@ -159,24 +159,25 @@ class DistanceToStopTests(PositionsTestCase):
     def rows(self):
         return {r["name"]: r for r in self.client.get("/api/positions").json()["rows"]}
 
-    def page_cells(self, name):
-        """The last two cells (Stop, Distance to stop) of one security's row on the Positions page."""
+    def page_to_stop(self, name):
+        """The To stop cell of one security's row on the Positions page, as text (the stop price is not on the table)."""
         html = self.client.get("/positions").text
-        row = next(r for r in html.split("<tr>") if f">{name}</a>" in r)
-        return re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)[-2:]
+        row = next(r for r in html.split("<tr") if f">{name}</a>" in r)
+        cell = re.search(r'<td class="num c-stop"[^>]*>(.*?)</td>', row, re.S).group(1)
+        return re.sub(r"<[^>]+>", "", cell)
 
     def test_holding_without_an_action_card_has_stop_and_distance(self):
         self.seed_snapshot()  # no chart inputs at all, as for a holding without a card
         self.save_live({"LU0000000002": {"stop": 45.5, "dist_to_stop_pct": 9.89}})
         row = self.rows()["Testfonds"]
         self.assertEqual((row["stop"], row["dist_to_stop_pct"]), (45.5, 9.89))
-        self.assertEqual(self.page_cells("Testfonds"), ["45.50", "9.9 %"])
+        self.assertEqual(self.page_to_stop("Testfonds"), "9.9\u2009%")  # caution band
 
     def test_distance_of_exactly_zero_is_not_unknown(self):
         self.seed_snapshot()
         self.save_live({"DE0000000001": {"stop": 50.0, "dist_to_stop_pct": 0.0}})
         self.assertEqual(self.rows()["Beispiel AG"]["dist_to_stop_pct"], 0.0)
-        self.assertEqual(self.page_cells("Beispiel AG"), ["50.00", "0.0 %"])
+        self.assertEqual(self.page_to_stop("Beispiel AG"), "Near · 0.0\u2009%")
         daily = self.client.get(f"/api/daily/{ws.DAILY_DATE}").json()
         self.assertEqual(daily["calls"][0]["dist_to_stop_pct"], 0.0)
 
@@ -187,7 +188,7 @@ class DistanceToStopTests(PositionsTestCase):
         for name in ("Beispiel AG", "Testfonds", "Cash EUR"):
             self.assertIsNone(rows[name]["stop"], name)
             self.assertIsNone(rows[name]["dist_to_stop_pct"], name)
-            self.assertEqual(self.page_cells(name), [DASH, DASH], name)
+            self.assertEqual(self.page_to_stop(name), "–", name)
         daily = self.client.get(f"/api/daily/{ws.DAILY_DATE}").json()
         self.assertIsNone(daily["calls"][0]["dist_to_stop_pct"])
 
@@ -224,13 +225,13 @@ class PositionsPageTests(PositionsTestCase):
     def test_page_shows_the_isin_next_to_the_name(self):
         self.seed_snapshot()
         text = self.client.get("/positions").text
-        self.assertIn('<span class="muted">DE0000000001</span>', text)
+        self.assertIn('<span class="muted">Stock · DE0000000001</span>', text)
 
     def test_asset_page_filters_and_unknown_value_shows_all(self):
         self.seed_snapshot()
         only_bonds = self.client.get("/positions?asset=bond").text
         self.assertIn("Testanleihe", only_bonds)
-        self.assertNotIn("Beispiel AG", only_bonds)
+        self.assertNotIn('href="/securities/DE0000000001"', only_bonds)  # the figures name the largest weight
         everything = self.client.get("/positions?asset=gold").text
         self.assertIn("Beispiel AG", everything)
 

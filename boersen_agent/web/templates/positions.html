@@ -10,32 +10,64 @@
 {% endif %}
 {% for n in p.notes %}<p class="{{ 'incomplete' if n.startswith('Incomplete') else 'muted' }}">{{ n | dates_in_text }}</p>{% endfor %}
 
-<p>
-  <a href="/positions" {% if not asset %}style="font-weight:600"{% endif %}>All</a>
-  {% for c in classes %}
-  · <a href="/positions?asset={{ c }}" {% if asset == c %}style="font-weight:600"{% endif %}>{{ c | label }}</a>
+{% set summ = p.summary %}
+{% set lw = summ.largest_weight %}
+{% set ns = summ.nearest_stop %}
+{% set co = summ.calls_open %}
+<div class="figures positions-figures">
+  <div class="fig">
+    <div class="label">Total</div>
+    {% if not p.as_of %}<div class="value">{{ none | money_rounded }}</div>
+    {% elif p.total_eur is none %}<div class="value incomplete-value">incomplete</div>
+    {% else %}<div class="value">{{ p.total_eur | money_rounded }}</div>{% endif %}
+    <div class="sub muted">{{ summ.positions }} position{{ '' if summ.positions == 1 else 's' }}{% if p.as_of and p.total_eur is none and p.known_total_eur is not none %}, partial {{ p.known_total_eur | money_rounded }}{% endif %}</div>
+  </div>
+  <div class="fig">
+    <div class="label">Largest weight</div>
+    <div class="value">{{ (lw.weight_pct if lw else none) | pct }}</div>
+    <div class="sub muted">{{ lw.name if lw else "No weights yet" }}</div>
+  </div>
+  <div class="fig">
+    <div class="label">Nearest stop</div>
+    <div class="value{% if ns and (ns.dist_to_stop_pct | stop_zone) == 'near' %} stop-near{% endif %}">{{ (ns.dist_to_stop_pct if ns else none) | pct }}</div>
+    <div class="sub muted">{% if ns %}{{ ns.name }}{% else %}No stop price yet{% endif %}</div>
+  </div>
+  <div class="fig">
+    <div class="label">Calls open</div>
+    <div class="value">{{ co.values() | sum }}</div>
+    <div class="sub muted">{{ co.SELL }} sell · {{ co.REDUCE }} reduce · {{ co.REVIEW }} review · {{ co.BUY }} buy</div>
+  </div>
+</div>
+
+<nav class="segment" aria-label="Asset class">
+  {% for f in filters %}
+  <a href="{{ '/positions?asset=' ~ f.asset if f.asset else '/positions' }}"{% if f.selected %} class="selected" aria-current="page"{% elif f.count == 0 %} class="zero"{% endif %}>{{ f.label }} <span class="count{% if f.count == 0 %} zero{% endif %}">{{ f.count }}</span></a>
   {% endfor %}
-</p>
+</nav>
 
 {% if p.rows %}
-<div class="table-wrap"><table>
-  <tr><th>Security</th><th>Asset</th><th class="num">Value</th><th class="num">Weight</th><th class="num">P&amp;L</th><th>Call</th><th class="num">Confidence</th><th class="num">Stop</th><th class="num">Distance to stop</th></tr>
+<div class="table-wrap positions-wrap"><table class="positions">
+  <thead><tr><th scope="col">Security</th><th scope="col" class="num">Value EUR</th><th scope="col" class="num">Weight</th><th scope="col" class="num">P&amp;L</th><th scope="col">Call</th><th scope="col" class="num">To stop</th></tr></thead>
+  <tbody>
   {% for r in p.rows %}
-  <tr>
-    <td><a href="/securities/{{ r.key }}">{{ r.name }}</a>{% if r.isin %} <span class="muted">{{ r.isin }}</span>{% endif %}</td>
-    <td>{{ r.asset | label }}</td>
-    <td class="num">{{ r.value_eur | money }}</td>
-    <td class="num">{{ r.weight_pct | pct }}</td>
-    <td class="num{% if r.pnl_pct is not none and r.pnl_pct > 0 %} up{% elif r.pnl_pct is not none and r.pnl_pct < 0 %} down{% endif %}">{{ r.pnl_pct | signed_pct }}</td>
-    <td>{{ badge(r.action) }}</td>
-    <td class="num">{{ r.confidence | number(0) }}</td>
-    <td class="num">{{ r.stop | number }}</td>
-    <td class="num">{{ r.dist_to_stop_pct | pct }}</td>
+  <tr{% if r.action == "SELL" %} class="sell"{% endif %}>
+    <td class="c-security"><a href="/securities/{{ r.key }}">{{ r.name }}</a><br><span class="muted">{{ r.asset | label }}{% if r.isin %} · {{ r.isin }}{% endif %}</span></td>
+    <td class="num c-value">{{ r.value_eur | money }}</td>
+    <td class="num c-weight" data-label="Weight">{% if r.weight_pct is not none %}<span class="weight-num">{{ r.weight_pct | pct }}</span> <progress class="weight-bar" max="100" value="{{ r.weight_pct }}">{{ r.weight_pct | pct }}</progress>{% else %}{{ r.weight_pct | pct }}{% endif %}</td>
+    <td class="num c-pnl{% if r.pnl_pct is not none and r.pnl_pct > 0 %} up{% elif r.pnl_pct is not none and r.pnl_pct < 0 %} down{% endif %}">{{ r.pnl_pct | signed_pct }}</td>
+    <td class="c-call">{% if r.action %}{{ badge(r.action) }}{% else %}<span class="muted">No call</span>{% endif %}</td>
+    <td class="num c-stop" data-label="Stop distance">{% set zone = r.dist_to_stop_pct | stop_zone %}{% if zone == "near" %}<span class="stop-near">Near · {{ r.dist_to_stop_pct | pct }}</span>{% elif zone == "caution" %}<span class="stop-caution">{{ r.dist_to_stop_pct | pct }}</span>{% else %}{{ r.dist_to_stop_pct | pct }}{% endif %}</td>
   </tr>
   {% endfor %}
+  </tbody>
 </table></div>
+{% elif asset %}
+<div class="empty">
+  <p class="title">No {{ asset | label | lower }} positions</p>
+  <p><a href="/positions">Show all positions</a></p>
+</div>
 {% else %}
-<p class="muted">No positions{% if asset %} in this class{% endif %}.</p>
+<p class="muted">No positions.</p>
 {% endif %}
 
 <h2>Strategy</h2>

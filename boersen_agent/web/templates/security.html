@@ -10,6 +10,7 @@
   <p>{% if s.call.action %}{{ badge(s.call.action) }}{% else %}<strong>No call</strong>{% endif %}
   {% if s.call.confidence is not none %}<span class="muted">confidence {{ s.call.confidence | number(0) }}</span>{% endif %}
   {% if s.call.source == "rules" %}<span class="muted">rules only (no AI call in {{ s.run.run_date | date_short }} {{ s.run.scope }})</span>{% endif %}</p>
+  <p><span class="muted">Stop price</span> {{ s.call.stop | number }}{% if s.call.dist_to_stop_pct is not none %} <span class="muted">· {{ s.call.dist_to_stop_pct | pct }} to stop</span>{% endif %}</p>
   {% if s.call.rule_action %}<p class="muted">Rules said {{ s.call.rule_action | label }}{% if s.call.rule_agreement %} ({{ s.call.rule_agreement | label }}){% endif %}</p>{% endif %}
   {% if s.call.rationale %}<p>{{ s.call.rationale }}</p>{% endif %}
   {% if s.call.override_reason %}<p class="muted">Override: {{ s.call.override_reason }}</p>{% endif %}

@@ -88,18 +88,28 @@
 </table></div>
 <p class="muted">The funds' stock share counts at {{ (diversified_weight * 100) | pct }} in the stocks bucket, so the actual column can add up to more than 100 %.</p>
 
-<h2>Strategy what-if</h2>
-<p class="muted">Display only: nothing is saved. Stocks, bonds and cash must add up to 100.</p>
-<form method="get" action="/positions" style="display:flex;gap:12px;align-items:end;flex-wrap:wrap">
-  <label>Stocks % <input name="stocks" value="{{ inputs.stocks }}" inputmode="decimal" size="6"></label>
-  <label>Bonds % <input name="bonds" value="{{ inputs.bonds }}" inputmode="decimal" size="6"></label>
-  <label>Cash % <input name="cash" value="{{ inputs.cash }}" inputmode="decimal" size="6"></label>
-  <button type="submit">Compare</button>
+<h2 id="what-if">Strategy what-if</h2>
+<p class="muted">Display only: nothing is saved. Stocks, bonds and cash must add up to 100 %.</p>
+<form method="get" action="/positions#what-if" class="whatif-form" novalidate>
+  {% for name, text in [("stocks", "Stocks"), ("bonds", "Bonds"), ("cash", "Cash")] %}
+  {% set err = whatif_errors.get(name) %}
+  <div class="whatif-field">
+    <label for="whatif-{{ name }}">{{ text }}</label>
+    <span class="input-group">
+      <input id="whatif-{{ name }}" name="{{ name }}" value="{{ inputs[name] }}" inputmode="decimal" size="6"
+        {% if err or whatif_total_error %}aria-invalid="true"{% endif %}
+        {% if err %}aria-describedby="whatif-{{ name }}-error"{% elif whatif_total_error %}aria-describedby="whatif-total-error"{% endif %}>
+      <span class="input-suffix" aria-hidden="true">%</span>
+    </span>
+    {% if err %}<span id="whatif-{{ name }}-error" class="error">{{ err }}</span>{% endif %}
+  </div>
+  {% endfor %}
+  <button type="submit" class="btn-primary">Compare</button>
+  {% if whatif_total_error %}<p id="whatif-total-error" class="error whatif-total">{{ whatif_total_error }}</p>{% endif %}
 </form>
-{% if whatif_error %}<p class="error">{{ whatif_error }}</p>{% endif %}
 {% if whatif %}
 <div class="table-wrap"><table>
-  <tr><th>Class</th><th class="num">Actual</th><th class="num">What-if</th><th class="num">Change</th></tr>
+  <tr><th>Class</th><th class="num">Actual</th><th class="num">Target</th><th class="num">Change</th></tr>
   {% for c in ["stocks", "bonds", "cash", "funds"] %}
   <tr>
     <td>{{ c | label }}</td>

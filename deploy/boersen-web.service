@@ -10,7 +10,7 @@
 #   BOERSEN_WEB_COOKIE_SECURE=1                 (optional switch; OFF by default. Set it to 1 only once the
 #                                                HTTPS reverse proxy is in place. With it on, sign-in over
 #                                                plain HTTP does not work, because the browser drops the cookie.)
-# Replace the paths below with the real checkout and virtualenv on the host.
+# The paths below are this host's (checkout /mnt/boersen_agent, environment /mnt/boersen_agent/.venv); on another host, change them, and make ReadWritePaths name the data folder from config.toml (by default data in the checkout).
 
 [Unit]
 Description=Börsen Agent web view (LAN only; writes only the Settings and trade forms)
@@ -19,9 +19,9 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/boersen_agent
+WorkingDirectory=/mnt/boersen_agent
 EnvironmentFile=%h/.config/boersen-web.env
-ExecStart=%h/boersen-venv/bin/python -m boersen_agent.web serve --config config.toml --host ${BOERSEN_WEB_HOST} --port 8080
+ExecStart=/mnt/boersen_agent/.venv/bin/python -m boersen_agent.web serve --config config.toml --host ${BOERSEN_WEB_HOST} --port 8080
 Restart=on-failure
 RestartSec=10
 # Hardening: the web view reads agent.db and the reports folder; it writes only web-settings.toml and, through the
@@ -30,7 +30,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=%h/boersen_agent/data
+ReadWritePaths=/mnt/boersen_agent/data
 
 [Install]
 WantedBy=default.target

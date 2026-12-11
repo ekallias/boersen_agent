@@ -188,6 +188,17 @@ progress.weight-bar::-webkit-progress-bar { background: var(--rule); }
 progress.weight-bar::-webkit-progress-value { background: var(--ink); }
 progress.weight-bar::-moz-progress-bar { background: var(--ink); }
 
+/* Strategy bars (#77): one row per bucket. The bar is decoration (aria-hidden); the Actual, Target and Status cells
+   carry the numbers and the words. Colours: the navy link ink for the share, the amber tick for the target. */
+table.strategy .c-bar { width: 40%; min-width: 96px; }
+.bar { position: relative; display: block; height: 10px; background: var(--rule); }
+.bar-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--link); }
+.bar-tick { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1px; background: var(--amber); }
+table.strategy .c-status { white-space: nowrap; color: var(--ink); }
+table.strategy tbody th { font-size: 14px; font-weight: 400; letter-spacing: 0; text-transform: none;
+  color: var(--ink); border-bottom: 1px solid var(--rule); padding: 7px 12px 7px 0; vertical-align: top; }
+.cell-label { display: none; }
+
 @media (max-width: 640px) {
   /* Phone: row 1 brand and Sign out, row 2 the navigation on one line (scrolls inside its row if it must). */
   header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 16px;
@@ -238,6 +249,21 @@ progress.weight-bar::-moz-progress-bar { background: var(--ink); }
     color: var(--muted); font-size: 12px; }
   table.positions .c-value, table.positions .c-pnl, table.positions .c-weight { text-align: right; }
   .table-wrap { overflow-x: auto; max-width: 100%; }
+  /* Strategy (#77): each bucket is a card. Line 1 bucket and status, line 2 the bar, line 3 actual and target.
+     The column headers stay for screen readers only. */
+  table.strategy thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+    white-space: nowrap; }
+  table.strategy, table.strategy tbody { display: block; width: 100%; }
+  table.strategy tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px;
+    padding: 10px 0; border-bottom: 1px solid var(--rule); }
+  table.strategy th, table.strategy td { display: block; padding: 0; border: 0; min-width: 0; }
+  table.strategy tbody th { border: 0; padding: 0; }
+  table.strategy .c-bucket { grid-column: 1; grid-row: 1; justify-self: start; }
+  table.strategy .c-status { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; }
+  table.strategy .c-bar { grid-column: 1 / -1; grid-row: 2; width: auto; min-width: 0; }
+  table.strategy .c-actual { grid-column: 1; grid-row: 3; justify-self: start; text-align: left; }
+  table.strategy .c-target { grid-column: 2; grid-row: 3; justify-self: end; text-align: right; }
+  table.strategy .cell-label { display: inline; color: var(--muted); font-size: 12px; }
   button, .btn-primary, .btn-secondary, input, select, .input { height: 44px; }
 }
 

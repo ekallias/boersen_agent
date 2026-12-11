@@ -245,7 +245,10 @@ class PositionsPageTests(PositionsTestCase):
     def target_cells(self, text):
         """Target cell of each bucket in the Strategy table, keyed by bucket name."""
         cells = {}
-        for bucket, target in re.findall(r"<tr>\s*<td>([^<]+)</td>\s*<td[^>]*>.*?</td>\s*<td[^>]*>(.*?)</td>", text, re.S):
+        rows = re.findall(r"<tr>\s*<th[^>]*>([^<]+)</th>\s*<td[^>]*>.*?</td>\s*<td[^>]*>.*?</td>\s*<td[^>]*>(.*?)</td>",
+                          text, re.S)
+        for bucket, target in rows:
+            target = re.sub(r'<span class="cell-label"[^>]*>.*?</span>', "", target)  # the hidden "Target" word
             cells.setdefault(bucket, target)  # the Strategy table comes first; the what-if table follows
         return cells
 

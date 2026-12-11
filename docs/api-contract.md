@@ -104,6 +104,8 @@ Request `{"password": string}`. `200 {"ok": true}` and sets the cookie; `401 una
   as_of: string                     // timestamp of the latest run
   daily:  { run_date, headline, summary, market_view: {stance, confidence, reasoning} } | null
   issue:  { issue_key, issue_date, run_date, headline } | null
+          // headline: null when another issue scope was analysed on the same date (shared date, #93).
+          // The overview page then shows the issue and its link with no headline.
   total_eur: number | null          // null when the latest snapshot has a row with no EUR value (see positions)
   value_history: { date, total_eur: number | null }[]   // snapshots, oldest first; null for a snapshot with such a row
   regime: { key, label, now: State, newsletter: State, diverges: boolean }[]
@@ -142,6 +144,9 @@ Newest first. Without `scope`, both.
 { runs: { scope, run_date, issue_key: string | null, model: string, created_at,
           headline: string, has_chart_inputs: boolean, files: ReportFile[] }[] }
 ```
+Shared date (#93): an issue whose run date has two or more issue scopes is still listed, with its `files`, but with
+`headline: ""`, `model: null` and `created_at: null`, because the stored analysis belongs to another issue. With one
+issue scope on the date, the entry is the same as before. The same shared-date test is used by the issue page (#87).
 
 ### `GET /api/daily/{run_date}`
 `404 not_found` if no daily run for that date.

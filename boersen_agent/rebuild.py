@@ -79,7 +79,10 @@ def rebuild_issue_charts(cfg, store, market_provider, issue_key: str | None = No
         raise ValueError(f"chart inputs of {issue_key} ({run_date}) are already stored. To replace them, back up "
                          f"the database file, then run `rebuild-charts {issue_key} --force`")
 
-    saved = store.analysis(run_date, "issue")
+    # Analyses are stored per date, not per issue: when another issue was analysed on this date, the stored one
+    # may be that issue's. Then it is ignored completely, its run time included, as on the issue page (#103).
+    shared = any(s != scope for s in store.issue_scopes_on(run_date))
+    saved = None if shared else store.analysis(run_date, "issue")
     analysis = Analysis(saved["data"], saved["model"], {}) if saved else None
     if saved:
         asof = datetime.fromisoformat(saved["created_at"])
@@ -110,7 +113,10 @@ def rebuild_issue_charts(cfg, store, market_provider, issue_key: str | None = No
     notes = agent.notes + market.errors + state.notes
     notes += [f"no cached prices for {s.name} ({s.symbol})" for s in suggestions
               if s.symbol and not market.history(s.symbol)]
-    if saved is None:
+    if shared:
+        notes.append(f"another issue was analysed on {run_date}: its analysis is not used, "
+                     "charts follow the rule labels only")
+    elif saved is None:
         notes.append("no saved analysis for this run: charts follow the rule labels only")
     if share is None:
         notes.append("no portfolio snapshot of the run date: the charts carry no stock share")

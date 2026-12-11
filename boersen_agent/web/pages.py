@@ -6,6 +6,7 @@ import math
 from functools import lru_cache
 from html import escape
 from pathlib import Path
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -282,13 +283,51 @@ def security_page(key: str, request: Request, store: ReadOnlyStore = Depends(_st
     return _page(request, "security.html", data["call"]["name"], s=data)
 
 
+STOCKS_PAGE_SIZE = 50
+
+
+def _stocks_paging(total: int, raw_page: str | None, q: str, list_name: str | None) -> dict:
+    """Paging of the stocks list (#79). A page that is not a number or below 1 shows page 1; above the last
+    page it shows the last. Links keep the search and the list. Gaps in the page numbers are None."""
+    last = max(1, math.ceil(total / STOCKS_PAGE_SIZE))
+    try:
+        wanted = int(raw_page) if raw_page is not None else 1
+    except ValueError:
+        wanted = 1
+    page = min(max(wanted, 1), last)
+
+    def href(number: int) -> str:
+        params = {}
+        if q:
+            params["q"] = q
+        if list_name:
+            params["list"] = list_name
+        params["page"] = number
+        return "/stocks?" + urlencode(params)
+
+    numbers = sorted({1, last} | {n for n in range(page - 2, page + 3) if 1 <= n <= last})
+    window, before = [], 0
+    for number in numbers:
+        if number - before > 1:
+            window.append(None)
+        window.append({"number": number, "href": href(number), "current": number == page})
+        before = number
+    start = (page - 1) * STOCKS_PAGE_SIZE
+    return {"page": page, "last": last, "start": start,
+            "end": min(start + STOCKS_PAGE_SIZE, total), "total": total,
+            "prev": href(page - 1) if page > 1 else None,
+            "next": href(page + 1) if page < last else None, "window": window}
+
+
 @router.get("/stocks", response_class=HTMLResponse)
 def stocks_page(request: Request, q: str | None = None, list_name: str | None = Query(None, alias="list"),
-                store: ReadOnlyStore = Depends(_store)):
+                page: str | None = None, store: ReadOnlyStore = Depends(_store)):
     if not _authed(request):
         return RedirectResponse("/login", status_code=303)
     data = api.stocks_payload(store, q, list_name)
-    return _page(request, "stocks.html", "Stocks", s=data)
+    paging = _stocks_paging(len(data["items"]), page, data["q"], data["list"])
+    shown = data["items"][paging["start"]:paging["end"]]
+    return _page(request, "stocks.html", "Stocks", s=data, shown=shown, paging=paging)
 
 
 @router.get("/stocks/{key}", response_class=HTMLResponse)

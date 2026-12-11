@@ -3,20 +3,45 @@
 {% block content %}
 <h1>Stocks</h1>
 {% if s.issue_key %}
-<p class="muted">Latest issue {{ s.issue_key }} ({{ s.issue_date | date_short }}) · {{ s["items"]|length }} shown</p>
-<form method="get" action="/stocks" style="margin: 0 0 16px">
-  <input type="search" name="q" value="{{ s.q }}" placeholder="Name or ISIN" aria-label="Name or ISIN">
-  <select name="list" aria-label="List">
-    <option value="">All lists</option>
-    {% for o in s.list_options %}<option value="{{ o.value }}" {% if o.value == s.list %}selected{% endif %}>{{ o.label }}</option>{% endfor %}
-  </select>
+<p class="muted">Latest issue {{ s.issue_key }} ({{ s.issue_date | date_short }}) · {{ paging.total }} stock{{ "" if paging.total == 1 else "s" }}</p>
+<form method="get" action="/stocks" class="stock-search">
+  <div class="field">
+    <label for="stock-q">Name or ISIN</label>
+    <input id="stock-q" type="search" name="q" value="{{ s.q }}">
+  </div>
+  <div class="field">
+    <label for="stock-list">List</label>
+    <select id="stock-list" name="list">
+      <option value="">All lists</option>
+      {% for o in s.list_options %}<option value="{{ o.value }}" {% if o.value == s.list %}selected{% endif %}>{{ o.label }}</option>{% endfor %}
+    </select>
+  </div>
   <button type="submit">Filter</button>
 </form>
-{% if s["items"] %}
-<div class="table-wrap"><table>
-  <tr><th>Name</th><th>ISIN</th><th>Sector</th><th>Lists</th></tr>
-  {% for i in s["items"] %}<tr><td><a href="/stocks/{{ i.key | urlencode }}">{{ i.name }}</a></td><td>{{ i.isin | plain }}</td><td>{{ i.sector | plain }}</td><td>{{ i.lists | map("label") | join(", ") }}</td></tr>{% endfor %}
+{% if shown %}
+<div class="table-wrap"><table class="stocks">
+  <thead><tr><th scope="col">Name</th><th scope="col">ISIN</th><th scope="col">Sector</th><th scope="col">Lists</th></tr></thead>
+  <tbody>
+  {% for i in shown %}
+  <tr>
+    <td class="c-name"><a href="/stocks/{{ i.key | urlencode }}">{{ i.name }}</a></td>
+    <td class="c-isin"><span class="cell-label" aria-hidden="true">ISIN </span>{% if i.isin %}{{ i.isin }}{% else %}<span class="muted">not in data</span>{% endif %}</td>
+    <td class="c-sector"><span class="cell-label" aria-hidden="true">Sector </span>{{ i.sector | plain }}</td>
+    <td class="c-lists"><span class="cell-label" aria-hidden="true">Lists </span>{{ (i.lists | map("label") | join(", ")) | plain }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
 </table></div>
+<nav class="pager" aria-label="Pages of stocks">
+  <span class="pager-range">{{ paging.start + 1 }}–{{ paging.end }} of {{ paging.total }}</span>
+  {% if paging.prev %}<a href="{{ paging.prev }}">Previous</a>{% else %}<span class="muted">Previous</span>{% endif %}
+  {% for w in paging.window %}{% if w is none %}<span class="pager-gap" aria-hidden="true">…</span>{% elif w.current %}<span class="pager-current" aria-current="page">{{ w.number }}</span>{% else %}<a href="{{ w.href }}">{{ w.number }}</a>{% endif %}{% endfor %}
+  {% if paging.next %}<a href="{{ paging.next }}">Next</a>{% else %}<span class="muted">Next</span>{% endif %}
+</nav>
+{% elif s.q %}
+<p class="muted">No stocks match “{{ s.q }}”. <a href="{% if s.list %}/stocks?list={{ s.list | urlencode }}{% else %}/stocks{% endif %}">Clear search</a></p>
+{% elif s.list %}
+<p class="muted">No stocks in this list. <a href="/stocks">Clear filter</a></p>
 {% else %}<p class="muted">No stock matches.</p>{% endif %}
 {% else %}<p class="muted">No newsletter issue has been ingested yet.</p>{% endif %}
 {% endblock %}

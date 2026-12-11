@@ -43,10 +43,16 @@ def _reports(request: Request) -> Path:
     return Path(request.app.state.cfg.reports_dir)
 
 
+# The sign-in page's wording (#80). The JSON API keeps its own messages (api.do_login).
+LOGIN_WRONG_PASSWORD = "That password did not work. Try again."
+
+
 @router.get("/login", response_class=HTMLResponse)
 def login_form(request: Request):
+    signed_out = request.query_params.get("signed_out") == "1"
     return templates.TemplateResponse(request, "login.html", {"title": "Sign in", "authenticated": False,
-                                                              "error": None})
+                                                              "error": None, "invalid": False,
+                                                              "signed_out": signed_out})
 
 
 @router.post("/login", response_class=HTMLResponse)
@@ -55,8 +61,11 @@ def login_submit(request: Request, password: str = Form(...)):
     try:
         token = api.do_login(request.app.state, ip, password)
     except api.ApiError as e:
+        wrong = e.code == "unauthorized"
         return templates.TemplateResponse(request, "login.html",
-                                          {"title": "Sign in", "authenticated": False, "error": e.message},
+                                          {"title": "Sign in", "authenticated": False,
+                                           "error": LOGIN_WRONG_PASSWORD if wrong else e.message,
+                                           "invalid": wrong, "signed_out": False},
                                           status_code=e.status)
     response = RedirectResponse("/", status_code=303)
     auth.set_session_cookie(response, token, secure=request.app.state.cookie_secure)
@@ -65,7 +74,7 @@ def login_submit(request: Request, password: str = Form(...)):
 
 @router.post("/logout")
 def logout_submit():
-    response = RedirectResponse("/login", status_code=303)
+    response = RedirectResponse("/login?signed_out=1", status_code=303)
     response.delete_cookie(auth.COOKIE, path="/")
     return response
 

@@ -77,6 +77,7 @@ class FindingTests(CheckTestCase):
         code, out = self.run_check()
         self.assertEqual(code, 1, out)
         self.assertIn('[R2] holding in dispo: holding "Muster Vz" (preference), dispo has "Muster" (ordinary)', out)
+        self.assertIn("seen in: suggestions 2026-11-05 daily; dispo 2026-22", out)
         self.assertIn("Findings per rule: R1 0, R2 1, R3 0", out.splitlines()[-1])
 
     def test_r3_same_symbol_for_both_classes_is_reported(self):
@@ -179,6 +180,97 @@ class ReadOnlyAndErrorTests(CheckTestCase):
         code, out = self.run_check()
         self.assertEqual(code, 2)
         self.assertIn("Could not read 1 stored row(s) in snapshots", out)
+
+
+class DirectionTests(CheckTestCase):
+    def save_items(self, *items):
+        """Several suggestions in one run: save_suggestions replaces the whole run and scope."""
+        self.store.save_suggestions("2026-11-05", "daily", [
+            {"action": "BUY", "confidence": 60, **item} for item in items])
+
+    def test_opposite_r1_mix_ups_are_two_findings(self):
+        self.save_items(
+            {"key": ISIN_PREF, "name": "Muster Vz", "universe": {"name": "Muster"}},
+            {"key": ISIN_ORD, "name": "Muster", "universe": {"name": "Muster Vz"}})
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn('"Muster Vz" (preference) matched to stock list "Muster" (ordinary)', out)
+        self.assertIn('"Muster" (ordinary) matched to stock list "Muster Vz" (preference)', out)
+        self.assertEqual(out.splitlines()[-1], "Findings per rule: R1 2, R2 0, R3 0")
+
+    def test_opposite_r2_mix_ups_are_two_findings_each_with_its_dispo_issue_key(self):
+        isin_ord_holding, isin_pref_dispo = "DE0000000010", "DE0000000011"
+        self.save_items(
+            {"key": ISIN_PREF, "name": "Muster Vz", "in_portfolio": True, "newsletter_rec": "K"},
+            {"key": isin_ord_holding, "name": "Muster", "in_portfolio": True, "newsletter_rec": "K"})
+        self.sql("INSERT INTO dispo (issue_key, isin, name) VALUES (?,?,?)", ("2026-22", ISIN_ORD, "Muster"))
+        self.sql("INSERT INTO dispo (issue_key, isin, name) VALUES (?,?,?)",
+                 ("2026-23", isin_pref_dispo, "Muster Vz"))
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn('holding "Muster Vz" (preference), dispo has "Muster" (ordinary)', out)
+        self.assertIn('holding "Muster" (ordinary), dispo has "Muster Vz" (preference)', out)
+        self.assertIn("dispo 2026-22", out)
+        self.assertIn("dispo 2026-23", out)
+        self.assertEqual(out.splitlines()[-1], "Findings per rule: R1 0, R2 2, R3 0")
+
+    def test_r3_takes_sources_from_symbols_and_transactions(self):
+        self.sql("INSERT INTO symbols (isin, name, symbol, currency, source, verified) VALUES (?,?,?,?,?,?)",
+                 (ISIN_ORD, "Muster", "MUS.DE", "EUR", "user", 1))
+        self.sql("INSERT INTO transactions (date, kind, isin, symbol, name, quantity, price, currency, asset) "
+                 "VALUES (?,?,?,?,?,?,?,?,?)",
+                 ("2026-10-01", "buy", ISIN_PREF, "MUS.DE", "Muster Vz", 10, 5, "EUR", "stock"))
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("seen in: symbols DE0000000008 (symbol MUS.DE); transactions 2026-10-01 (symbol MUS.DE)", out)
+        self.assertEqual(out.splitlines()[-1], "Findings per rule: R1 0, R2 0, R3 1")
+
+    def test_one_symbol_shared_by_two_different_companies_is_not_reported(self):
+        self.store.set_name_symbol("muster", "Muster", "SHR.DE", "user", True)
+        self.store.set_name_symbol("other vz", "Other Vz", "SHR.DE", "user", True)
+        code, out = self.run_check()
+        self.assertEqual(code, 0, out)
+
+    def test_path_with_hash_question_mark_and_percent_is_opened_as_given(self):
+        folder = self.root / "a#b?c%d"
+        folder.mkdir()
+        db = folder / "agent.db"
+        store = Store(db)
+        store.save_suggestions("2026-11-05", "daily", [{
+            "key": ISIN_PREF, "name": "Muster Vz", "action": "BUY", "confidence": 60,
+            "universe": {"name": "Muster"}}])
+        store.close()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = csc.main(["--db", str(db)])
+        self.assertEqual(code, 1, out.getvalue())
+        self.assertIn("[R1]", out.getvalue())
+
+
+class WrongTypeTests(CheckTestCase):
+    """Valid JSON or a value of the wrong type is counted as unreadable, never a crash or a silent skip."""
+
+    def assert_counted(self, table):
+        code, out = self.run_check()
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"Could not read 1 stored row(s) in {table}", out)
+        self.assertEqual(out.splitlines()[-1], "Findings per rule: R1 0, R2 0, R3 0")
+
+    def test_number_as_stock_list_name_is_counted(self):
+        self.suggestion("2026-11-05", "daily", ISIN_PREF, "Muster Vz", universe={"name": 42})
+        self.assert_counted("suggestions")
+
+    def test_universe_that_is_not_an_object_is_counted(self):
+        self.suggestion("2026-11-05", "daily", ISIN_PREF, "Muster Vz", universe=["Muster"])
+        self.assert_counted("suggestions")
+
+    def test_snapshot_rows_that_are_not_a_list_are_counted(self):
+        self.store.save_snapshot("2026-11-05", 1.0, {"rows": "Muster Vz"})
+        self.assert_counted("snapshots")
+
+    def test_snapshot_row_that_is_not_an_object_is_counted(self):
+        self.store.save_snapshot("2026-11-05", 1.0, {"rows": ["Muster Vz"]})
+        self.assert_counted("snapshots")
 
 
 class OutputTests(CheckTestCase):

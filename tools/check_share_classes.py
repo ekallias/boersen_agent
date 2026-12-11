@@ -74,14 +74,20 @@ def fetch(db, table: str, sql: str, errors: list[str]) -> list[dict]:
         return []
 
 
+def bad_type(value) -> bool:
+    """A stored value that is present but not text (a number or a list where a name should be)."""
+    return value is not None and not isinstance(value, str)
+
+
 class Findings:
-    """Distinct findings: the same pair of names found again in another run is one finding with more sources."""
+    """Distinct findings: the same ordered pair of names found again in another run is one finding with more
+    sources. The direction matters: "A matched to B" and "B matched to A" are two findings."""
 
     def __init__(self):
         self.items: dict[tuple, dict] = {}
 
     def add(self, rule: str, names: list[tuple[str, str]], source: str) -> None:
-        key = (rule, frozenset(names))
+        key = (rule, tuple(names))
         item = self.items.setdefault(key, {"rule": rule, "names": names, "sources": []})
         if source not in item["sources"]:
             item["sources"].append(source)
@@ -106,23 +112,32 @@ def check(db: sqlite3.Connection) -> tuple[Findings, Counter, list[str]]:
     dispo_isins = {r["isin"] for r in dispo if r.get("isin")}
     dispo_by_company: dict[str, list[dict]] = {}
     for r in dispo:
+        if bad_type(r.get("name")):
+            unreadable["dispo"] += 1
+            continue
         if r.get("name") and company(r["name"]):
             dispo_by_company.setdefault(company(r["name"]), []).append(r)
 
     occurrences: dict[str, list[tuple[str, str]]] = {}  # symbol -> [(name, source)]
 
-    def note_symbol(symbol, name, source):
-        if symbol and name and str(symbol).strip():
-            occurrences.setdefault(str(symbol).strip().upper(), []).append((name, source))
+    def note_symbol(symbol, name, source, table):
+        if bad_type(symbol) or bad_type(name):
+            unreadable[table] += 1
+            return
+        if symbol and name and symbol.strip():
+            occurrences.setdefault(symbol.strip().upper(), []).append((name, source))
 
     for r in suggestions:
         detail = load_detail(r["detail"], "suggestions", unreadable)
         if detail is None or not r["name"]:
             continue
-        source = f"suggestions {r['run_date']} {r['scope']}"
-        # R1: stock-list match of another share class.
         universe = detail.get("universe")
         uni_name = universe.get("name") if isinstance(universe, dict) else None
+        if not isinstance(universe, (dict, type(None))) or bad_type(uni_name) or bad_type(r["name"]):
+            unreadable["suggestions"] += 1
+            continue
+        source = f"suggestions {r['run_date']} {r['scope']}"
+        # R1: stock-list match of another share class.
         if uni_name and company(r["name"]) and company(r["name"]) == company(uni_name) \
                 and share_class(r["name"]) != share_class(uni_name):
             findings.add("R1", [(r["name"], share_class(r["name"])), (uni_name, share_class(uni_name))], source)
@@ -130,25 +145,33 @@ def check(db: sqlite3.Connection) -> tuple[Findings, Counter, list[str]]:
         if detail.get("in_portfolio") and detail.get("newsletter_rec") and r["key"] not in dispo_isins:
             for d in dispo_by_company.get(company(r["name"]), []):
                 if share_class(d["name"]) != share_class(r["name"]):
-                    findings.add("R2", [(r["name"], share_class(r["name"])), (d["name"], share_class(d["name"]))],
-                                 source)
+                    names = [(r["name"], share_class(r["name"])), (d["name"], share_class(d["name"]))]
+                    findings.add("R2", names, source)
+                    findings.add("R2", names, f"dispo {d['issue_key']}")
         # R3 input.
-        note_symbol(detail.get("symbol"), r["name"], source)
+        note_symbol(detail.get("symbol"), r["name"], source, "suggestions")
 
     for r in symbols:
-        note_symbol(r.get("symbol"), r.get("name"), f"symbols {r['isin']}")
+        note_symbol(r.get("symbol"), r.get("name"), f"symbols {r['isin']}", "symbols")
     for r in name_symbols:
-        note_symbol(r.get("symbol"), r.get("name") or r.get("name_key"), "name_symbols")
+        note_symbol(r.get("symbol"), r.get("name") or r.get("name_key"), "name_symbols", "name_symbols")
     for r in transactions:
-        note_symbol(r.get("symbol"), r.get("name"), f"transactions {r['date']}")
+        note_symbol(r.get("symbol"), r.get("name"), f"transactions {r['date']}", "transactions")
     for r in snapshots:
         detail = load_detail(r["detail"], "snapshots", unreadable)
         if detail is None:
             continue
         rows = detail.get("rows")
-        for row in rows if isinstance(rows, list) else []:
-            if isinstance(row, dict):
-                note_symbol(row.get("symbol"), row.get("name"), f"snapshots {r['date']}")
+        if rows is None:
+            continue
+        if not isinstance(rows, list):
+            unreadable["snapshots"] += 1
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                unreadable["snapshots"] += 1
+                continue
+            note_symbol(row.get("symbol"), row.get("name"), f"snapshots {r['date']}", "snapshots")
 
     # R3: one symbol, two share classes of one company.
     for symbol, entries in occurrences.items():
@@ -211,7 +234,7 @@ def main(argv=None) -> int:
     for error in errors:
         print(f"Could not read a table: {error}")
     for table, count in sorted(unreadable.items()):
-        print(f"Could not read {count} stored row(s) in {table} (broken JSON); they were not checked.")
+        print(f"Could not read {count} stored row(s) in {table} (broken or wrong type); they were not checked.")
     counts = Counter(item["rule"] for item in findings.sorted_items())
     print(f"Findings per rule: " + ", ".join(f"{rule} {counts.get(rule, 0)}" for rule in RULES))
 

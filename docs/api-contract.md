@@ -197,9 +197,11 @@ the rules value of that run (`source: "rules"`). The rules value is the one the 
 it is never mixed with an AI value. Changing which securities are listed is not part of this rule.
 "rules only" (the `label` of a history row, and the security card's note) is shown on the security page only.
 
-Issue runs: analyses are stored per date, not per issue. An issue run takes the AI call of its date only when it is
-the only issue scope with suggestions on that date. When two or more issue scopes share a date, each of them shows
-its rules value (`source: "rules"`, label "rules only"), so an AI call is never shown for the wrong issue.
+Issue runs: analyses are stored per date, not per issue. The security card and the security History take the AI call
+of an issue run only when it is the only issue scope with suggestions on that date. When two or more issue scopes share
+a date, each of them shows its rules value (`source: "rules"`, label "rules only"), so the security card and History never
+show another issue's AI call. The issue page (`GET /api/issues/{key}`) still reads the shared same-date analysis;
+this is a known limit, tracked in #87.
 
 ### `GET /api/securities/{key}`
 404 when the key has never had a call. `run` is the run the call comes from.

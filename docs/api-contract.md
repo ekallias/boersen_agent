@@ -234,7 +234,7 @@ Newest first. Without `scope`, both. The order is by `run_date`, then by time; `
 On a shared date the issues sort by the time of the date's stored analysis, which is not returned for them. Equal times
 go by issue date, then issue key, newest first.
 ```
-{ runs: { scope, run_date, issue_key: string | null, model: string, created_at,
+{ runs: { scope, run_date, issue_key: string | null, model: string | null, created_at: string | null,
           headline: string, has_chart_inputs: boolean, files: ReportFile[] }[] }
 ```
 Shared date (#93): an issue whose run date has two or more issue scopes is still listed, with its `files`, but with

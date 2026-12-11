@@ -41,8 +41,9 @@ class SecurityApiTests(SecurityTestCase):
         self.assertEqual(body["call"]["name"], "Beispiel AG")
         self.assertEqual(body["call"]["action"], "SELL")
         self.assertEqual(body["run"], {"run_date": ws.DAILY_DATE, "scope": "daily"})
-        self.assertEqual(body["history"], [{"run_date": ws.DAILY_DATE, "scope": "daily",
-                                             "action": "SELL", "confidence": 70}])
+        self.assertEqual(body["history"], [{"run_date": ws.DAILY_DATE, "scope": "daily", "action": "SELL",
+                                             "confidence": 70, "source": "ai", "rules_action": "SELL",
+                                             "rules_confidence": 70, "label": ""}])
         self.assertEqual(body["rule_reasons"], [])
         self.assertIsNone(body["universe"])
 

@@ -44,8 +44,9 @@ Call {                        // one security judgement
   name: string
   isin: string | null
   symbol: string | null
-  action: Action
-  confidence: number          // 0-100
+  action: Action              // the shared rule (below): the AI call of the run, else the rules value
+  confidence: number          // 0-100, from the same source as action
+  source: "ai"|"rules"|null   // "rules" when that run has no AI call for the security; null when neither exists
   rationale: string
   rule_action: Action | null  // what the rule engine said
   rule_agreement: "agrees"|"adds_nuance"|"overrides"|null
@@ -106,7 +107,9 @@ Request `{"password": string}`. `200 {"ok": true}` and sets the cookie; `401 una
   total_eur: number | null          // null when the latest snapshot has a row with no EUR value (see positions)
   value_history: { date, total_eur: number | null }[]   // snapshots, oldest first; null for a snapshot with such a row
   regime: { key, label, now: State, newsletter: State, diverges: boolean }[]
-  attention: { key, name, action: Action, confidence, caption }[]   // latest daily run: SELL, REDUCE, REVIEW, BUY
+  attention: { key, name, action: Action, confidence, source: "ai"|"rules", caption }[]
+                                    // latest daily run: SELL, REDUCE, REVIEW, BUY. action and confidence follow the
+                                    // shared rule below (the same numbers as the Positions page and the security card)
   questions_for_user: string[]      // from the latest daily run
 }
 ```
@@ -172,7 +175,8 @@ the whole snapshot.
                                      // has no EUR value, the sum of the priced rows; null when none is priced
   rows: { key, name, isin, symbol, asset: "stock"|"fund"|"bond"|"cash", quantity, price, currency,
           value_eur, weight_pct, pnl_pct, action: Action | null, confidence: number | null,
-          stop: number | null, dist_to_stop_pct: number | null }[]
+          source: "ai"|"rules"|null, stop: number | null, dist_to_stop_pct: number | null }[]
+  calls_run_date: string | null     // the daily brief the calls come from (latest daily run); null when none
   strategy: { actual_pct: {[bucket]: number | null}, target_pct: {[bucket]: number | null} }
   notes: string[]
 }
@@ -186,9 +190,24 @@ weights and actual shares use `known_total_eur` (the priced rows), and `notes` s
 `stocks` also includes `diversified` × `diversified_weight` (the funds' stock share, as in the daily brief and the
 weekly report); `diversified` itself is the full share, so the actual shares can add up to more than 100 %.
 
+### Shared rule: action and confidence of a security in one run (issue #71)
+Overview attention, positions, the security card and its history, and the daily page take the action and
+confidence of a security in a run the same way: the AI call of that run when there is one (`source: "ai"`), else
+the rules value of that run (`source: "rules"`). The rules value is the one the rule engine stored for that run;
+it is never mixed with an AI value. Changing which securities are listed is not part of this rule.
+"rules only" (the `label` of a history row, and the security card's note) is shown on the security page only.
+
+Issue runs: analyses are stored per date, not per issue. The security card and the security History take the AI call
+of an issue run only when it is the only issue scope with suggestions on that date. When two or more issue scopes share
+a date, each of them shows its rules value (`source: "rules"`, label "rules only"), so the security card and History never
+show another issue's AI call. The issue page (`GET /api/issues/{key}`) still reads the shared same-date analysis;
+this is a known limit, tracked in #87.
+
 ### `GET /api/securities/{key}`
 404 when the key has never had a call. `run` is the run the call comes from.
-`{ key, run: { run_date, scope }, call: Call, history: { run_date, scope, action: Action, confidence: number }[],
+`{ key, run: { run_date, scope }, call: Call,
+   history: { run_date, scope, action: Action, confidence: number | null, source: "ai"|"rules",
+              rules_action: Action, rules_confidence: number | null, label: "" | "rules only" }[],
    rule_reasons: { text: string }[], universe: { rs, kuv, kbv, list } | null }`
 Rule reasons and universe are read from the stored suggestion detail of that run.
 

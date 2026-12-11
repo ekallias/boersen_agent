@@ -93,18 +93,34 @@ def _display_name(name: str | None) -> str | None:
     return nice_name(name) if name else name
 
 
+def picked(analysis_call: dict | None, sugg: dict | None) -> dict:
+    """The one action and confidence that every page shows for a security in one run (issue #71):
+    the AI call when the run has one, else the rules value of the same run.
+    source is "ai", "rules" (no AI call in that run), or None (the run has nothing for the security)."""
+    c = analysis_call or {}
+    s = sugg or {}
+    if analysis_call:
+        return {"action": c.get("action") or s.get("action"),
+                "confidence": c.get("confidence", s.get("confidence")), "source": "ai"}
+    if sugg:
+        return {"action": s.get("action"), "confidence": s.get("confidence"), "source": "rules"}
+    return {"action": None, "confidence": None, "source": None}
+
+
 def _call(key: str, analysis_call: dict | None, sugg: dict | None, chart: dict | None) -> dict:
     c = analysis_call or {}
     s = sugg or {}
     detail = s.get("detail") or {}
     chart = chart or {}
+    shown = picked(analysis_call, sugg)
     return {
         "key": key,
         "name": _display_name(c.get("name") or s.get("name") or chart.get("name")) or key,
         "isin": detail.get("isin"),
         "symbol": detail.get("symbol"),
-        "action": c.get("action") or s.get("action"),
-        "confidence": c.get("confidence", s.get("confidence")),
+        "action": shown["action"],
+        "confidence": shown["confidence"],
+        "source": shown["source"],
         "rationale": c.get("rationale", ""),
         "rule_action": c.get("rule_action") or s.get("action"),
         "rule_agreement": c.get("rule_agreement"),
@@ -197,10 +213,10 @@ def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
         chart = _chart_map(store, daily["run_date"], "daily")
         calls = {c["key"]: c for c in daily["data"].get("position_calls", [])}
         for s in store.suggestions(daily["run_date"], "daily"):
-            action = (calls.get(s["key"]) or {}).get("action") or s["action"]
-            if action in OPEN_ACTIONS:
-                attention.append({"key": s["key"], "name": _display_name(s["name"]), "action": action,
-                                  "confidence": s["confidence"],
+            shown = picked(calls.get(s["key"]), s)
+            if shown["action"] in OPEN_ACTIONS:
+                attention.append({"key": s["key"], "name": _display_name(s["name"]), "action": shown["action"],
+                                  "confidence": shown["confidence"], "source": shown["source"],
                                   "caption": (chart.get(s["key"]) or {}).get("caption") or ""})
     return {
         "as_of": (daily or {}).get("created_at") or (issue_row[0]["ingested_at"] if issue_row else None),
@@ -350,7 +366,7 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
     targets = {b: (float(cfg.strategy_targets[b]) if b in cfg.strategy_targets else None) for b in EXPOSURE_BUCKETS}
     snap = store.latest_snapshot()
     if not snap:
-        return {"as_of": None, "total_eur": None, "known_total_eur": None, "rows": [],
+        return {"as_of": None, "total_eur": None, "known_total_eur": None, "calls_run_date": None, "rows": [],
                 "notes": ["No portfolio snapshot yet."],
                 "strategy": {"actual_pct": {b: None for b in EXPOSURE_BUCKETS}, "target_pct": targets}}
     detail = store.snapshot_detail(snap["date"])
@@ -375,17 +391,18 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
         if asset in ASSET_CLASSES and kind != asset:
             continue
         key = r["key"]
-        call = calls.get(key) or {}
         sug = sugg.get(key) or {}
         live = _live(sug)
+        shown = picked(calls.get(key), sug)
         rows.append({
             "key": key, "name": _display_name(r.get("name")), "isin": _isin_of_key(key),
             "symbol": r.get("symbol"), "asset": kind, "quantity": r.get("quantity"), "price": r.get("price"),
             "currency": r.get("currency"), "value_eur": value,
             "weight_pct": value / total * 100 if value is not None and total else None,
             "pnl_pct": r.get("pnl_pct"),
-            "action": call.get("action") or sug.get("action"),
-            "confidence": call.get("confidence", sug.get("confidence")),
+            "action": shown["action"],
+            "confidence": shown["confidence"],
+            "source": shown["source"],
             "stop": live.get("stop"),
             "dist_to_stop_pct": live.get("dist_to_stop_pct"),
         })
@@ -393,6 +410,8 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
     notes = []
     if run and run != snap["date"]:
         notes.append(f"Snapshot {snap['date']}; calls from the daily brief of {run}.")
+    elif run:
+        notes.append(f"Calls from the daily brief of {run}.")
     if not raw_rows:
         notes.append("This snapshot has no position rows stored.")
     incomplete = _incomplete_note(raw_rows)
@@ -405,7 +424,7 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
     actual["stocks"] = (exposure["stocks"] + weight * exposure["diversified"]) / total * 100 if total else None
     return {
         "as_of": snap["date"], "total_eur": _published_total(snap["total_eur"], _has_unpriced(raw_rows)),
-        "known_total_eur": total,
+        "known_total_eur": total, "calls_run_date": run,
         "rows": rows, "notes": notes,
         "strategy": {"actual_pct": actual, "target_pct": targets},
     }
@@ -419,6 +438,35 @@ def _find_call(data: dict, key: str) -> dict | None:
     return None
 
 
+def _run_data(store: ReadOnlyStore, run_date: str, scope: str) -> dict:
+    """The stored analysis data that a run of this scope may use. Analyses are stored per date, not per issue:
+    an issue scope takes the date's analysis only when it is the only issue scope on that date. When two or more
+    issue scopes share the date, none of them can be sure the analysis is its own, so they show the rules value
+    (issue #71 known limit)."""
+    if scope.startswith("issue"):
+        if len(store.issue_scopes_on(run_date)) != 1:
+            return {}
+        analysis_scope = "issue"
+    else:
+        analysis_scope = scope
+    return (store.analysis(run_date, analysis_scope) or {}).get("data") or {}
+
+
+def _history(store: ReadOnlyStore, key: str, rows: list[dict]) -> list[dict]:
+    """Every run of one security, newest first: the call the shared rule (picked) gives for that run, and the
+    rules value of that run. label is "rules only" for a run with no AI call. The rules fields are new;
+    action and confidence now follow the same rule as every other page (issue #71)."""
+    out = []
+    for h in rows:
+        shown = picked(_find_call(_run_data(store, h["run_date"], h["scope"]), key),
+                       {"action": h["action"], "confidence": h["confidence"]})
+        out.append({"run_date": h["run_date"], "scope": h["scope"], "action": shown["action"],
+                    "confidence": shown["confidence"], "source": shown["source"],
+                    "rules_action": h["action"], "rules_confidence": h["confidence"],
+                    "label": "" if shown["source"] == "ai" else "rules only"})
+    return out
+
+
 def security_payload(store: ReadOnlyStore, key: str) -> dict | None:
     """One security: its latest call and chart, the rule reasons and universe numbers that went into it,
     and its history across runs. None when the key is unknown."""
@@ -427,8 +475,7 @@ def security_payload(store: ReadOnlyStore, key: str) -> dict | None:
     if not latest and not history:
         return None
     run, scope = latest["run_date"], latest["scope"]
-    analysis = store.analysis(run, "issue" if scope.startswith("issue") else scope)
-    data = (analysis or {}).get("data") or {}
+    data = _run_data(store, run, scope)
     chart = _chart_map(store, run, scope).get(key)
     detail = latest["detail"]
     universe = detail.get("universe")
@@ -436,7 +483,7 @@ def security_payload(store: ReadOnlyStore, key: str) -> dict | None:
         "key": key,
         "run": {"run_date": run, "scope": scope},
         "call": _call(key, _find_call(data, key), latest, chart),
-        "history": history,
+        "history": _history(store, key, history),
         "rule_reasons": [{"text": r.get("text", "")} for r in detail.get("reasons") or []],
         "universe": ({k: universe.get(k) for k in ("rs", "kuv", "kbv", "list")}
                      if isinstance(universe, dict) else None),

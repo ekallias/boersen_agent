@@ -408,7 +408,8 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
     snap = store.latest_snapshot()
     if not snap:
         return {"as_of": None, "total_eur": None, "known_total_eur": None, "calls_run_date": None, "rows": [],
-                "notes": ["No portfolio snapshot yet."],
+                "notes": ["No portfolio snapshot yet."], "counts": _positions_counts([]),
+                "summary": _positions_summary([]),
                 "strategy": {"actual_pct": {b: None for b in EXPOSURE_BUCKETS}, "target_pct": targets}}
     detail = store.snapshot_detail(snap["date"])
     raw_rows = detail.get("rows", [])
@@ -419,7 +420,7 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
     sugg = _sugg_map(store, run, "daily")
 
     exposure = {b: 0.0 for b in EXPOSURE_BUCKETS}
-    rows = []
+    every = []  # the whole portfolio: the summary and the counts never follow the asset filter
     for r in raw_rows:
         value = r.get("value_eur")
         kind = r.get("asset") or ("cash" if r.get("cash") else None)
@@ -429,13 +430,11 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
             for bucket, amount in (r.get("exposure_eur") or {}).items():
                 if bucket in exposure:
                     exposure[bucket] += amount or 0.0
-        if asset in ASSET_CLASSES and kind != asset:
-            continue
         key = r["key"]
         sug = sugg.get(key) or {}
         live = _live(sug)
         shown = picked(calls.get(key), sug)
-        rows.append({
+        every.append({
             "key": key, "name": _display_name(r.get("name")), "isin": _isin_of_key(key),
             "symbol": r.get("symbol"), "asset": kind, "quantity": r.get("quantity"), "price": r.get("price"),
             "currency": r.get("currency"), "value_eur": value,
@@ -447,6 +446,7 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
             "stop": live.get("stop"),
             "dist_to_stop_pct": live.get("dist_to_stop_pct"),
         })
+    rows = [x for x in every if asset not in ASSET_CLASSES or x["asset"] == asset]
     rows.sort(key=lambda x: x["value_eur"] or 0.0, reverse=True)
     notes = []
     if run and run != snap["date"]:
@@ -466,8 +466,29 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
     return {
         "as_of": snap["date"], "total_eur": _published_total(snap["total_eur"], _has_unpriced(raw_rows)),
         "known_total_eur": total, "calls_run_date": run,
-        "rows": rows, "notes": notes,
+        "rows": rows, "notes": notes, "counts": _positions_counts(every), "summary": _positions_summary(every),
         "strategy": {"actual_pct": actual, "target_pct": targets},
+    }
+
+
+def _positions_counts(every: list[dict]) -> dict:
+    """Rows of the whole snapshot per asset class, for the filter links (all = every row, cash included)."""
+    return {"all": len(every), **{c: sum(1 for r in every if r["asset"] == c) for c in ASSET_CLASSES}}
+
+
+def _positions_summary(every: list[dict]) -> dict:
+    """The figures of the Positions page, over the whole portfolio: the largest weight and the nearest stop
+    (each with its security), and the open calls per action. Nothing here is null-filled: a missing value is None."""
+    heaviest = max((r for r in every if r["weight_pct"] is not None), key=lambda r: r["weight_pct"], default=None)
+    nearest = min((r for r in every if r["dist_to_stop_pct"] is not None),
+                  key=lambda r: r["dist_to_stop_pct"], default=None)
+    return {
+        "positions": len(every),
+        "largest_weight": ({"key": heaviest["key"], "name": heaviest["name"], "weight_pct": heaviest["weight_pct"]}
+                           if heaviest else None),
+        "nearest_stop": ({"key": nearest["key"], "name": nearest["name"],
+                          "dist_to_stop_pct": nearest["dist_to_stop_pct"]} if nearest else None),
+        "calls_open": {a: sum(1 for r in every if r["action"] == a) for a in OPEN_ACTIONS},
     }
 
 
@@ -520,10 +541,12 @@ def security_payload(store: ReadOnlyStore, key: str) -> dict | None:
     chart = _chart_map(store, run, scope).get(key)
     detail = latest["detail"]
     universe = detail.get("universe")
+    call = _call(key, _find_call(data, key), latest, chart)
+    call["stop"] = _live(latest).get("stop")  # the security card shows the stop price (#76); other calls do not
     return {
         "key": key,
         "run": {"run_date": run, "scope": scope},
-        "call": _call(key, _find_call(data, key), latest, chart),
+        "call": call,
         "history": _history(store, key, history),
         "rule_reasons": [{"text": r.get("text", "")} for r in detail.get("reasons") or []],
         "universe": ({k: universe.get(k) for k in ("rs", "kuv", "kbv", "list")}

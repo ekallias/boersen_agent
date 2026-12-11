@@ -211,13 +211,26 @@ def font_file(name: str):
                     headers={"Cache-Control": "public, max-age=604800"})
 
 
+# The segmented filter on the Positions page (#76): one link per asset class, with its count over the whole portfolio.
+POSITION_FILTERS = (("stock", "Stocks"), ("fund", "Funds"), ("bond", "Bonds"), ("cash", "Cash"))
+
+
+def _positions_filters(counts: dict, chosen: str | None) -> list[dict]:
+    """All first, then the four classes; the chosen one is selected. Empty classes stay as links (muted)."""
+    filters = [{"asset": None, "label": "All", "count": counts["all"], "selected": chosen is None}]
+    for asset, label in POSITION_FILTERS:
+        filters.append({"asset": asset, "label": label, "count": counts[asset], "selected": chosen == asset})
+    return filters
+
+
 @router.get("/positions", response_class=HTMLResponse)
 def positions_page(request: Request, asset: str | None = None, store: ReadOnlyStore = Depends(_store)):
     if not _authed(request):
         return RedirectResponse("/login", status_code=303)
     chosen = asset if asset in api.ASSET_CLASSES else None
     data = api.positions_payload(store, request.app.state.cfg, chosen)
-    ctx = {"p": data, "asset": chosen, "classes": api.ASSET_CLASSES, "whatif": None, "whatif_error": None,
+    ctx = {"p": data, "asset": chosen, "filters": _positions_filters(data["counts"], chosen),
+           "whatif": None, "whatif_error": None,
            "diversified_weight": request.app.state.cfg.diversified_weight,
            "inputs": {"stocks": request.query_params.get("stocks", ""), "bonds": request.query_params.get("bonds", ""),
                       "cash": request.query_params.get("cash", "")}}

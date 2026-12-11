@@ -293,28 +293,32 @@ def _history_summary(history: list[dict]) -> dict | None:
 
 
 def runs_payload(store: ReadOnlyStore, reports: Path, scope: str | None, limit: int) -> dict:
-    runs = []
+    """Newest first (#101): by run date, then by time. An issue's sort time is its date's stored analysis time, even
+    on a shared date where the returned time is null; equal times go by issue date, then issue key, newest first."""
+    rows = []  # (sort key, run entry); the sort key is never returned
     if scope in (None, "daily"):
         for a in store.analysis_runs("daily"):
-            runs.append({"scope": "daily", "run_date": a["run_date"], "issue_key": None, "model": a["model"],
-                         "created_at": a["created_at"], "headline": a["data"].get("headline", ""),
-                         "has_chart_inputs": store.has_chart_inputs(a["run_date"], "daily"),
-                         "files": _daily_files(reports, a["run_date"])})
+            run = {"scope": "daily", "run_date": a["run_date"], "issue_key": None, "model": a["model"],
+                   "created_at": a["created_at"], "headline": a["data"].get("headline", ""),
+                   "has_chart_inputs": store.has_chart_inputs(a["run_date"], "daily"),
+                   "files": _daily_files(reports, a["run_date"])}
+            rows.append(((a["run_date"], a["created_at"] or "", "", ""), run))
     if scope in (None, "issue"):
         for iss in store.issues(500):
-            run = store.issue_suggestion_run(iss["issue_key"])
-            a = store.analysis(run, "issue") if run else None
+            run_date = store.issue_suggestion_run(iss["issue_key"])
+            a = store.analysis(run_date, "issue") if run_date else None
             if a is None:
                 continue
             # On a shared date the stored analysis is another issue's: listed with no headline, model or time (#93).
-            own = _may_use_analysis(store, run, f"issue:{iss['issue_key']}")
-            runs.append({"scope": "issue", "run_date": a["run_date"], "issue_key": iss["issue_key"],
-                         "model": a["model"] if own else None, "created_at": a["created_at"] if own else None,
-                         "headline": a["data"].get("headline", "") if own else "",
-                         "has_chart_inputs": store.has_chart_inputs(a["run_date"], f"issue:{iss['issue_key']}"),
-                         "files": _issue_files(reports, iss["issue_key"])})
-    runs.sort(key=lambda r: (r["run_date"], r["created_at"] or ""), reverse=True)
-    return {"runs": runs[:limit]}
+            own = _may_use_analysis(store, run_date, f"issue:{iss['issue_key']}")
+            run = {"scope": "issue", "run_date": a["run_date"], "issue_key": iss["issue_key"],
+                   "model": a["model"] if own else None, "created_at": a["created_at"] if own else None,
+                   "headline": a["data"].get("headline", "") if own else "",
+                   "has_chart_inputs": store.has_chart_inputs(a["run_date"], f"issue:{iss['issue_key']}"),
+                   "files": _issue_files(reports, iss["issue_key"])}
+            rows.append(((a["run_date"], a["created_at"] or "", iss["issue_date"] or "", iss["issue_key"]), run))
+    rows.sort(key=lambda row: row[0], reverse=True)
+    return {"runs": [run for _, run in rows][:limit]}
 
 
 def daily_payload(store: ReadOnlyStore, reports: Path, run_date: str) -> dict | None:

@@ -66,6 +66,13 @@ CREATE TABLE IF NOT EXISTS chart_inputs (
     data TEXT NOT NULL,                 -- JSON
     PRIMARY KEY (run_date, scope, kind, key)
 );
+CREATE TABLE IF NOT EXISTS runs (               -- one row per run or finish attempt (#83); no error text
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    command TEXT NOT NULL,                      -- 'run' | 'finish'
+    started_at TEXT NOT NULL,                   -- local wall-clock, isoformat(timespec="seconds")
+    finished_at TEXT NOT NULL,
+    ok INTEGER NOT NULL                         -- 1 finished, 0 raised an error
+);
 """
 
 
@@ -346,3 +353,10 @@ class Store:
     def chart_runs(self) -> list[tuple[str, str]]:
         return [(r[0], r[1]) for r in self.db.execute(
             "SELECT DISTINCT run_date, scope FROM chart_inputs ORDER BY run_date DESC, scope")]
+
+    # ---------------------------------------------------------------- run records (#83)
+    def record_run(self, command: str, started_at: str, finished_at: str, ok: bool) -> None:
+        """Record one run or finish attempt. The caller decides what a failure is and never stores error text."""
+        with self._write():
+            self.db.execute("INSERT INTO runs (command, started_at, finished_at, ok) VALUES (?,?,?,?)",
+                            (command, started_at, finished_at, int(ok)))

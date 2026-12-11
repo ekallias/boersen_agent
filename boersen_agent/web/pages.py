@@ -47,6 +47,17 @@ def _stale_notice(store: ReadOnlyStore, today: date | None = None) -> dict | Non
     return {"days": days, "run_at": daily["created_at"] or daily["run_date"]}
 
 
+def _failed_run_notice(store: ReadOnlyStore) -> dict | None:
+    """The 'Latest run failed' notice (#83): set only when the newest recorded run or finish attempt did not finish.
+    It clears with the next success. `shown_on` is the date of the results on the page (the latest daily
+    analysis), None when there is none. Never shows error text."""
+    run = store.latest_run()
+    if run is None or run["ok"]:
+        return None
+    daily = store.latest_analysis("daily")
+    return {"run_on": run["started_at"], "shown_on": daily["run_date"] if daily else None}
+
+
 def _page(request: Request, name: str, title: str, status_code: int = 200, **ctx) -> HTMLResponse:
     return templates.TemplateResponse(request, name, {"title": title, "authenticated": True, **ctx},
                                       status_code=status_code)
@@ -105,7 +116,8 @@ def overview_page(request: Request, store: ReadOnlyStore = Depends(_store)):
     if not _authed(request):
         return RedirectResponse("/login", status_code=303)
     data = _overview_view(api.overview_payload(store, _reports(request)))
-    return _page(request, "overview.html", "Overview", o=data, stale=_stale_notice(store))
+    return _page(request, "overview.html", "Overview", o=data, stale=_stale_notice(store),
+                 failed=_failed_run_notice(store))
 
 
 # Chart geometry of the value history (viewBox units). Left margin holds the value labels.
@@ -295,7 +307,7 @@ def positions_page(request: Request, asset: str | None = None, store: ReadOnlySt
     raw = {k: request.query_params.get(k, "") for k in WHATIF_FIELDS}
     submitted = any(k in request.query_params for k in WHATIF_FIELDS)  # a Compare click, even with empty fields
     ctx = {"p": data, "asset": chosen, "filters": _positions_filters(data["counts"], chosen),
-           "stale": _stale_notice(store), "linkable": store.security_keys(),
+           "stale": _stale_notice(store), "failed": _failed_run_notice(store), "linkable": store.security_keys(),
            "bars": strategy_bars.rows(data["strategy"]), "whatif": None, "whatif_errors": {},
            "whatif_total_error": None, "inputs": raw,
            "diversified_weight": request.app.state.cfg.diversified_weight}

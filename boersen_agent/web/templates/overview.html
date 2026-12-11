@@ -7,6 +7,7 @@
 {% set actions = ["SELL", "REDUCE", "REVIEW", "BUY"] %}
 <h1>Overview</h1>
 {% include "_stale.html" %}
+{% include "_failed_run.html" %}
 {% if o.as_of %}<p class="muted">Updated {{ o.as_of | date_time }}</p>{% endif %}
 
 <div class="figures">

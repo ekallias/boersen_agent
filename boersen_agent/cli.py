@@ -27,6 +27,19 @@ def build(args):
     return cfg, store, Agent(cfg, store, market, pl, datetime.now())
 
 
+RECORDED_COMMANDS = ("run", "finish")  # their attempts go into the runs table, for the web view's notice (#83)
+
+
+def _record_run(store: Store, command: str, started: datetime, ok: bool) -> None:
+    """Write the run record. Never raises: a failed write must neither fail a good run nor hide the error of a
+    failed one, so only a generic warning is printed (never the error text or any path)."""
+    try:
+        store.record_run(command, started.isoformat(timespec="seconds"),
+                         datetime.now().isoformat(timespec="seconds"), ok)
+    except Exception:
+        print("warning: could not record this run in the database", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="boersen_agent", description=__doc__)
     ap.add_argument("--live", action="store_true", help="use live quotes instead of the last daily close")
@@ -93,7 +106,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: cannot read the config: {e}", file=sys.stderr)
             return 1
         return run_backup(backup_cfg, Path(args.dest), datetime.now())
+    started = datetime.now()
     cfg, store, agent = build(args)
+    ok = False
     try:
         if args.cmd == "run":
             paths = agent.run()
@@ -154,9 +169,12 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"{'ok ' if r['verified'] else '?? '} {r['isin']}  {r['symbol']:<14} {r['name'] or ''} ({r['source']})")
                 for r in store.db.execute("SELECT * FROM name_symbols ORDER BY verified, name"):
                     print(f"{'ok ' if r['verified'] else '?? '} {r['name']:<28} {r['symbol']} ({r['source']})")
+        ok = True
     except (ValueError, RuntimeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     finally:
+        if args.cmd in RECORDED_COMMANDS:
+            _record_run(store, args.cmd, started, ok)
         store.close()
     return 0

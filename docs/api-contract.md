@@ -160,7 +160,8 @@ Newest first. Without `scope`, both.
 ```
 {
   issue_key, issue_date, run_date: string | null, created_at: string | null, model: string | null
-  analysis: Analysis | null         // null if the issue was ingested but no analysis was run
+  analysis: Analysis | null         // null if the issue was ingested but no analysis was run, or when rules_only
+  rules_only: boolean               // true when another issue scope was analysed on the same date (issue #87)
   position_calls: Call[]
   newsletter_picks: (Call & { verdict: "confirmed"|"questionable"|"contradicted",
                               newsletter_rec: "BUY"|"HOLD"|"SELL"|null })[]
@@ -171,6 +172,16 @@ Newest first. Without `scope`, both.
   files: ReportFile[]
 }
 ```
+Shared date (`rules_only: true`, issue #87): when another issue scope with suggestions exists on `run_date`, this
+issue shows no text from the stored analysis. `analysis`, `model` and `created_at` are null; `run_date` is still set.
+The three tables list the securities of this issue's own stored suggestions, each with `source: "rules"` and the
+rules action and confidence of that run (the same values as its History row on the security page):
+- `position_calls`: securities held in the portfolio;
+- `newsletter_picks`: not held, with a newsletter recommendation (`newsletter_rec` stays set; `verdict` is null);
+- `new_ideas`: not held, without a newsletter recommendation (every stored candidate of the run).
+`rationale` and `override_reason` are "" and `rule_agreement` is null. Charts (`series`) and `files` are unchanged.
+The page says "AI analysis not shown: another newsletter issue was analysed on the same day"; it never says that no
+analysis was run. With one issue scope on the date, the payload and page are unchanged (`rules_only: false`).
 
 ### `GET /api/archive?limit=`
 Every report on disk, grouped by run, newest first.
@@ -226,11 +237,12 @@ the rules value of that run (`source: "rules"`). The rules value is the one the 
 it is never mixed with an AI value. Changing which securities are listed is not part of this rule.
 "rules only" (the `label` of a history row, and the security card's note) is shown on the security page only.
 
-Issue runs: analyses are stored per date, not per issue. The security card and the security History take the AI call
-of an issue run only when it is the only issue scope with suggestions on that date. When two or more issue scopes share
-a date, each of them shows its rules value (`source: "rules"`, label "rules only"), so the security card and History never
-show another issue's AI call. The issue page (`GET /api/issues/{key}`) still reads the shared same-date analysis;
-this is a known limit, tracked in #87.
+Issue runs: analyses are stored per date, not per issue. The security card, the security History and the issue page
+(`GET /api/issues/{key}`) take the AI call of an issue run only when it is the only issue scope with suggestions on
+that date. When two or more issue scopes share a date ("shared date"), each of them shows its rules value
+(`source: "rules"`, label "rules only"), so no issue page, security card or History shows another issue's AI call
+(#87). The rules of a shared-date issue are described under `GET /api/issues/{key}`. The rule is applied the same way
+in every view; storage is unchanged (no per-issue analyses, no migration).
 
 ### `GET /api/securities/{key}`
 404 when the key has never had a call. `run` is the run the call comes from.

@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import quote
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS issues (
@@ -77,9 +79,54 @@ class Store:
         if "asset" not in cols:  # databases created before v0.1.1
             self.db.execute("ALTER TABLE transactions ADD COLUMN asset TEXT NOT NULL DEFAULT 'stock'")
             self.db.commit()
+        self._batching = False
+
+    @classmethod
+    def open_existing(cls, path: Path, timeout: float = 2.0) -> "Store":
+        """Open a database that already exists for writing (the web trade form, #69).
+
+        Never creates the file or the schema: a missing file raises FileNotFoundError. A database another
+        process holds locked raises sqlite3.OperationalError after `timeout` seconds.
+        """
+        path = Path(path)
+        if not path.is_file():
+            raise FileNotFoundError(str(path))
+        uri = "file:" + quote(str(path.resolve()), safe="/") + "?mode=rw"
+        store = cls.__new__(cls)
+        store.db = sqlite3.connect(uri, uri=True, timeout=timeout)
+        store.db.row_factory = sqlite3.Row
+        store._batching = False
+        if "transactions" not in {r[0] for r in store.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}:
+            store.db.close()
+            raise sqlite3.DatabaseError("the database has no transactions table")
+        return store
 
     def close(self) -> None:
         self.db.close()
+
+    @contextmanager
+    def _write(self):
+        """One write. Inside batch() the writes wait for the batch's single commit."""
+        if self._batching:
+            yield
+        else:
+            with self.db:
+                yield
+
+    @contextmanager
+    def batch(self):
+        """Several writes that commit together or not at all. Takes the write lock at once (BEGIN IMMEDIATE)."""
+        self.db.execute("BEGIN IMMEDIATE")
+        self._batching = True
+        try:
+            yield
+        except BaseException:
+            self.db.rollback()
+            raise
+        else:
+            self.db.commit()
+        finally:
+            self._batching = False
 
     # ---------------------------------------------------------------- issues
     def has_doc(self, doc_id: int) -> bool:
@@ -162,7 +209,7 @@ class Store:
 
     def set_symbol(self, isin: str, symbol: str, name: str | None, currency: str | None,
                    source: str, verified: bool) -> None:
-        with self.db:
+        with self._write():
             self.db.execute("INSERT OR REPLACE INTO symbols VALUES (?,?,?,?,?,?)",
                             (isin, name, symbol, currency, source, int(verified)))
 
@@ -177,7 +224,7 @@ class Store:
 
     # ---------------------------------------------------------------- portfolio
     def add_transaction(self, **t) -> None:
-        with self.db:
+        with self._write():
             self.db.execute(
                 "INSERT INTO transactions (date, kind, isin, symbol, name, quantity, price, currency, fee, note, asset)"
                 " VALUES (:date,:kind,:isin,:symbol,:name,:quantity,:price,:currency,:fee,:note,:asset)",
@@ -185,6 +232,19 @@ class Store:
 
     def transactions(self) -> list[dict]:
         return [dict(r) for r in self.db.execute("SELECT * FROM transactions ORDER BY date, id")]
+
+    def transaction(self, transaction_id: int) -> dict | None:
+        r = self.db.execute("SELECT * FROM transactions WHERE id=?", (transaction_id,)).fetchone()
+        return dict(r) if r else None
+
+    def update_transaction(self, transaction_id: int, **fields) -> None:
+        """Change the given columns of one transaction row (the web edit of a buy, #69)."""
+        allowed = {"date", "isin", "symbol", "name", "quantity", "price", "currency", "fee", "asset"}
+        if set(fields) - allowed:
+            raise ValueError(f"not editable: {sorted(set(fields) - allowed)}")
+        assign = ", ".join(f"{k}=:{k}" for k in fields)
+        with self._write():
+            self.db.execute(f"UPDATE transactions SET {assign} WHERE id=:id", {**fields, "id": transaction_id})
 
     def save_snapshot(self, date: str, total_eur: float | None, detail: dict) -> None:
         with self.db:

@@ -1,0 +1,321 @@
+"""The trade pages (#69): record a buy or sale, and correct a recorded buy. The only writes besides the Settings
+page and sign-in. Every save is a second step: the entry is checked and shown for review, and only the review's
+Save writes, once. A review token is single use, so a double click, a reload or a back does not write twice.
+
+Writes open the existing database for writing (never created here); a locked database writes nothing.
+"""
+from __future__ import annotations
+
+import logging
+import secrets
+import sqlite3
+import threading
+import time
+from datetime import datetime
+
+from fastapi import APIRouter, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+from .. import trades
+from ..portfolio import holdings_from
+from ..store import Store
+from . import auth, pages
+from .store_ro import ReadOnlyStore
+
+log = logging.getLogger(__name__)
+router = APIRouter()
+PENDING_SECONDS = 15 * 60
+CSRF_MESSAGE = "This form is out of date or was not sent from this page. Reload the page and try again."
+BUSY_MESSAGE = "The database is locked by another program. Nothing was saved; try again in a moment."
+WRITE_MESSAGE = "The database could not be written. Nothing was saved."
+NO_DB_MESSAGE = "There is no database yet, so nothing can be recorded. Nothing was saved."
+NOT_EDITABLE = "Only recorded buys can be changed. Nothing was changed."
+NOTICES = {
+    "recorded": "Trade recorded. The holdings shown here are up to date; positions and reports update after the next "
+                "daily run. Reports already made do not change.",
+    "edited": "Trade corrected. Holdings, average prices, cash and realized gains are recalculated here; positions "
+              "and reports update after the next daily run. Reports already made do not change.",
+    "already": "This trade was already saved, or its review expired. Nothing was written again.",
+    "not_editable": NOT_EDITABLE,
+}
+LABELS = {"isin": "ISIN", "symbol": "Symbol", "name": "Name", "quantity": "Quantity", "price": "Price",
+          "fee": "Fee", "currency": "Currency", "date": "Date", "security": "Security"}
+
+
+class Pending:
+    """Reviews waiting for their Save. Each token works once and expires after PENDING_SECONDS."""
+
+    def __init__(self):
+        self._items: dict[str, tuple[float, dict]] = {}
+        self._lock = threading.Lock()
+
+    def put(self, data: dict) -> str:
+        token = secrets.token_urlsafe(24)
+        with self._lock:
+            self._prune()
+            self._items[token] = (time.time() + PENDING_SECONDS, data)
+        return token
+
+    def take(self, token: str) -> dict | None:
+        with self._lock:
+            self._prune()
+            item = self._items.pop(token, None)
+        return item[1] if item else None
+
+    def restore(self, token: str, data: dict) -> None:
+        with self._lock:
+            self._items[token] = (time.time() + PENDING_SECONDS, data)
+
+    def _prune(self) -> None:
+        now = time.time()
+        for token in [t for t, (until, _) in self._items.items() if until < now]:
+            del self._items[token]
+
+
+def _pending(request: Request) -> Pending:
+    if not hasattr(request.app.state, "trade_pending"):
+        request.app.state.trade_pending = Pending()
+    return request.app.state.trade_pending
+
+
+def _csrf_ok(request: Request, given: str | None) -> bool:
+    return request.app.state.sessions.csrf_valid(request.cookies.get(auth.COOKIE), given)
+
+
+def _csrf_token(request: Request) -> str:
+    return request.app.state.sessions.csrf_token(request.cookies.get(auth.COOKIE))
+
+
+def _today():
+    return datetime.now().date()
+
+
+def _message(e: Exception) -> str:
+    """The reason, with its field's label when the rule names a field."""
+    field = getattr(e, "field", "")
+    reason = getattr(e, "reason", None) or str(e)
+    return f"{LABELS[field]}: {reason}" if field in LABELS else reason
+
+
+def _busy_page(request: Request, status: int = 409):
+    """A read or write hit a database that another program holds. Nothing was changed."""
+    return pages._page(request, "trade_error.html", "Trades", status_code=status, message=BUSY_MESSAGE)
+
+
+def _read_rows(request: Request) -> list[dict]:
+    store = ReadOnlyStore.open(request.app.state.cfg.db_path)
+    try:
+        return store.transactions()
+    finally:
+        store.close()
+
+
+def _held(rows: list[dict]) -> dict:
+    return {h.key: h for h in holdings_from(rows) if not h.is_cash}
+
+
+def _fields(form) -> dict:
+    return {k: v for k, v in form.items() if isinstance(v, str)}
+
+
+def _busy(error: Exception) -> bool:
+    return isinstance(error, sqlite3.OperationalError) and ("locked" in str(error) or "busy" in str(error))
+
+
+def _form_page(request: Request, *, mode: str, fields: dict, errors: list[str], status: int = 200,
+               edit_id: int | None = None, version: str = "", rows: list[dict] | None = None):
+    if rows is None:
+        try:
+            rows = _read_rows(request)
+        except sqlite3.Error:
+            return _busy_page(request)
+    options = [{"value": "new", "label": "New security"}] + [
+        {"value": h.key, "label": f"{h.name} ({h.isin or h.symbol}, {h.currency})"} for h in _held(rows).values()]
+    title = "Correct a buy" if mode == "edit" else "Record a trade"
+    action = f"/trades/edit/{edit_id}/review" if mode == "edit" else "/trades/record/review"
+    return pages._page(request, "trade_form.html", title, status_code=status, mode=mode, fields=fields,
+                       errors=errors, options=options, action=action, edit_id=edit_id, version=version,
+                       csrf=_csrf_token(request), today=_today().isoformat())
+
+
+def _review_page(request: Request, *, data: dict, token: str, errors: list[str] | None = None, status: int = 200):
+    v = data["values"]
+    kind = data["kind"]
+    gross = v["quantity"] * v["price"]
+    total = gross + v["fee"] if kind == "buy" else gross - v["fee"]
+    edit_id = data.get("edit_id")
+    mode = "edit" if edit_id is not None else "record"
+    action = f"/trades/edit/{edit_id}/save" if mode == "edit" else "/trades/record/save"
+    lines = {"quantity": v["quantity"], "price": v["price"], "fee": v["fee"], "currency": v["currency"],
+             "date": v["date"], "total": total, "name": v.get("name") or "", "isin": v.get("isin") or "",
+             "symbol": v.get("symbol") or ""}
+    return pages._page(request, "trade_review.html", "Check the trade", status_code=status, mode=mode, kind=kind,
+                       lines=lines, preview=data.get("preview", {}), token=token, errors=errors or [],
+                       action=action, edit_id=edit_id, csrf=_csrf_token(request))
+
+
+def _store_problem(request: Request, data: dict, token: str, error: Exception):
+    """The review again, with the reason. The token is kept, so Save can be tried again."""
+    _pending(request).restore(token, data)
+    text = BUSY_MESSAGE if _busy(error) else WRITE_MESSAGE
+    return _review_page(request, data=data, token=token, errors=[text], status=409)
+
+
+# ---------------------------------------------------------------- list and record
+
+@router.get("/trades", response_class=HTMLResponse)
+def trades_page(request: Request, notice: str | None = None):
+    if not pages._authed(request):
+        return RedirectResponse("/login", status_code=303)
+    try:
+        rows = _read_rows(request)
+    except sqlite3.Error:
+        return _busy_page(request)
+    buys = sorted((r for r in rows if r["kind"] == "buy"),
+                  key=lambda r: (r["date"], r["id"]), reverse=True)
+    held = [h for h in holdings_from(rows) if not h.is_cash]
+    return pages._page(request, "trades.html", "Trades", buys=buys, held=held, notice=NOTICES.get(notice or ""))
+
+
+@router.get("/trades/record", response_class=HTMLResponse)
+def record_form(request: Request):
+    if not pages._authed(request):
+        return RedirectResponse("/login", status_code=303)
+    fields = {"kind": "buy", "security": "new", "currency": "EUR", "fee": "0", "date": _today().isoformat()}
+    return _form_page(request, mode="record", fields=fields, errors=[])
+
+
+@router.post("/trades/record/review", response_class=HTMLResponse)
+async def record_review(request: Request):
+    if not pages._authed(request):
+        return RedirectResponse("/login", status_code=303)
+    fields = _fields(await request.form())
+    if not _csrf_ok(request, fields.get("csrf")):
+        return _form_page(request, mode="record", fields=fields, errors=[CSRF_MESSAGE], status=400)
+    kind = fields.get("kind", "buy")
+    try:
+        rows = _read_rows(request)
+    except sqlite3.Error:
+        return _busy_page(request)
+    values, errors = trades.parse(fields, kind, _today(), _held(rows))
+    if not errors:
+        errors = trades.problems(rows, values, kind)
+    if errors:
+        return _form_page(request, mode="record", fields=fields, errors=[_message(e) for e in errors], status=400,
+                          rows=rows)
+    data = {"kind": kind, "values": values, "fields": fields,
+            "preview": trades.preview_record(rows, values, kind)}
+    token = _pending(request).put(data)
+    return _review_page(request, data=data, token=token)
+
+
+@router.post("/trades/record/save", response_class=HTMLResponse)
+async def record_save(request: Request):
+    if not pages._authed(request):
+        return RedirectResponse("/login", status_code=303)
+    fields = _fields(await request.form())
+    if not _csrf_ok(request, fields.get("csrf")):
+        return _form_page(request, mode="record", fields={}, errors=[CSRF_MESSAGE], status=400)
+    token = fields.get("token", "")
+    data = _pending(request).take(token) if token else None
+    if data is None:
+        return RedirectResponse("/trades?notice=already", status_code=303)
+    try:
+        store = Store.open_existing(request.app.state.cfg.db_path)
+    except FileNotFoundError:
+        return _form_page(request, mode="record", fields=data["fields"], errors=[NO_DB_MESSAGE], status=400)
+    except sqlite3.Error as e:
+        return _store_problem(request, data, token, e)
+    try:
+        trades.record(store, data["kind"], data["values"], _today())
+    except ValueError as e:  # TradeError is a ValueError: a rule that stopped the save, nothing written
+        return _form_page(request, mode="record", fields=data["fields"], errors=[_message(e)], status=400)
+    except sqlite3.Error as e:
+        return _store_problem(request, data, token, e)
+    finally:
+        store.close()
+    log.info("web trade recorded: %s", data["kind"])
+    return RedirectResponse("/trades?notice=recorded", status_code=303)
+
+
+# ---------------------------------------------------------------- edit a buy
+
+@router.get("/trades/edit/{edit_id}", response_class=HTMLResponse)
+def edit_form(request: Request, edit_id: int):
+    if not pages._authed(request):
+        return RedirectResponse("/login", status_code=303)
+    try:
+        store = ReadOnlyStore.open(request.app.state.cfg.db_path)
+        try:
+            row = store.transaction(edit_id)
+        finally:
+            store.close()
+    except sqlite3.Error:
+        return _busy_page(request)
+    if row is None or row["kind"] != "buy":
+        return RedirectResponse("/trades?notice=not_editable", status_code=303)
+    fields = {k: ("" if v is None else str(v)) for k, v in trades.edit_values_from_row(row).items()}
+    return _form_page(request, mode="edit", fields=fields, errors=[], edit_id=edit_id, version=trades.version(row))
+
+
+@router.post("/trades/edit/{edit_id}/review", response_class=HTMLResponse)
+async def edit_review(request: Request, edit_id: int):
+    if not pages._authed(request):
+        return RedirectResponse("/login", status_code=303)
+    fields = _fields(await request.form())
+    version = fields.get("version", "")
+    if not _csrf_ok(request, fields.get("csrf")):
+        return _form_page(request, mode="edit", fields=fields, errors=[CSRF_MESSAGE], status=400,
+                          edit_id=edit_id, version=version)
+    try:
+        rows = _read_rows(request)
+    except sqlite3.Error:
+        return _busy_page(request)
+    row = next((r for r in rows if r["id"] == edit_id), None)
+    if row is None or row["kind"] != "buy":
+        return RedirectResponse("/trades?notice=not_editable", status_code=303)
+    if version != trades.version(row):
+        return _form_page(request, mode="edit", fields=fields, rows=rows, edit_id=edit_id,
+                          version=trades.version(row), status=400,
+                          errors=["This trade changed or was removed after the form was opened. Nothing was saved."])
+    values, errors = trades.parse(fields, "buy", _today(), {}, edit=True)
+    if not errors:
+        errors = trades.problems(rows, values, "buy", edit_id)
+    if errors:
+        return _form_page(request, mode="edit", fields=fields, rows=rows, edit_id=edit_id, version=version,
+                          errors=[_message(e) for e in errors], status=400)
+    data = {"kind": "buy", "values": values, "fields": fields, "edit_id": edit_id, "version": version,
+            "preview": trades.preview_edit(rows, edit_id, values)}
+    token = _pending(request).put(data)
+    return _review_page(request, data=data, token=token)
+
+
+@router.post("/trades/edit/{edit_id}/save", response_class=HTMLResponse)
+async def edit_save(request: Request, edit_id: int):
+    if not pages._authed(request):
+        return RedirectResponse("/login", status_code=303)
+    fields = _fields(await request.form())
+    if not _csrf_ok(request, fields.get("csrf")):
+        return _form_page(request, mode="edit", fields={}, errors=[CSRF_MESSAGE], status=400, edit_id=edit_id)
+    token = fields.get("token", "")
+    data = _pending(request).take(token) if token else None
+    if data is None or data.get("edit_id") != edit_id:
+        return RedirectResponse("/trades?notice=already", status_code=303)
+    try:
+        store = Store.open_existing(request.app.state.cfg.db_path)
+    except FileNotFoundError:
+        return _form_page(request, mode="edit", fields=data["fields"], errors=[NO_DB_MESSAGE], status=400,
+                          edit_id=edit_id, version=data["version"])
+    except sqlite3.Error as e:
+        return _store_problem(request, data, token, e)
+    try:
+        trades.edit(store, edit_id, data["values"], data["version"])
+    except ValueError as e:  # TradeError: a rule that stopped the save, nothing written
+        return _form_page(request, mode="edit", fields=data["fields"], errors=[_message(e)], status=400,
+                          edit_id=edit_id, version=data["version"])
+    except sqlite3.Error as e:
+        return _store_problem(request, data, token, e)
+    finally:
+        store.close()
+    log.info("web trade corrected")
+    return RedirectResponse("/trades?notice=edited", status_code=303)

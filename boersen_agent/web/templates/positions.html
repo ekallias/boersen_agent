@@ -3,6 +3,7 @@
 {% block eyebrow %}Portfolio{% endblock %}
 {% block content %}
 <h1>Positions</h1>
+<p class="muted"><a href="/trades">Record or correct a trade</a></p>
 {% if p.as_of %}
 <p class="muted">Snapshot {{ p.as_of | date_short }} · {% if p.total_eur is none and p.known_total_eur is not none %}partial total {{ p.known_total_eur | money }}, incomplete{% else %}total {{ p.total_eur | money }}{% endif %}</p>
 {% else %}

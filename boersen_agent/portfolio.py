@@ -126,7 +126,9 @@ def import_csv(store, path: Path, today: date, replace: bool = False) -> int:
 
 
 def record_trade(store, kind: str, quantity: float, price: float, currency: str, today: date, *,
-                 isin=None, symbol=None, name=None, fee=0.0, when: str | None = None) -> None:
+                 isin=None, symbol=None, name=None, fee=0.0, when: str | None = None,
+                 set_price_symbol: bool = True) -> None:
+    # set_price_symbol=False: the web form for a security already held keeps its stored price symbol (#69).
     if kind not in ("buy", "sell"):
         raise ValueError("kind must be buy or sell")
     if not isin and not symbol:
@@ -142,14 +144,19 @@ def record_trade(store, kind: str, quantity: float, price: float, currency: str,
     store.add_transaction(date=when or today.isoformat(), kind=kind, isin=isin, symbol=symbol, name=name,
                           quantity=quantity, price=price, currency=currency.upper(), fee=fee, note=None,
                           asset=asset)
-    if isin and symbol:
+    if isin and symbol and set_price_symbol:
         store.set_symbol(isin, symbol, name, currency.upper(), "user", True)
 
 
 def holdings(store) -> list[Holding]:
+    return holdings_from(store.transactions())
+
+
+def holdings_from(rows) -> list[Holding]:
+    """Holdings from transaction rows in date order (the same arithmetic as `holdings`; #69 previews edits with it)."""
     pos: dict[str, Holding] = {}
     cash: dict[str, Holding] = {}
-    for t in store.transactions():
+    for t in rows:
         cur = t["currency"]
         if t["kind"] == "cash":
             c = cash.setdefault(cur, Holding(f"CASH:{cur}", None, "CASH", f"Cash {cur}", 0, 1, cur, t["date"],

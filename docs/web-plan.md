@@ -7,8 +7,10 @@ handover to a planning session (Opus); the Log at the end records what was done 
 
 A private, interactive web view fed from the same data as the daily brief and the issue report.
 Plots are interactive (hover, zoom, pan, toggles, range buttons). Read-only: the web app never changes
-the portfolio, config.toml or the rules. One exception (#68): the Settings page saves four presentation settings to
-`web-settings.toml` in the data folder, which overrides config.toml (see docs/api-contract.md, "Settings").
+the portfolio, config.toml or the rules. Two exceptions: (#68) the Settings page saves four presentation settings to
+`web-settings.toml` in the data folder, which overrides config.toml (see docs/api-contract.md, "Settings"); and (#69)
+the signed-in trade pages record a buy or sale and correct a recorded buy, through `portfolio.record_trade`, after a
+review step (see docs/api-contract.md, "Trades").
 
 ## Current state (what exists)
 

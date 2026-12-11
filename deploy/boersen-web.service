@@ -1,4 +1,5 @@
-# systemd USER service for the read-only web view (chunk E).
+# systemd USER service for the web view (chunk E). Read-only except the Settings form (#68) and the trade
+# forms (#69), which are the only writes to agent.db; see docs/api-contract.md.
 # Install only after the owner approves: copy to ~/.config/systemd/user/, then
 #   systemctl --user daemon-reload && systemctl --user enable --now boersen-web.service
 #
@@ -12,7 +13,7 @@
 # Replace the paths below with the real checkout and virtualenv on the host.
 
 [Unit]
-Description=Börsen Agent web view (read-only, LAN only)
+Description=Börsen Agent web view (LAN only; writes only the Settings and trade forms)
 After=network-online.target
 Wants=network-online.target
 
@@ -23,7 +24,8 @@ EnvironmentFile=%h/.config/boersen-web.env
 ExecStart=%h/boersen-venv/bin/python -m boersen_agent.web serve --config config.toml --host ${BOERSEN_WEB_HOST} --port 8080
 Restart=on-failure
 RestartSec=10
-# Hardening: the web view only reads agent.db and the reports folder.
+# Hardening: the web view reads agent.db and the reports folder; it writes only web-settings.toml and, through the
+# signed-in trade forms, agent.db (which is why ReadWritePaths names the data folder).
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict

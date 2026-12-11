@@ -242,7 +242,9 @@ class LayoutTests(StyleTestCase):
         css = self.css()
         self.assertIn("grid-template-columns: minmax(0, 1fr) auto", css)
         self.assertIn("grid-column: 1 / -1; grid-row: 2", css)
-        self.assertIn("header .signout { height: 44px; }", css)
+        self.assertIn("header .signout, header .signout:hover, header .signout:focus-visible, header .signout:active {",
+                      css)  # 44 px in every state, not only the plain one
+        self.assertIn("overflow-x: auto; padding: 6px; margin: -6px;", css)  # room for the focus ring
 
     def test_incomplete_note_is_amber_ink_text_with_an_amber_border(self):
         css = self.css()

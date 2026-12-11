@@ -275,6 +275,60 @@ class HeaderNavigationBrowserTests(BrowserTestCase):
                                          f"{label} is cut off by the navigation row")
         context.close()
 
+    def test_phone_sign_out_is_44_px_in_every_state(self):
+        # The phone height must hold in the hover, focus and press states too: the hover selector is more specific.
+        context, seen = self.open_context(PHONE_WIDTH, PHONE_HEIGHT)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(f"{self.server.url}/positions")
+        page.wait_for_load_state("networkidle")
+        button = page.locator("header .signout")
+        heights = {"plain": button.bounding_box()["height"]}
+        button.hover()
+        page.wait_for_timeout(150)
+        heights["hover"] = button.bounding_box()["height"]
+        button.focus()
+        page.keyboard.press("Shift+Tab")
+        page.keyboard.press("Tab")
+        heights["focus"] = button.bounding_box()["height"]
+        box = button.bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        page.wait_for_timeout(150)
+        heights["tap"] = button.bounding_box()["height"]
+        page.mouse.up()
+        context.close()
+        for state, height in heights.items():
+            with self.subTest(state=state):
+                self.assertAlmostEqual(height, 44, delta=0.5, msg=f"Sign out is {height} px in the {state} state")
+
+    def test_phone_nav_focus_ring_is_not_clipped_by_the_navigation_row(self):
+        # The 2 px ring sits 2 px outside each link, so it reaches 4 px beyond the link box.
+        context, seen = self.open_context(PHONE_WIDTH, PHONE_HEIGHT)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(f"{self.server.url}/positions")
+        page.wait_for_load_state("networkidle")
+        links = page.locator("header nav a")
+        for index in range(links.count()):
+            with self.subTest(item=links.nth(index).text_content()):
+                links.nth(index).focus()
+                page.keyboard.press("Shift+Tab")
+                page.keyboard.press("Tab")
+                ring = page.evaluate(
+                    "(() => { const a = document.activeElement; const n = a.closest('nav');"
+                    " const ar = a.getBoundingClientRect(); const nr = n.getBoundingClientRect();"
+                    " return { visible: a.matches(':focus-visible'), style: getComputedStyle(a).outlineStyle,"
+                    " left: ar.left - 4 >= nr.left - 0.5, right: ar.right + 4 <= nr.right + 0.5,"
+                    " top: ar.top - 4 >= nr.top - 0.5, bottom: ar.bottom + 4 <= nr.bottom + 0.5 }; })()")
+                self.assertTrue(ring["visible"], "the link does not show keyboard focus")
+                self.assertEqual(ring["style"], "solid")
+                for side in ["left", "right", "top", "bottom"]:
+                    self.assertTrue(ring[side], f"the focus ring is clipped on the {side} side")
+        context.close()
+
     def test_sign_out_still_signs_out(self):
         context, seen = self.open_context()
         page = context.new_page()

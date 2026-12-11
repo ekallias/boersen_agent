@@ -202,9 +202,11 @@ def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
         iss = issue_row[0]
         run = store.issue_suggestion_run(iss["issue_key"])
         analysis = store.analysis(run, "issue") if run else None
+        # On a shared date the stored headline belongs to another issue, so none is shown (#93).
+        shared_ok = bool(run) and _may_use_analysis(store, run, f"issue:{iss['issue_key']}")
         issue = {"issue_key": iss["issue_key"], "issue_date": iss["issue_date"],
                  "run_date": run if analysis else None,
-                 "headline": (analysis or {}).get("data", {}).get("headline")}
+                 "headline": (analysis or {}).get("data", {}).get("headline") if shared_ok else None}
     unpriced = store.unpriced_snapshot_dates()
     daily_chart_run = store.latest_chart_run("daily")
     attention = []
@@ -290,9 +292,11 @@ def runs_payload(store: ReadOnlyStore, reports: Path, scope: str | None, limit: 
             a = store.analysis(run, "issue") if run else None
             if a is None:
                 continue
+            # On a shared date the stored analysis is another issue's: listed with no headline, model or time (#93).
+            own = _may_use_analysis(store, run, f"issue:{iss['issue_key']}")
             runs.append({"scope": "issue", "run_date": a["run_date"], "issue_key": iss["issue_key"],
-                         "model": a["model"], "created_at": a["created_at"],
-                         "headline": a["data"].get("headline", ""),
+                         "model": a["model"] if own else None, "created_at": a["created_at"] if own else None,
+                         "headline": a["data"].get("headline", "") if own else "",
                          "has_chart_inputs": store.has_chart_inputs(a["run_date"], f"issue:{iss['issue_key']}"),
                          "files": _issue_files(reports, iss["issue_key"])})
     runs.sort(key=lambda r: (r["run_date"], r["created_at"] or ""), reverse=True)

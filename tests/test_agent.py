@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
+import weasyprint.urls as weasy_urls
 from fastapi.testclient import TestClient
 
 from boersen_agent import agent as agent_mod
@@ -127,11 +128,24 @@ class FakeAI:
         yield SimpleNamespace(get_final_message=lambda: msg)
 
 
+_REAL_WEASYPRINT_FETCH = weasy_urls.URLFetcher.fetch
+
+
+def _refuse_remote_fetch(self, url, headers=None):
+    """The brief's HTML links the Google Fonts stylesheet and WeasyPrint fetches it while rendering the PDF.
+    A test must not reach the network: a remote URL fails here, and WeasyPrint carries on without it."""
+    if url.startswith(("http://", "https://")):
+        raise ValueError(f"a test must not fetch {url}")
+    return _REAL_WEASYPRINT_FETCH(self, url, headers)
+
+
 class AgentFixture(unittest.TestCase):
     """Shared setup of the agent tests: generated data in a temp folder, one store per test. No test methods here,
     so the subclasses below run only their own tests and do not repeat AgentEndToEnd's."""
 
     def setUp(self):
+        self.fetch_patch = mock.patch.object(weasy_urls.URLFetcher, "fetch", _refuse_remote_fetch)
+        self.fetch_patch.start()
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.cfg = config.load(None)
@@ -158,6 +172,7 @@ class AgentFixture(unittest.TestCase):
         self.pl = FakePaperless()
 
     def tearDown(self):
+        self.fetch_patch.stop()
         self.store.close()
         self.tmp.cleanup()
 
@@ -166,6 +181,7 @@ class AgentFixture(unittest.TestCase):
              mock.patch.object(agent_mod, "parse_pdf", return_value=issue()):
             a = Agent(self.cfg, self.store, self.market, self.pl, datetime(2026, 11, day, hour, 0), ai_client=ai)
             return a.run()
+
 
 class AgentEndToEnd(AgentFixture):
     """The agent run end to end, each test once."""
@@ -305,7 +321,7 @@ class AgentEndToEnd(AgentFixture):
         toml = self.cfg.data_dir.parent / "config.toml"
         toml.write_text('[paths]\ndata_dir = "data"\n[market]\nprovider = "csv"\n')
         out = io.StringIO()
-        with redirect_stdout(out):
+        with redirect_stdout(out), mock.patch.dict(marketdata.RATE_SOURCES, rates()):
             self.assertEqual(cli.main(["--config", str(toml), "rebuild-charts", "2026-22", "--force"]), 0)
         self.assertGreater(json.loads(out.getvalue())["items"], 0)
         with self.assertRaisesRegex(ValueError, "unknown issue"):
@@ -414,8 +430,9 @@ class AgentEndToEnd(AgentFixture):
 
         web = positions_payload(ReadOnlyStore.open(self.cfg.db_path), self.cfg)["strategy"]["actual_pct"]
         # The daily brief's Stocks row is built from the same run portfolio (brief.daily_data: ctx.portfolio).
-        port = Agent(self.cfg, self.store, self.market, None, datetime(2026, 11, 5, 18, 0)).context(
-            with_candidates=False, newsletter_scope=False).portfolio
+        with mock.patch.dict(marketdata.RATE_SOURCES, rates()):
+            port = Agent(self.cfg, self.store, self.market, None, datetime(2026, 11, 5, 18, 0)).context(
+                with_candidates=False, newsletter_scope=False).portfolio
         exposure, total = port["asset_exposure_eur"], port["known_total_eur"]
         self.assertGreater(exposure["diversified"], 0)
         self.assertAlmostEqual(web["stocks"], port["strategy"]["actual_pct"]["stocks"], places=6)

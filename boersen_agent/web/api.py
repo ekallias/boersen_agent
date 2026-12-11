@@ -438,18 +438,28 @@ def _find_call(data: dict, key: str) -> dict | None:
     return None
 
 
+def _run_data(store: ReadOnlyStore, run_date: str, scope: str) -> dict:
+    """The stored analysis data that a run of this scope may use. Analyses are stored per date, not per issue:
+    an issue scope takes the date's analysis only when it is the only issue scope on that date. When two or more
+    issue scopes share the date, none of them can be sure the analysis is its own, so they show the rules value
+    (issue #71 known limit)."""
+    if scope.startswith("issue"):
+        if len(store.issue_scopes_on(run_date)) != 1:
+            return {}
+        analysis_scope = "issue"
+    else:
+        analysis_scope = scope
+    return (store.analysis(run_date, analysis_scope) or {}).get("data") or {}
+
+
 def _history(store: ReadOnlyStore, key: str, rows: list[dict]) -> list[dict]:
     """Every run of one security, newest first: the call the shared rule (picked) gives for that run, and the
     rules value of that run. label is "rules only" for a run with no AI call. The rules fields are new;
     action and confidence now follow the same rule as every other page (issue #71)."""
-    analyses: dict[tuple, dict] = {}
     out = []
     for h in rows:
-        analysis_scope = "issue" if h["scope"].startswith("issue") else h["scope"]
-        run_key = (h["run_date"], analysis_scope)
-        if run_key not in analyses:
-            analyses[run_key] = (store.analysis(h["run_date"], analysis_scope) or {}).get("data") or {}
-        shown = picked(_find_call(analyses[run_key], key), {"action": h["action"], "confidence": h["confidence"]})
+        shown = picked(_find_call(_run_data(store, h["run_date"], h["scope"]), key),
+                       {"action": h["action"], "confidence": h["confidence"]})
         out.append({"run_date": h["run_date"], "scope": h["scope"], "action": shown["action"],
                     "confidence": shown["confidence"], "source": shown["source"],
                     "rules_action": h["action"], "rules_confidence": h["confidence"],
@@ -465,8 +475,7 @@ def security_payload(store: ReadOnlyStore, key: str) -> dict | None:
     if not latest and not history:
         return None
     run, scope = latest["run_date"], latest["scope"]
-    analysis = store.analysis(run, "issue" if scope.startswith("issue") else scope)
-    data = (analysis or {}).get("data") or {}
+    data = _run_data(store, run, scope)
     chart = _chart_map(store, run, scope).get(key)
     detail = latest["detail"]
     universe = detail.get("universe")

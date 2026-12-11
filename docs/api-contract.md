@@ -191,10 +191,15 @@ weights and actual shares use `known_total_eur` (the priced rows), and `notes` s
 weekly report); `diversified` itself is the full share, so the actual shares can add up to more than 100 %.
 
 ### Shared rule: action and confidence of a security in one run (issue #71)
-Every page (overview attention, positions, the security card and its history, the daily page) takes the action
-and confidence of a security in a run the same way: the AI call of that run when there is one (`source: "ai"`),
-else the rules value of that run (`source: "rules"`, shown as "rules only"). The rules value is the one the rule
-engine stored for that run; it is never mixed with an AI value. Changing which securities are listed is not part of this rule.
+Overview attention, positions, the security card and its history, and the daily page take the action and
+confidence of a security in a run the same way: the AI call of that run when there is one (`source: "ai"`), else
+the rules value of that run (`source: "rules"`). The rules value is the one the rule engine stored for that run;
+it is never mixed with an AI value. Changing which securities are listed is not part of this rule.
+"rules only" (the `label` of a history row, and the security card's note) is shown on the security page only.
+
+Issue runs: analyses are stored per date, not per issue. An issue run takes the AI call of its date only when it is
+the only issue scope with suggestions on that date. When two or more issue scopes share a date, each of them shows
+its rules value (`source: "rules"`, label "rules only"), so an AI call is never shown for the wrong issue.
 
 ### `GET /api/securities/{key}`
 404 when the key has never had a call. `run` is the run the call comes from.

@@ -88,6 +88,11 @@ class ReadOnlyStore:
             out.append(r)
         return out
 
+    def issue_scopes_on(self, run_date: str) -> list[str]:
+        """The issue scopes that have suggestions on this date. Their analyses share one stored row per date."""
+        return [r["scope"] for r in self._rows(
+            "SELECT DISTINCT scope FROM suggestions WHERE run_date=? AND scope LIKE 'issue:%'", (run_date,))]
+
     def suggestion_history(self, key: str) -> list[dict]:
         return self._rows("SELECT run_date, scope, action, confidence FROM suggestions WHERE key=? "
                           "ORDER BY run_date DESC, scope", (key,))

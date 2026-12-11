@@ -120,5 +120,50 @@ class SharedConfidenceTests(unittest.TestCase):
         self.assertEqual(call["rule_action"], "SELL")  # the stored AI call's own rule_action, unchanged
 
 
+class SharedIssueDateTests(unittest.TestCase):
+    """Two newsletter issues analysed on one date share one stored analysis (it is stored per date). The AI call
+    in it cannot be tied to one issue, so neither issue row may show it: both show their own rules value."""
+    SHARED_DATE = "2026-12-02"
+    FIRST = "issue:2026-22"
+    SECOND = "issue:2026-23"
+
+    def setUp(self):
+        self.root = ws.make_root()
+        self.addCleanup(ws.cleanup, self.root)
+        ws.seed(self.root)
+        store = Store(self.root / "data" / "agent.db")
+        store.save_analysis(self.SHARED_DATE, "issue", SimpleNamespace(model="test-model", usage={}, data={
+            "headline": "Geteilte Analyse", "summary": "Synthetisch.",
+            "position_calls": [{"key": AI_KEY, "name": "Beispiel AG", "action": "BUY", "confidence": 65,
+                                "rationale": "Testbegründung", "rule_action": "HOLD"}]}),
+            "2026-12-02T09:00:00+01:00")
+        store.save_suggestions(self.SHARED_DATE, self.FIRST, [suggestion(AI_KEY, "Beispiel AG", "HOLD", 50)])
+        store.save_suggestions(self.SHARED_DATE, self.SECOND, [suggestion(AI_KEY, "Beispiel AG", "SELL", 45)])
+        store.close()
+        self.client = TestClient(ws.make_app(self.root))
+        r = self.client.post("/api/login", json={"password": ws.PASSWORD})
+        self.assertEqual(r.status_code, 200, r.text)
+
+    def test_issue_rows_sharing_a_date_show_their_rules_value_and_not_the_shared_ai_call(self):
+        history = self.client.get(f"/api/securities/{AI_KEY}").json()["history"]
+        shared = {h["scope"]: h for h in history if h["run_date"] == self.SHARED_DATE}
+        self.assertEqual(set(shared), {self.FIRST, self.SECOND})
+        self.assertEqual((shared[self.FIRST]["action"], shared[self.FIRST]["confidence"],
+                          shared[self.FIRST]["source"], shared[self.FIRST]["label"]), ("HOLD", 50, "rules", "rules only"))
+        self.assertEqual((shared[self.SECOND]["action"], shared[self.SECOND]["confidence"],
+                          shared[self.SECOND]["source"], shared[self.SECOND]["label"]), ("SELL", 45, "rules", "rules only"))
+
+    def test_a_date_with_one_issue_scope_keeps_its_ai_call(self):
+        store = Store(self.root / "data" / "agent.db")
+        store.save_analysis(ws.DAILY_DATE, "issue", SimpleNamespace(model="test-model", usage={}, data={
+            "position_calls": [{"key": AI_KEY, "name": "Beispiel AG", "action": "BUY", "confidence": 60,
+                                "rationale": "Test", "rule_action": "HOLD"}]}), "2026-11-05T09:00:00+01:00")
+        store.save_suggestions(ws.DAILY_DATE, ISSUE_SCOPE, [suggestion(AI_KEY, "Beispiel AG", "HOLD", 50)])
+        store.close()
+        history = self.client.get(f"/api/securities/{AI_KEY}").json()["history"]
+        row = next(h for h in history if h["run_date"] == ws.DAILY_DATE and h["scope"] == f"issue:{ws.ISSUE_KEY}")
+        self.assertEqual((row["action"], row["confidence"], row["source"], row["label"]), ("BUY", 60, "ai", ""))
+
+
 if __name__ == "__main__":
     unittest.main()

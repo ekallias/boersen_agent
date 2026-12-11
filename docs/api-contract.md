@@ -230,7 +230,9 @@ Empty database: all objects `null`, all arrays `[]`; still `200`. `incomplete` i
 has `count` 0 and four zero counts, `regime_summary` has zeros, and `value_history_summary` is `null`.
 
 ### `GET /api/runs?scope=daily|issue&limit=`
-Newest first. Without `scope`, both.
+Newest first. Without `scope`, both. The order is by `run_date`, then by time; `limit` cuts the list after sorting (#101).
+On a shared date the issues sort by the time of the date's stored analysis, which is not returned for them. Equal times
+go by issue date, then issue key, newest first.
 ```
 { runs: { scope, run_date, issue_key: string | null, model: string, created_at,
           headline: string, has_chart_inputs: boolean, files: ReportFile[] }[] }

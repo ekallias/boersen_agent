@@ -266,6 +266,17 @@ python3 tools/validate_parser.py /path/to/pdfs       # after a newsletter layout
 python3 tools/calibrate_zins.py data/agent.db        # computed vs. published yield curve
 ```
 
+### Share-class check (read-only)
+
+```bash
+python3 tools/check_share_classes.py --db <path to agent.db>
+```
+
+Looks for ordinary and preference shares of one company that the stored data has mixed up (stock-list
+matches, Dispo holdings, a shared market symbol). It opens the database read-only, writes nothing, and
+prints the findings to the terminal. Exit codes: 0 no findings, 1 findings, 2 the check could not read
+everything. A run on real data needs the owner's approval.
+
 ## Known limits
 
 - **CRB index and the short-term methods** use the newsletter's published state: there is no free CRB

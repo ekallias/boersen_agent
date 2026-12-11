@@ -72,6 +72,14 @@ class ReadOnlyStore:
     def transaction(self, transaction_id: int) -> dict | None:
         return self._one("SELECT * FROM transactions WHERE id=?", (transaction_id,))
 
+    # ---------------------------------------------------------------- run records (#83)
+    def latest_run(self) -> dict | None:
+        """The newest recorded run or finish attempt, or None when none is recorded. A database written before
+        the runs table existed gives None too (no error): the notice simply does not show."""
+        if self._one("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='runs'") is None:
+            return None
+        return self._one("SELECT command, started_at, finished_at, ok FROM runs ORDER BY id DESC LIMIT 1")
+
     # ---------------------------------------------------------------- analyses
     def analysis(self, run_date: str, scope: str) -> dict | None:
         return _decode(self._one("SELECT run_date, scope, model, data, created_at FROM analyses "

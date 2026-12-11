@@ -234,7 +234,7 @@ def render_issue(ctx, analysis, ai_error, now, changes: list[str], figs: dict, n
     chart_parts.append(_alloc_bars(ctx))
     p4 = _page("".join(chart_parts))
     p5 = _page(_h2(_("Price charts: stocks labelled SELL, REDUCE, REVIEW or BUY"))
-               + "<p class='note'>" + esc(_("Weekly closes over the last year. The dashed line is the rolling 9-month stop (39 weeks).")) + "</p>"
+               + _price_section_note(stock_series)
                + _price_cards(stock_series), cont=True)
 
     # --- regime and portfolio
@@ -386,6 +386,14 @@ def _svg_figure(svg: str, caption: str, note: str | None = None) -> str:
     return f"<div class='figure'><h3>{esc(caption)}</h3>{nt}{svg}</div>"
 
 
+def _price_section_note(series: list[dict]) -> str:
+    """The note under the price-chart heading; the averages line only when a card shows averages (#67)."""
+    text = _("Weekly closes over the last year. The dashed line is the rolling 9-month stop (39 weeks).")
+    if any(s.get("averages") for s in series):
+        text += " " + _("Amber line: 10-week average. Teal line: 39-week average.")
+    return "<p class='note'>" + esc(text) + "</p>"
+
+
 def _price_cards(series: list[dict]) -> str:
     """Price cards in the daily brief's style: weekly closes, dashed 9-month stop, live price ring."""
     if not series:
@@ -393,7 +401,8 @@ def _price_cards(series: list[dict]) -> str:
     cards = []
     for s in series:
         colour = ACTION_COLOUR.get((s.get("action") or "").upper(), NAVY)
-        svg = sparkline(s["closes"], s["stops"], s.get("today"), colour=colour, w=330, h=120, pad=7, label=s["name"], dates=s.get("dates"))
+        svg = sparkline(s["closes"], s["stops"], s.get("today"), colour=colour, w=330, h=120, pad=7, label=s["name"],
+                        dates=s.get("dates"), averages=s.get("averages"))
         cards.append(f"<div class='pcard'><div class='ph'><span class='pn'>{esc(s['name'])}</span>"
                      f"{_tag(s.get('action'))}</div>{svg}<div class='pc'>{esc(s.get('caption') or '')}</div></div>")
     return "<div class='pgrid'>" + "".join(cards) + "</div>"

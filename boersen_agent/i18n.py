@@ -86,6 +86,8 @@ DE = {
     "Price charts: stocks labelled SELL, REDUCE, REVIEW or BUY": "Kurscharts: Aktien mit Signal VERKAUFEN, REDUZIEREN, PRÜFEN oder KAUFEN",
     "Weekly closes over the last year. The dashed line is the rolling 9-month stop (39 weeks).":
         "Wochenschlusskurse des letzten Jahres. Die gestrichelte Linie ist der laufende 9-Monats-Stopp (39 Wochen).",
+    "Amber line: 10-week average. Teal line: 39-week average.":
+        "Bernsteinfarben: 10-Wochen-Durchschnitt. Petrol: 39-Wochen-Durchschnitt.",
     "What to watch today": "Was heute zu beobachten ist",
     "Börsen-Agent · Daily brief": "Börsen-Agent · Tagesbrief",
     "Börsen-Agent · Weekly report": "Börsen-Agent · Newsletter-Bericht",

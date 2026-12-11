@@ -440,5 +440,103 @@ class IssueChartBrowserTests(BrowserTestCase):
         context.close()
 
 
+# Read the traces of every price chart on the page: name and hover format, by chart.
+TRACES_JS = ("() => Array.from(document.querySelectorAll('.chart[data-series]'))"
+             ".map(el => (el._fullData || []).map(t => ({name: t.name, hover: t.hovertemplate || ''})))")
+
+
+class PriceAveragesBrowserTests(BrowserTestCase):
+    """#67: the daily and security price charts draw the stored 10-week and 39-week averages, with a legend
+    entry each and two decimals on hover. The data is browser_support.seed_all (generated)."""
+
+    def check_averages_drawn(self, path):
+        context, seen = self.open_context()
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(f"{self.server.url}{path}")
+        page.wait_for_selector(".chart[data-series] .main-svg", timeout=20000)
+        charts = page.evaluate(TRACES_JS)
+        self.assertTrue(charts, f"no price chart on {path}")
+        traces = charts[0]
+        names = [t["name"] for t in traces]
+        self.assertIn("Close", names)
+        for name in ("10 W avg", "39 W avg"):
+            self.assertIn(name, names, f"{name} missing on {path}")
+        for t in traces:
+            if t["name"] in ("10 W avg", "39 W avg"):
+                self.assertIn(".2f", t["hover"], f"{t['name']} hover is not two decimals on {path}")
+        self.assertEqual(seen["errors"], [], f"console or network errors on {path}")
+        context.close()
+
+    def test_daily_chart_draws_both_averages(self):
+        self.check_averages_drawn(f"/daily/{ws.DAILY_DATE}")
+
+    def test_security_chart_draws_both_averages(self):
+        self.check_averages_drawn(f"/securities/{STOCK_ISIN}")
+
+    def check_legend_clear_of_plot(self, path):
+        # At 390 px (a phone) the legend must sit above the plot, not over its data area (#67 review).
+        context, seen = self.open_context(width=390, height=844)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(f"{self.server.url}{path}")
+        page.wait_for_selector(".chart[data-series] .main-svg", timeout=20000)
+        boxes = page.evaluate("""() => {
+            const el = document.querySelector('.chart[data-series]');
+            const legend = el.querySelector('.legend');
+            const plot = el.querySelector('.nsewdrag');
+            const r = (node) => { const b = node.getBoundingClientRect(); return {top: b.top, bottom: b.bottom}; };
+            return {legend: legend ? r(legend) : null, plot: plot ? r(plot) : null,
+                    names: el._fullData.map(t => t.name)};
+        }""")
+        self.assertIsNotNone(boxes["legend"], f"no legend on {path}")
+        self.assertIsNotNone(boxes["plot"], f"no plot area on {path}")
+        self.assertLessEqual(boxes["legend"]["bottom"], boxes["plot"]["top"] + 1,
+                             f"the legend covers the top of the plot at 390 px on {path}")
+        for name in ("10 W avg", "39 W avg"):
+            self.assertIn(name, boxes["names"], f"{name} missing at 390 px on {path}")
+        self.assertEqual(seen["errors"], [], f"console or network errors at 390 px on {path}")
+        context.close()
+
+    def test_daily_legend_does_not_cover_the_plot_at_390_px(self):
+        self.check_legend_clear_of_plot(f"/daily/{ws.DAILY_DATE}")
+
+    def test_security_legend_does_not_cover_the_plot_at_390_px(self):
+        self.check_legend_clear_of_plot(f"/securities/{STOCK_ISIN}")
+
+
+class PriceAveragesAbsentBrowserTests(BrowserTestCase):
+    """#67: a run stored without averages draws the price chart as before: no average traces, no error."""
+
+    @classmethod
+    def seed(cls, root):
+        from boersen_agent.store import Store
+        from tests.browser_support import CHART_DATES
+        from tests.test_web_charts import brief_action
+        ws.seed(root)
+        ws.write_reports(root)
+        store = Store(root / "data" / "agent.db")
+        try:
+            store.save_chart_inputs(ws.DAILY_DATE, "daily", [brief_action(CHART_DATES)])
+        finally:
+            store.close()
+
+    def test_daily_chart_without_averages_has_no_average_traces(self):
+        context, seen = self.open_context()
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(f"{self.server.url}/daily/{ws.DAILY_DATE}")
+        page.wait_for_selector(".chart[data-series] .main-svg", timeout=20000)
+        names = [t["name"] for t in page.evaluate(TRACES_JS)[0]]
+        self.assertIn("Close", names)
+        self.assertNotIn("10 W avg", names)
+        self.assertNotIn("39 W avg", names)
+        self.assertEqual(seen["errors"], [], "console or network errors on the daily page")
+        context.close()
+
+
 if __name__ == "__main__":
     unittest.main()

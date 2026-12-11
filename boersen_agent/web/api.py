@@ -76,11 +76,25 @@ def _label(text: str | None) -> str | None:
     return i18n._(text) if text else text
 
 
+def _averages(data: dict, n: int) -> dict | None:
+    """The 10-week and 39-week averages as stored with the chart (issue #67), unchanged: each as long as the
+    closes, a null point is a gap. None when the run stored no averages or they do not line up."""
+    stored = data.get("averages") or {}
+    out = {}
+    for key in ("ma10", "ma39"):
+        values = stored.get(key)
+        if not isinstance(values, list) or len(values) != n:
+            return None
+        out[key] = values
+    return out
+
+
 def _series(data: dict) -> dict | None:
     if not data.get("closes"):
         return None
+    n = len(data["closes"])
     return {"dates": data.get("dates"), "closes": data["closes"], "stops": data.get("stops", []),
-            "today": data.get("today")}
+            "today": data.get("today"), "averages": _averages(data, n)}
 
 
 def _live(sugg: dict | None) -> dict:

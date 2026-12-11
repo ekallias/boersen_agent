@@ -10,6 +10,7 @@ from .i18n import num
 PAPER, MUTED, RULE = "#F6F4EE", "#5B616B", "#CFCABB"
 NAVY, AMBER, TEAL, STOP_GREY, INK = "#1F3A5F", "#B97A00", "#2F7A6E", "#8A8F98", "#14171C"
 MA_SHORT, MA_LONG = 10, 39   # weeks: about 2.5 months (short trend) and 9 months (the rolling-stop horizon)
+AVERAGES_MIN_WIDTH = 300     # narrower charts (the daily brief's lines, 230) draw no averages; the weekly cards (330) do
 SANS = "Inter, system-ui, sans-serif"
 
 
@@ -55,7 +56,8 @@ def _esc(s: str) -> str:
 def price_svg(closes, stops, *, dates=None, today=None, colour=NAVY, w=230, h=54, label="",
               averages=None, big=None) -> str:
     """Inline SVG price chart: closes (solid), rolling stop (dashed grey), optional live price (ring),
-    scale with ticks, high and low lines with values, and on big charts the moving averages."""
+    scale with ticks, high and low lines with values, and the moving averages where the chart is wide enough
+    (AVERAGES_MIN_WIDTH). A null average is a gap in its line."""
     n = len(closes)
     if n < 2:
         return ""
@@ -63,7 +65,12 @@ def price_svg(closes, stops, *, dates=None, today=None, colour=NAVY, w=230, h=54
     left, right = (46, 66) if big else (34, 48)
     top, bottom = (22, 22) if big else (6, 15)
     ahead = 2 if today is not None else 0
-    avgs = {k: v for k, v in (averages or {}).items() if big and k in ("ma10", "ma39") and len(v) == n}
+    # an average with no value yet (less history than its window) is not drawn and gets no legend entry
+    avgs = {k: v for k, v in (averages or {}).items()
+            if w >= AVERAGES_MIN_WIDTH and k in ("ma10", "ma39") and len(v) == n
+            and any(x is not None for x in v)}
+    if avgs and not big:
+        top = 16  # room for the legend line above the plot
     values = list(closes) + list(stops) + ([today] if today is not None else [])
     for series in avgs.values():
         values += [v for v in series if v is not None]
@@ -138,10 +145,9 @@ def price_svg(closes, stops, *, dates=None, today=None, colour=NAVY, w=230, h=54
             parts.append(f'<text x="{x(i):.1f}" y="{h - 4}" text-anchor="{anchor}" font-size="{fs}" '
                          f'fill="{MUTED}">{_esc(text)}</text>')
     # legend for the averages
-    if avgs:
-        parts.append(f'<text x="{left + 6}" y="{top - 11}" font-size="{fs}" fill="{AMBER}">'
-                     f'— {MA_SHORT} W avg</text>')
-        parts.append(f'<text x="{left + 80}" y="{top - 11}" font-size="{fs}" fill="{TEAL}">'
-                     f'— {MA_LONG} W avg</text>')
+    for key, text_x, colour_ma, text in (("ma10", left + 6, AMBER, f"— {MA_SHORT} W avg"),
+                                         ("ma39", left + 80, TEAL, f"— {MA_LONG} W avg")):
+        if key in avgs:  # only the averages that are drawn get a legend entry
+            parts.append(f'<text x="{text_x}" y="{top - 11}" font-size="{fs}" fill="{colour_ma}">{text}</text>')
     parts.append("</svg>")
     return "".join(parts)

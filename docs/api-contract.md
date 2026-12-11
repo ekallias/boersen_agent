@@ -36,6 +36,10 @@ Series {                      // one weekly price chart; stored in chart_inputs
   closes:  number[]
   stops:   number[]           // same length as closes; rolling 9-month stop
   today:   number | null      // live price at run time, drawn after the last close
+  averages: { ma10: (number | null)[], ma39: (number | null)[] } | null
+                              // 10-week and 39-week moving averages as stored with the run (issue #67): each the
+                              // same length as closes; null points are gaps (not enough history yet, never 0).
+                              // null when the run stored no averages. Not recalculated by the server or the browser.
 }
 
 Call {                        // one security judgement

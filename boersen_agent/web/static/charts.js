@@ -1,5 +1,6 @@
 /* Interactive price charts for the web view (issue #11). Plotly must load first (/static/plotly.min.js).
- * Each chart div carries its series as JSON in data-series: {dates, closes, stops, today}.
+ * Each chart div carries its series as JSON in data-series: {dates, closes, stops, today, averages}.
+ * averages is {ma10, ma39} as stored (null points are gaps) or null; the averages are only drawn, never computed.
  * Hover shows the values of the day, drag zooms, double-click resets. Older runs have no dates; they plot by
  * observation number instead. */
 (function () {
@@ -9,6 +10,12 @@
   // Colours of the daily brief (brief.py): navy price line, grey stop line, paper background, rules.
   var PAPER = "#F6F4EE", BODY = "#2A2F37", MUTED = "#5B616B", RULE = "#CFCABB";
   var NAVY = "#1F3A5F", STOP_GREY = "#8A8F98";
+  // The moving averages in the same colours as the weekly report's price cards (pricechart.py).
+  var AMBER = "#B97A00", TEAL = "#2F7A6E";
+  var AVERAGE_LINES = [
+    { key: "ma10", name: "10 W avg", colour: AMBER, dash: "solid" },
+    { key: "ma39", name: "39 W avg", colour: TEAL, dash: "dot" }
+  ];
 
   function parse(el) {
     try { return JSON.parse(el.getAttribute("data-series")); } catch (e) { return null; }
@@ -36,19 +43,33 @@
         hovertemplate: "%{y:.2f}<extra>Stop</extra>"
       });
     }
+    if (s.averages) {
+      AVERAGE_LINES.forEach(function (line) {
+        var values = s.averages[line.key];
+        if (!values || values.length !== s.closes.length) { return; }
+        if (values.every(function (v) { return v === null; })) { return; }  // no value yet: no line, no legend entry
+        traces.push({
+          x: axis.x, y: values, mode: "lines", name: line.name, connectgaps: false,
+          line: { color: line.colour, width: 1.4, dash: line.dash },
+          hovertemplate: "%{y:.2f}<extra>" + line.name + "</extra>"
+        });
+      });
+    }
     if (typeof s.today === "number") {
       traces.push({
         x: [axis.x[axis.x.length - 1]], y: [s.today], mode: "markers", name: "Today",
         marker: { color: PAPER, size: 10, line: { color: NAVY, width: 2 } }, hovertemplate: "%{y:.2f}<extra>Today</extra>"
       });
     }
+    // The legend sits above the plot (anchored at its bottom edge, so Plotly makes room for it): at phone width
+    // it wraps to several rows and must not cover the data (#67 review).
     Plotly.newPlot(el, traces, {
-      height: 300, margin: { l: 56, r: 20, t: 10, b: 44 }, hovermode: "x unified",
+      height: 320, margin: { l: 56, r: 20, t: 10, b: 44 }, hovermode: "x unified",
       paper_bgcolor: PAPER, plot_bgcolor: PAPER,
       font: { family: "'Inter', system-ui, sans-serif", color: MUTED, size: 12 },
       xaxis: { title: axis.title, gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED },
       yaxis: { title: "Price", gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED },
-      legend: { orientation: "h", y: 1.12, font: { color: BODY } }
+      legend: { orientation: "h", x: 0, xanchor: "left", y: 1.02, yanchor: "bottom", font: { color: BODY } }
     }, { responsive: true, displaylogo: false });
   }
 

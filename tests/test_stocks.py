@@ -130,7 +130,7 @@ class StockListTests(StocksTestCase):
         self.assertIn(f"Latest issue {NEW_KEY} (3 Dec 2026)", text)
 
     def test_list_page_says_when_nothing_matches(self):
-        self.assertIn("No stock matches.", self.client.get("/stocks?q=nichtda").text)
+        self.assertIn("No stocks match “nichtda”.", self.client.get("/stocks?q=nichtda").text)
 
     def test_names_are_tidied_like_elsewhere(self):
         names = {i["name"] for i in self.client.get("/api/stocks").json()["items"]}

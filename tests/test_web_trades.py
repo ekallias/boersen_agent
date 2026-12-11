@@ -206,6 +206,31 @@ class EditFlowTests(TradeWebBase):
                 self.assertEqual(post.headers["location"], "/trades?notice=not_editable")
         self.assertEqual(len(self.rows()), 2)
 
+    def test_edit_review_shows_stored_values_next_to_the_new_ones(self):
+        bid = self.buy_id()
+        version = _field(self.client.get(f"/trades/edit/{bid}").text, "version")
+        review = self.client.post(f"/trades/edit/{bid}/review",
+                                  data={"csrf": self.csrf(f"/trades/edit/{bid}"), "version": version,
+                                        "isin": ISIN, "symbol": "TST.DE", "name": "Testwert", "quantity": "12",
+                                        "price": "5", "currency": "EUR", "fee": "0", "date": "2026-10-01"})
+        self.assertEqual(review.status_code, 200)
+        self.assertIn("Stored (old)", review.text)
+        self.assertIn("<td>10.0</td>", review.text)  # stored quantity
+        self.assertIn("<td>12.0</td>", review.text)  # new quantity
+        self.assertIn("50.00 EUR", review.text)  # stored total: 10 x 5
+        self.assertIn("60.00 EUR", review.text)  # new total: 12 x 5
+
+    def test_bond_review_total_uses_the_bond_price_unit(self):
+        store = Store(self.db)
+        store.add_transaction(date="2026-09-01", kind="buy", isin="XS0000000004", symbol=None, name="Testanleihe",
+                              quantity=100, price=98, currency="EUR", fee=0, note=None, asset="bond")
+        store.close()
+        review = self.review(dict(NEW_BUY, security="XS0000000004", isin="", symbol="", name="", quantity="10",
+                                  price="98", fee="0", date="2026-10-02"))
+        self.assertEqual(review.status_code, 200)
+        self.assertIn("9.80 EUR", review.text)
+        self.assertNotIn("980.00 EUR", review.text)
+
     def test_outdated_form_is_refused(self):
         bid = self.buy_id()
         version = _field(self.client.get(f"/trades/edit/{bid}").text, "version")

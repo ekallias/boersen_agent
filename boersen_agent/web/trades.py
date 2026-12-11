@@ -141,8 +141,7 @@ def _form_page(request: Request, *, mode: str, fields: dict, errors: list[str], 
 def _review_page(request: Request, *, data: dict, token: str, errors: list[str] | None = None, status: int = 200):
     v = data["values"]
     kind = data["kind"]
-    gross = v["quantity"] * v["price"]
-    total = gross + v["fee"] if kind == "buy" else gross - v["fee"]
+    total = data["total"]
     edit_id = data.get("edit_id")
     mode = "edit" if edit_id is not None else "record"
     action = f"/trades/edit/{edit_id}/save" if mode == "edit" else "/trades/record/save"
@@ -150,8 +149,8 @@ def _review_page(request: Request, *, data: dict, token: str, errors: list[str] 
              "date": v["date"], "total": total, "name": v.get("name") or "", "isin": v.get("isin") or "",
              "symbol": v.get("symbol") or ""}
     return pages._page(request, "trade_review.html", "Check the trade", status_code=status, mode=mode, kind=kind,
-                       lines=lines, preview=data.get("preview", {}), token=token, errors=errors or [],
-                       action=action, edit_id=edit_id, csrf=_csrf_token(request))
+                       lines=lines, old=data.get("old"), preview=data.get("preview", {}), token=token,
+                       errors=errors or [], action=action, edit_id=edit_id, csrf=_csrf_token(request))
 
 
 def _store_problem(request: Request, data: dict, token: str, error: Exception):
@@ -203,8 +202,10 @@ async def record_review(request: Request):
     if errors:
         return _form_page(request, mode="record", fields=fields, errors=[_message(e) for e in errors], status=400,
                           rows=rows)
+    asset = trades.candidate(values, kind, rows)["asset"]
     data = {"kind": kind, "values": values, "fields": fields,
-            "preview": trades.preview_record(rows, values, kind)}
+            "preview": trades.preview_record(rows, values, kind),
+            "total": trades.total_of(values, kind, asset)}
     token = _pending(request).put(data)
     return _review_page(request, data=data, token=token)
 
@@ -284,8 +285,12 @@ async def edit_review(request: Request, edit_id: int):
     if errors:
         return _form_page(request, mode="edit", fields=fields, rows=rows, edit_id=edit_id, version=version,
                           errors=[_message(e) for e in errors], status=400)
+    asset = trades.candidate(values, "buy", rows, edit_id)["asset"]
+    old = trades.edit_values_from_row(row)
+    old["total"] = trades.total_of(old, "buy", row.get("asset") or "stock")
     data = {"kind": "buy", "values": values, "fields": fields, "edit_id": edit_id, "version": version,
-            "preview": trades.preview_edit(rows, edit_id, values)}
+            "preview": trades.preview_edit(rows, edit_id, values),
+            "total": trades.total_of(values, "buy", asset), "old": old}
     token = _pending(request).put(data)
     return _review_page(request, data=data, token=token)
 

@@ -13,15 +13,31 @@
 <p class="muted">Nothing is saved until you press Save. Each press of Save writes at most once; a second press
 after a save does nothing.</p>
 
+{% if old %}
+<h2>Old and new values</h2>
+<div class="table-wrap"><table>
+  <tr><th></th><th>Stored (old)</th><th>New</th></tr>
+  <tr><th>Name</th><td>{{ old.name }}</td><td>{{ lines.name }}</td></tr>
+  <tr><th>ISIN</th><td>{{ old.isin }}</td><td>{{ lines.isin }}</td></tr>
+  <tr><th>Symbol</th><td>{{ old.symbol }}</td><td>{{ lines.symbol }}</td></tr>
+  <tr><th>Date</th><td>{{ old.date }}</td><td>{{ lines.date }}</td></tr>
+  <tr><th>Quantity</th><td>{{ old.quantity }}</td><td>{{ lines.quantity }}</td></tr>
+  <tr><th>Price</th><td>{{ old.price }} {{ old.currency }}</td><td>{{ lines.price }} {{ lines.currency }}</td></tr>
+  <tr><th>Fee</th><td>{{ old.fee }} {{ old.currency }}</td><td>{{ lines.fee }} {{ lines.currency }}</td></tr>
+  <tr><th>Currency</th><td>{{ old.currency }}</td><td>{{ lines.currency }}</td></tr>
+  <tr><th>Total</th><td>{{ "%.2f"|format(old.total) }} {{ old.currency }}</td><td>{{ "%.2f"|format(lines.total) }} {{ lines.currency }}</td></tr>
+</table></div>
+{% else %}
 <div class="table-wrap"><table>
   <tr><th>Security</th><td>{{ lines.name }}{% if lines.isin %} · {{ lines.isin }}{% endif %}{% if lines.symbol %} · {{ lines.symbol }}{% endif %}</td></tr>
-  {% if mode == "record" %}<tr><th>Trade</th><td>{{ "Buy" if kind == "buy" else "Sale" }}</td></tr>{% endif %}
+  <tr><th>Trade</th><td>{{ "Buy" if kind == "buy" else "Sale" }}</td></tr>
   <tr><th>Date</th><td>{{ lines.date }}</td></tr>
   <tr><th>Quantity</th><td>{{ lines.quantity }}</td></tr>
   <tr><th>Price</th><td>{{ lines.price }} {{ lines.currency }}</td></tr>
   <tr><th>Fee</th><td>{{ lines.fee }} {{ lines.currency }}</td></tr>
-  <tr><th>Total</th><td>{{ "%.2f"|format(lines.total) }} {{ lines.currency }}{% if kind == "buy" %} (price × quantity + fee){% else %} (price × quantity − fee){% endif %}</td></tr>
+  <tr><th>Total</th><td>{{ "%.2f"|format(lines.total) }} {{ lines.currency }}{% if kind == "buy" %} (includes the fee){% else %} (less the fee){% endif %}; bond prices are in % of nominal</td></tr>
 </table></div>
+{% endif %}
 
 <h2>Effect on the holding</h2>
 <div class="table-wrap"><table>

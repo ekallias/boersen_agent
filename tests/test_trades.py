@@ -131,6 +131,12 @@ class RecordRuleTests(TradeTestBase):
         self.assertEqual(self.store.symbol_for_isin(ISIN)["symbol"], "OLD.DE")
         self.assertEqual(held_map(self.store)[ISIN].quantity, 12)
 
+    def test_new_security_with_a_held_isin_keeps_its_price_symbol(self):
+        self.store.set_symbol(ISIN, "OLD.DE", "Testwert", "EUR", "user", True)
+        self.record("buy", symbol="NEW.DE", quantity="2", date="2026-10-03")  # security "new", ISIN already held
+        self.assertEqual(self.store.symbol_for_isin(ISIN)["symbol"], "OLD.DE")
+        self.assertEqual(held_map(self.store)[ISIN].quantity, 12)
+
     def test_sale_of_held_security_reduces_holding_and_adds_cash(self):
         self.store.add_transaction(date="2026-09-01", kind="cash", isin=None, symbol="CASH", name="Cash",
                                    quantity=1000, price=1, currency="EUR", fee=0, note="", asset="cash")
@@ -147,6 +153,14 @@ class RecordRuleTests(TradeTestBase):
         self.store.close()
         self.assertEqual(self.path.read_bytes(), before)
         self.store = Store(self.path)
+
+
+class TotalTests(unittest.TestCase):
+    def test_bond_total_is_in_percent_of_nominal(self):
+        values = {"quantity": 10, "price": 98, "fee": 0.5}
+        self.assertAlmostEqual(trades.total_of(values, "buy", "bond"), 10 * 98 * 0.01 + 0.5)
+        self.assertAlmostEqual(trades.total_of(values, "buy", "stock"), 10 * 98 + 0.5)
+        self.assertAlmostEqual(trades.total_of(values, "sell", "stock"), 10 * 98 - 0.5)
 
 
 class PreviewTests(TradeTestBase):

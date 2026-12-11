@@ -283,6 +283,24 @@ def preview_edit(rows: list[dict], row_id: int, values: dict) -> dict:
     return summary
 
 
+def unit_for(asset: str) -> float:
+    """Bond prices are in percent of nominal, so one unit of a bond costs 0.01 times its price (as portfolio)."""
+    return 0.01 if asset == "bond" else 1.0
+
+
+def total_of(values: dict, kind: str, asset: str) -> float:
+    """What the trade moves in cash: quantity times price in the asset's unit, plus the fee for a buy, less it for a sale."""
+    gross = values["quantity"] * values["price"] * unit_for(asset)
+    return gross + values["fee"] if kind == "buy" else gross - values["fee"]
+
+
+def already_held(rows: list[dict], values: dict) -> bool:
+    """True when the entry's ISIN or symbol is already on a stored trade (the holding then keeps its price symbol)."""
+    isin, symbol = values.get("isin"), values.get("symbol")
+    return any(t["kind"] in TRADE_KINDS and ((isin and t.get("isin") == isin) or (symbol and t.get("symbol") == symbol))
+               for t in rows)
+
+
 def _find(holdings: list[Holding], key: str | None):
     return next((h for h in holdings if key is not None and h.key == key), None)
 
@@ -310,12 +328,14 @@ def _summary(values: dict, before: list[Holding], after: list[Holding], kind: st
 def record(store, kind: str, values: dict, today: date) -> None:
     """Record the entry through portfolio.record_trade. The checks run inside the same write lock as the insert."""
     with store.batch():
-        found = problems(store.transactions(), values, kind)
+        rows = store.transactions()
+        found = problems(rows, values, kind)
         if found:
             raise found[0]
+        keep_symbol = values["held"] or already_held(rows, values)
         portfolio.record_trade(store, kind, values["quantity"], values["price"], values["currency"], today,
                                isin=values.get("isin"), symbol=values.get("symbol"), name=values.get("name"),
-                               fee=values["fee"], when=values["date"], set_price_symbol=not values["held"])
+                               fee=values["fee"], when=values["date"], set_price_symbol=not keep_symbol)
 
 
 def edit(store, row_id: int, values: dict, expected_version: str) -> None:

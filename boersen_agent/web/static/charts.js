@@ -71,7 +71,8 @@
   }
 
   function axis(title, extra) {
-    var a = { title: title, gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED };
+    // Plotly 3 drops a bare string title; the object form renders it (the price charts above keep theirs).
+    var a = { title: { text: title }, gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED };
     Object.keys(extra || {}).forEach(function (k) { a[k] = extra[k]; });
     return a;
   }

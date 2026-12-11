@@ -394,6 +394,30 @@ class IssueChartBrowserTests(BrowserTestCase):
         self.assertEqual(seen["errors"], [], "console or network errors on the issue page")
         context.close()
 
+    def test_axis_titles_render_on_the_three_charts(self):
+        # Plotly 3 drops a string axis title and needs {text: ...}; the titles must be in the SVG (#66 review).
+        context, seen = self.open_context()
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(f"{self.server.url}/issues/{ws.ISSUE_KEY}")
+        page.wait_for_selector("div.chart[data-chart-kind='scatter'] .main-svg", timeout=20000)
+        titles = page.evaluate("""() => {
+            const out = {};
+            for (const el of document.querySelectorAll('div.chart[data-chart-kind]')) {
+                const x = el.querySelector('.g-xtitle'), y = el.querySelector('.g-ytitle');
+                out[el.dataset.chartKind] = [x ? x.textContent.trim() : null, y ? y.textContent.trim() : null];
+            }
+            return out;
+        }""")
+        self.assertEqual(titles, {
+            "gesamt": ["Issue", "Positive votes"],
+            "zins": ["Issue date", "Zinsstruktur value"],
+            "scatter": ["relative strength (price ÷ 15-month median × 100)", "KUV (price / sales, log)"],
+        })
+        self.assertEqual(seen["errors"], [], "console or network errors on the issue page")
+        context.close()
+
     def test_hover_on_a_stock_shows_name_rs_and_kuv(self):
         context, seen = self.open_context()
         page = context.new_page()

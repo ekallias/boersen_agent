@@ -22,14 +22,22 @@
 
 body { font-family: 'Inter', system-ui, sans-serif; font-size: 15px; line-height: 1.5; margin: 0;
   background: var(--paper); color: var(--body); }
-header { max-width: 1100px; margin: 0 auto; padding: 18px 24px 12px; display: flex; gap: 22px;
-  align-items: baseline; border-bottom: 1px solid var(--rule); }
+header { max-width: 1100px; margin: 0 auto; padding: 18px 24px 12px; display: flex; gap: 28px;
+  align-items: center; border-bottom: 1px solid var(--rule); }
 header strong { font-family: 'Fraunces', Georgia, serif; font-weight: 500; font-size: 20px; color: var(--ink);
   margin-right: 8px; }
-header a { color: var(--ink); text-decoration: none; font-size: 12px; font-weight: 600; letter-spacing: .1em;
-  text-transform: uppercase; }
-header a:hover { text-decoration: underline; }
+/* Navigation: muted items, ink on hover; the current page has ink text and a 2 px ink underline. */
+header nav { display: flex; gap: 22px; min-width: 0; }
+header nav a { display: inline-flex; align-items: center; padding: 4px 0; border-bottom: 2px solid transparent;
+  color: var(--muted); text-decoration: none; font-size: 12px; font-weight: 600; letter-spacing: .1em;
+  text-transform: uppercase; white-space: nowrap; }
+header nav a:hover { color: var(--ink); }
+header nav a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--ink); }
 header .spacer { flex: 1; }
+/* Sign out: a quiet text button, still a POST form. */
+header .signout, header .signout:hover { height: auto; padding: 4px 0; border: 0; background: transparent;
+  color: var(--muted); font-size: 12px; letter-spacing: .1em; }
+header .signout:hover { color: var(--ink); text-decoration: underline; }
 main { max-width: 1100px; margin: 0 auto; padding: 24px 24px 48px; }
 .eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
   margin: 0 0 6px; }
@@ -109,8 +117,15 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   outline: 2px solid var(--link); outline-offset: 2px; }
 
 @media (max-width: 640px) {
-  header { flex-wrap: wrap; row-gap: 8px; column-gap: 18px; padding: 18px 16px 12px; }
-  header strong, header a, header button { white-space: nowrap; }
+  /* Phone: row 1 brand and Sign out, row 2 the navigation on one line (scrolls inside its row if it must). */
+  header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 16px;
+    row-gap: 8px; padding: 18px 16px 12px; }
+  header strong { grid-column: 1; grid-row: 1; white-space: nowrap; }
+  header .logout-form { grid-column: 2; grid-row: 1; }
+  header nav { grid-column: 1 / -1; grid-row: 2; gap: 18px; overflow-x: auto; }
+  header nav a { min-height: 44px; }
+  header .spacer { display: none; }
+  header .signout { height: 44px; }
   main { padding: 24px 16px 48px; }
   h1 { font-size: 28px; }
   .figures { flex-wrap: wrap; row-gap: 12px; }

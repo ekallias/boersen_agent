@@ -10,12 +10,16 @@
 <header>
   <strong>Börsen Agent</strong>
   {% if authenticated %}
-  <a href="/">Overview</a>
-  <a href="/positions">Positions</a>
-  <a href="/stocks">Stocks</a>
-  <a href="/archive">Archive</a>
+  {# The current item is marked with aria-current; daily, issue and security pages mark none (reached from several places). #}
+  {% set path = request.url.path %}
+  <nav aria-label="Main">
+    <a href="/"{% if path == "/" %} aria-current="page"{% endif %}>Overview</a>
+    <a href="/positions"{% if path == "/positions" %} aria-current="page"{% endif %}>Positions</a>
+    <a href="/stocks"{% if path == "/stocks" or path.startswith("/stocks/") %} aria-current="page"{% endif %}>Stocks</a>
+    <a href="/archive"{% if path == "/archive" %} aria-current="page"{% endif %}>Archive</a>
+  </nav>
   <span class="spacer"></span>
-  <form method="post" action="/logout" class="logout-form"><button type="submit" class="btn-secondary">Sign out</button></form>
+  <form method="post" action="/logout" class="logout-form"><button type="submit" class="signout">Sign out</button></form>
   {% endif %}
 </header>
 <main>

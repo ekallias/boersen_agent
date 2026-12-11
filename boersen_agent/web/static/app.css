@@ -89,7 +89,7 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .questions { margin: 0 0 22px; padding: 0 0 0 14px; border-left: 3px solid var(--amber); }
 .questions h2 { margin-top: 0; }
 /* Needs attention: one link per row, columns badge, name, price, confidence, distance. */
-.attention { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ink); }
+.attention { list-style: none; margin: 0; padding: 0; }
 .attention li { border-bottom: 1px solid var(--rule); }
 .attn { display: grid; grid-template-columns: 84px minmax(0, 1.3fr) minmax(0, 1.3fr) 170px minmax(0, 1.2fr);
   column-gap: 16px; row-gap: 4px; align-items: center; padding: 10px 4px 10px 0; color: var(--ink);
@@ -116,7 +116,7 @@ progress.conf-bar::-moz-progress-bar { background: var(--ink); }
 details.all-values { margin: 8px 0 20px; }
 details.all-values summary { cursor: pointer; color: var(--link); font-size: 14px; padding: 4px 0; }
 /* Regime: a sign, the plain name, the plain state and the newsletter note; never colour alone. */
-.regime { list-style: none; margin: 0 0 20px; padding: 0; border-top: 1px solid var(--ink); }
+.regime { list-style: none; margin: 0 0 20px; padding: 0; }
 .regime li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 2px;
   padding: 7px 0; border-bottom: 1px solid var(--rule); font-size: 14px; }
 .regime .sign { font-weight: 600; color: var(--ink); }

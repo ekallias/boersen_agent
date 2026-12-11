@@ -127,7 +127,10 @@ class FakeAI:
         yield SimpleNamespace(get_final_message=lambda: msg)
 
 
-class AgentEndToEnd(unittest.TestCase):
+class AgentFixture(unittest.TestCase):
+    """Shared setup of the agent tests: generated data in a temp folder, one store per test. No test methods here,
+    so the subclasses below run only their own tests and do not repeat AgentEndToEnd's."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
@@ -163,6 +166,9 @@ class AgentEndToEnd(unittest.TestCase):
              mock.patch.object(agent_mod, "parse_pdf", return_value=issue()):
             a = Agent(self.cfg, self.store, self.market, self.pl, datetime(2026, 11, day, hour, 0), ai_client=ai)
             return a.run()
+
+class AgentEndToEnd(AgentFixture):
+    """The agent run end to end, each test once."""
 
     def test_run_ingests_once_and_writes_pdf_reports_with_ai(self):
         ai = FakeAI()
@@ -491,6 +497,14 @@ class ShareClassTests(unittest.TestCase):
                      ",CASH,Cash,1000,1,EUR,\n")
         import_csv(self.store, p, END)
         self.market = Market(self.store, CSVProvider(root / "data" / "csv"), 3, today=END)
+        # No real network: the rate sources are the fakes of run_agent, and any other request fails the test.
+        rate_sources = mock.patch.dict(marketdata.RATE_SOURCES, rates())
+        rate_sources.start()
+        self.addCleanup(rate_sources.stop)
+        no_network = mock.patch.object(marketdata.request, "urlopen",
+                                       side_effect=AssertionError("a test must not reach the network"))
+        no_network.start()
+        self.addCleanup(no_network.stop)
 
     def tearDown(self):
         self.store.close()
@@ -544,7 +558,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class HandoffMode(AgentEndToEnd):
+class HandoffMode(AgentFixture):
     """prepare -> (a Claude session writes analysis.json) -> finish, without any API call."""
 
     def test_prepare_then_finish(self):
@@ -584,7 +598,7 @@ class HandoffMode(AgentEndToEnd):
         self.assertEqual(ai.requests, [])
 
 
-class GermanReports(AgentEndToEnd):
+class GermanReports(AgentFixture):
     def test_german_pdfs_markdown_and_prompt(self):
         import subprocess
         from boersen_agent import i18n

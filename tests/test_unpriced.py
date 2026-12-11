@@ -40,79 +40,103 @@ def daily_facts(ai):
     return out
 
 
-class UnpricedCashRun(unittest.TestCase):
-    """Foreign cash without a rate: the day has no stored total and every output says so."""
+class _Run:
+    """One generated data folder, one store and one agent run over PORTFOLIO. close() removes the folder."""
 
-    def setUp(self):
+    def __init__(self):
         ta.AgentEndToEnd.setUp(self)
         p = Path(self.tmp.name) / "unpriced.csv"
         p.write_text(PORTFOLIO)
         import_csv(self.store, p, ta.END, replace=True)
+        self.ai = ta.FakeAI()
+        self.paths = None
 
-    tearDown = ta.AgentEndToEnd.tearDown
+    def run(self, email=False, language="en"):
+        if email:
+            self.cfg.email_enabled, self.cfg.email_daily_format = True, "html"
+        self.cfg.report_language = language
+        try:
+            with mock.patch.object(agent_mod.mailer, "send_report"):
+                self.paths = self.run_agent(self.ai)
+        finally:
+            i18n.set_lang("en")
+        return self
+
+    def close(self):
+        self.store.close()
+        self.tmp.cleanup()
+
     run_agent = ta.AgentEndToEnd.run_agent
 
-    @property
-    def reports(self) -> Path:
-        return self.cfg.reports_dir
+
+class UnpricedCashRun(unittest.TestCase):
+    """Foreign cash without a rate: the day has no stored total and every output says so.
+
+    One run (cls.shared) serves the tests that only read its outputs. The e-mail and the German tests change
+    the outputs, so each runs its own."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.shared = _Run().run()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.shared.close()
+
+    def fresh_run(self, **options):
+        run = _Run()
+        self.addCleanup(run.close)
+        return run.run(**options)
 
     def test_the_day_is_stored_without_a_total_and_the_cash_row_has_no_value(self):
-        self.run_agent(ta.FakeAI())
-        self.assertIsNone(dict(self.store.snapshots())["2026-11-05"])
-        cash = {r["currency"]: r for r in self.store.snapshot_rows("2026-11-05") if r.get("cash")}
+        run = self.shared
+        self.assertIsNone(dict(run.store.snapshots())["2026-11-05"])
+        cash = {r["currency"]: r for r in run.store.snapshot_rows("2026-11-05") if r.get("cash")}
         self.assertEqual(cash["EUR"]["value_eur"], 1000.0)
         for currency in ("GBP", "SEK", "NOK"):
             self.assertIsNone(cash[currency]["value_eur"], currency)
 
     def test_brief_html_pdf_and_email_name_the_unpriced_cash(self):
-        self.cfg.email_enabled, self.cfg.email_daily_format = True, "html"
-        with mock.patch.object(agent_mod.mailer, "send_report"):
-            paths = self.run_agent(ta.FakeAI())
-        stem = self.reports / "2026-11-05_daily-brief"
+        run = self.fresh_run(email=True)
+        stem = run.cfg.reports_dir / "2026-11-05_daily-brief"
         for html in (Path(f"{stem}.html"), Path(f"{stem}-email.html")):
             text = html.read_text(encoding="utf-8")
             self.assertIn("No price for: " + ", ".join(UNPRICED_CASH), text, html.name)
             self.assertIn("incomplete", text, html.name)
             self.assertNotIn("all positions priced", text, html.name)
-        self.assertIn("No price for: " + ", ".join(UNPRICED_CASH), pdf_text(paths[-1]))
+        self.assertIn("No price for: " + ", ".join(UNPRICED_CASH), pdf_text(run.paths[-1]))
 
     def test_daily_and_newsletter_markdown_say_incomplete_and_name_the_items(self):
-        self.run_agent(ta.FakeAI())
-        daily = (self.reports / "2026-11-05_daily-brief.md").read_text()
+        reports = self.shared.cfg.reports_dir
+        daily = (reports / "2026-11-05_daily-brief.md").read_text()
         self.assertIn("(incomplete)", daily)
         self.assertIn("No price for: " + ", ".join(UNPRICED_CASH), daily)
-        issue = (self.reports / "2026-22_newsletter-report.md").read_text()
+        issue = (reports / "2026-22_newsletter-report.md").read_text()
         self.assertIn("(incomplete)", issue)
         self.assertIn("No price for: " + ", ".join(UNPRICED_CASH), issue)
 
     def test_weekly_report_names_the_unpriced_cash_under_the_table(self):
-        self.run_agent(ta.FakeAI())
-        html = (self.reports / "2026-22_newsletter-report.html").read_text(encoding="utf-8")
+        html = (self.shared.cfg.reports_dir / "2026-22_newsletter-report.html").read_text(encoding="utf-8")
         self.assertIn("No price for: " + ", ".join(UNPRICED_CASH), html)
 
     def test_ai_input_is_incomplete_and_lists_the_unpriced_names(self):
-        ai = ta.FakeAI()
-        self.run_agent(ai)
-        portfolio = daily_facts(ai)[0]["portfolio"]
+        portfolio = daily_facts(self.shared.ai)[0]["portfolio"]
         self.assertFalse(portfolio["total_complete"])
         self.assertEqual(sorted(portfolio["unpriced_names"]), sorted(UNPRICED_CASH))
 
     def test_daily_brief_with_several_unpriced_items_is_one_page(self):
-        paths = self.run_agent(ta.FakeAI())
-        info = subprocess.run(["pdfinfo", str(paths[-1])], capture_output=True, text=True, check=True).stdout
+        info = subprocess.run(["pdfinfo", str(self.shared.paths[-1])], capture_output=True, text=True,
+                              check=True).stdout
         self.assertIn("Pages:           1", info)
 
     def test_german_run_says_unvollstaendig_and_names_the_items(self):
-        self.cfg.report_language = "de"
-        try:
-            self.run_agent(ta.FakeAI())
-        finally:
-            i18n.set_lang("en")
-        md = (self.reports / "2026-11-05_daily-brief.md").read_text()
+        run = self.fresh_run(language="de")
+        reports = run.cfg.reports_dir
+        md = (reports / "2026-11-05_daily-brief.md").read_text()
         self.assertIn("(unvollständig)", md)
         self.assertIn("Kein Kurs für: " + ", ".join(UNPRICED_CASH), md)
         self.assertNotIn("No price for", md)
-        html = (self.reports / "2026-11-05_daily-brief.html").read_text(encoding="utf-8")
+        html = (reports / "2026-11-05_daily-brief.html").read_text(encoding="utf-8")
         self.assertIn("Kein Kurs für: " + ", ".join(UNPRICED_CASH), html)
         self.assertIn("unvollständig", html)
 

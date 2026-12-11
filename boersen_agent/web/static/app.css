@@ -49,6 +49,10 @@ h2 { font-family: 'Fraunces', Georgia, serif; font-weight: 500; font-size: 20px;
 .login-form { max-width: 360px; }
 .logout-form { margin: 0; }
 .login-form .input { width: 100%; }
+/* Sign-in page (#80): the label sits above the full-width field and button; the message sits under the field. */
+.login-form label { display: block; margin-bottom: 6px; font-size: 13px; color: var(--ink); }
+.login-form .btn-primary { width: 100%; }
+.field-error { margin: 6px 0 0; font-size: 14px; color: var(--red); }
 .figures { display: flex; margin: 0 0 22px; }
 .fig { padding: 0 18px; border-left: 1px solid var(--rule); }
 .fig:first-child { padding-left: 0; border-left: 0; }

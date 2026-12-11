@@ -267,7 +267,7 @@ class PageTests(ApiTestCase):
     def test_wrong_password_shows_message_on_login_page(self):
         r = self.client.post("/login", data={"password": "wrong"})
         self.assertEqual(r.status_code, 401)
-        self.assertIn("Wrong password.", r.text)
+        self.assertIn("That password did not work. Try again.", r.text)  # the page's wording (#80)
 
     def test_form_login_redirects_home(self):
         r = self.client.post("/login", data={"password": ws.PASSWORD}, follow_redirects=False)
@@ -310,7 +310,7 @@ class PageTests(ApiTestCase):
         self.client.post("/login", data={"password": ws.PASSWORD})
         r = self.client.post("/logout", follow_redirects=False)
         self.assertEqual(r.status_code, 303)
-        self.assertEqual(r.headers["location"], "/login")
+        self.assertEqual(r.headers["location"], "/login?signed_out=1")
 
 
 class DatabaseCheckTests(unittest.TestCase):

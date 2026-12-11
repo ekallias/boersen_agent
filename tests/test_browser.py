@@ -3,6 +3,7 @@
 Needs the Playwright package and its Chromium (requirements-dev.txt, then `python -m playwright install chromium`).
 Without them the tests are skipped with the reason; the rest of the suite still runs.
 """
+import os
 import shutil
 import unittest
 from urllib.parse import urlparse
@@ -98,7 +99,9 @@ class SignInBrowserTests(BrowserTestCase):
         page.click("button[type=submit]")
         page.wait_for_load_state("networkidle")
         self.assertTrue(page.url.endswith("/login"), page.url)
-        self.assertIn("Wrong password", page.locator("p.error").inner_text())
+        self.assertEqual(page.locator("#password-error").inner_text(), "That password did not work. Try again.")
+        self.assertEqual(page.locator("#password").get_attribute("aria-invalid"), "true")
+        self.assertEqual(page.locator("#password").get_attribute("aria-describedby"), "password-error")
 
     def test_correct_password_opens_the_overview(self):
         context, seen = self.open_context()
@@ -107,6 +110,50 @@ class SignInBrowserTests(BrowserTestCase):
         self.sign_in(page)
         self.assertEqual(page.url, self.server.url + "/")
         self.assertEqual(seen["errors"], [])
+
+    def test_after_sign_out_the_page_says_so_and_a_normal_visit_does_not(self):
+        context, seen = self.open_context()
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.click("button.signout")
+        page.wait_for_url(self.server.url + "/login?signed_out=1")
+        self.assertEqual(page.locator("p.notice.ok").inner_text(), "You are signed out.")
+        page.goto(self.server.url + "/login")
+        self.assertEqual(page.locator("p.notice.ok").count(), 0)
+        self.assertEqual(seen["errors"], [])
+
+    def test_sign_in_page_fits_390_px_with_full_width_controls_and_a_focus_ring(self):
+        context, seen = self.open_context(width=390, height=844)
+        page = context.new_page()
+        self.watch(page, seen)
+        page.goto(self.server.url + "/login")
+        page.wait_for_load_state("networkidle")
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
+        button = page.locator("button.btn-primary").bounding_box()
+        field = page.locator("#password").bounding_box()
+        self.assertGreaterEqual(button["height"], 44)
+        self.assertAlmostEqual(button["width"], field["width"], delta=1)
+        page.focus("#password")
+        self.assertTrue(page.evaluate("document.querySelector('#password').matches(':focus-visible')"))
+        self.assertNotEqual(page.evaluate("getComputedStyle(document.querySelector('#password')).outlineStyle"), "none")
+        self.assertEqual(seen["errors"], [])
+
+    def test_sign_in_page_screenshots(self):
+        out = os.environ.get("LOGIN_SCREENSHOTS")
+        if not out:
+            self.skipTest("set LOGIN_SCREENSHOTS to a folder to write the sign-in screenshots")
+        for width in (1280, 390):
+            context, seen = self.open_context(width=width, height=800)
+            page = context.new_page()
+            self.watch(page, seen)
+            page.goto(self.server.url + "/login?signed_out=1")
+            page.wait_for_load_state("networkidle")
+            page.screenshot(path=os.path.join(out, f"login-signed-out-{width}.png"), full_page=True)
+            page.fill("#password", "not-the-password")
+            page.click("button[type=submit]")
+            page.wait_for_load_state("networkidle")
+            page.screenshot(path=os.path.join(out, f"login-wrong-{width}.png"), full_page=True)
 
 
 class PageBrowserTests(BrowserTestCase):
@@ -340,7 +387,7 @@ class HeaderNavigationBrowserTests(BrowserTestCase):
         self.watch(page, seen)
         self.sign_in(page)
         page.click("header .signout")
-        page.wait_for_url(self.server.url + "/login")
+        page.wait_for_url(self.server.url + "/login?signed_out=1")  # the notice (#80)
         self.assertEqual(seen["errors"], [])
         context.close()
 

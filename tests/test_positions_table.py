@@ -51,6 +51,16 @@ class FigureTests(PositionsTableTestCase):
         self.assertIn("6 positions, partial 1,100 EUR", text)
         self.assertIn("Incomplete: no price for Epsilon AG", text)
 
+    def test_one_holding_says_one_position_in_the_singular(self):
+        root = ws.make_root()
+        self.addCleanup(ws.cleanup, root)
+        ps.seed_positions(root, rows=[r for r in ps.ROWS if r["key"] == ps.ALPHA], total=400.0)
+        client = TestClient(ws.make_app(root))
+        client.post("/login", data={"password": ws.PASSWORD})
+        text = client.get("/positions").text
+        self.assertIn('<div class="sub muted">1 position</div>', text)
+        self.assertNotIn("1 positions", text)
+
     def test_largest_weight_is_the_heaviest_security_over_the_whole_portfolio(self):
         text = self.page("?asset=bond")  # a filter does not narrow the figures
         self.assertIn(f'<div class="value">36.4{THIN}%</div>', text)

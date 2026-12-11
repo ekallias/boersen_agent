@@ -225,6 +225,7 @@ progress.weight-bar::-moz-progress-bar { background: var(--ink); }
   table.positions tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px;
     padding: 12px 0; border-bottom: 1px solid var(--rule); }
   table.positions tr.sell { box-shadow: inset 3px 0 0 var(--red); padding-left: 12px; }
+  table.positions tr.sell td:first-child { box-shadow: none; }  /* the card edge is the row's, not the cell's */
   table.positions td { display: block; padding: 0; border: 0; min-width: 0; }
   table.positions .c-security { grid-column: 1; grid-row: 1; }
   table.positions .c-value { grid-column: 2; grid-row: 1; justify-self: end; }

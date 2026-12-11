@@ -83,8 +83,20 @@ class PositionsBrowserTests(BrowserTestCase):
         sell = page.evaluate("getComputedStyle(document.querySelector('tr.sell td:first-child')).boxShadow")
         self.assertIn(RED, sell)
         self.assertIn("inset", sell)
+        self.assertEqual(page.evaluate("getComputedStyle(document.querySelector('tr.sell')).boxShadow"), "none",
+                         "on desktop the edge is on the first cell, not the row")
         other = page.evaluate("getComputedStyle(document.querySelector('tr:not(.sell) td:first-child')).boxShadow")
         self.assertNotIn(RED, other)
+
+    def test_phone_sell_card_has_exactly_one_red_edge_on_the_row(self):
+        page, seen = self.open_positions(PHONE_WIDTH, PHONE_HEIGHT)
+        row = page.evaluate("getComputedStyle(document.querySelector('tr.sell')).boxShadow")
+        self.assertEqual(row.count(RED), 1, row)
+        self.assertIn("inset", row)
+        cell = page.evaluate("getComputedStyle(document.querySelector('tr.sell td:first-child')).boxShadow")
+        self.assertEqual(cell, "none", "the first cell must not add a second red edge on the phone")
+        self.assertEqual(page.evaluate(
+            "document.querySelectorAll('tr.sell td').length"), 6)  # the one SELL card's cells, all in the row
 
     def test_stop_colours_follow_the_bands(self):
         page, seen = self.open_positions(DESKTOP_WIDTH, DESKTOP_HEIGHT)

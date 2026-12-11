@@ -20,7 +20,7 @@
     {% if not p.as_of %}<div class="value">{{ none | money_rounded }}</div>
     {% elif p.total_eur is none %}<div class="value incomplete-value">incomplete</div>
     {% else %}<div class="value">{{ p.total_eur | money_rounded }}</div>{% endif %}
-    <div class="sub muted">{{ summ.positions }} positions{% if p.as_of and p.total_eur is none and p.known_total_eur is not none %}, partial {{ p.known_total_eur | money_rounded }}{% endif %}</div>
+    <div class="sub muted">{{ summ.positions }} position{{ '' if summ.positions == 1 else 's' }}{% if p.as_of and p.total_eur is none and p.known_total_eur is not none %}, partial {{ p.known_total_eur | money_rounded }}{% endif %}</div>
   </div>
   <div class="fig">
     <div class="label">Largest weight</div>

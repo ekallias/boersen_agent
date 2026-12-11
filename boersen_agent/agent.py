@@ -231,7 +231,8 @@ class Agent:
                         server_fallbacks=self.cfg.ai_server_fallbacks)
         except AnalystError as e:
             return None, str(e)
-        self.store.save_analysis(self.today.isoformat(), scope, a, self.now.isoformat(timespec="seconds"))
+        if scope != "issue":  # an issue's analysis is stored with its suggestions in biweekly() (issue #87)
+            self.store.save_analysis(self.today.isoformat(), scope, a, self.now.isoformat(timespec="seconds"))
         return a, None
 
     # ------------------------------------------------------------------ charts
@@ -464,7 +465,9 @@ class Agent:
         figs["idea_series"] = self._idea_series(ctx, analysis)
         self._save_chart_inputs(self.today.isoformat(), "issue:" + key, ctx, figs=figs)
         ctx.notes = list(dict.fromkeys(ctx.notes + self.notes))
-        self.store.save_suggestions(self.today.isoformat(), "issue:" + key, [s.as_dict() for s in ctx.suggestions])
+        # Suggestions and the analysis go in one transaction, so a stopped run leaves neither (issue #87).
+        self.store.save_issue_run(self.today.isoformat(), "issue:" + key, analysis,
+                                  self.now.isoformat(timespec="seconds"), [s.as_dict() for s in ctx.suggestions])
         self.cfg.reports_dir.mkdir(parents=True, exist_ok=True)
         if self.cfg.keep_markdown:
             (self.cfg.reports_dir / f"{key}_newsletter-report.md").write_text(
@@ -590,7 +593,9 @@ class Agent:
                         data.setdefault(k, [])
                     data.setdefault("notes_for_next_run", "")
                     a = Analysis(data, model, {}, warn)
-                    self.store.save_analysis(self.today.isoformat(), t["scope"], a, self.now.isoformat(timespec="seconds"))
+                    if t["scope"] != "issue":  # biweekly() stores an issue's analysis with its suggestions (#87)
+                        self.store.save_analysis(self.today.isoformat(), t["scope"], a,
+                                                 self.now.isoformat(timespec="seconds"))
                     pre = (a, None)
                     done[t["scope"]] = data
                 except (ValueError, KeyError, TypeError) as e:

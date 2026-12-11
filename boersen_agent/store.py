@@ -194,9 +194,12 @@ class Store:
     # ---------------------------------------------------------------- AI analyses
     def save_analysis(self, run_date: str, scope: str, analysis, created_at: str) -> None:
         with self.db:
-            self.db.execute("INSERT OR REPLACE INTO analyses VALUES (?,?,?,?,?,?)",
-                            (run_date, scope, analysis.model, json.dumps(analysis.data, ensure_ascii=False),
-                             json.dumps(analysis.usage), created_at))
+            self._write_analysis(run_date, scope, analysis, created_at)
+
+    def _write_analysis(self, run_date: str, scope: str, analysis, created_at: str) -> None:
+        self.db.execute("INSERT OR REPLACE INTO analyses VALUES (?,?,?,?,?,?)",
+                        (run_date, scope, analysis.model, json.dumps(analysis.data, ensure_ascii=False),
+                         json.dumps(analysis.usage), created_at))
 
     def last_analysis(self, before: str | None = None) -> dict | None:
         q, args = "SELECT data FROM analyses", ()
@@ -211,11 +214,23 @@ class Store:
     # ---------------------------------------------------------------- suggestions
     def save_suggestions(self, run_date: str, scope: str, items: list[dict]) -> None:
         with self.db:
-            self.db.execute("DELETE FROM suggestions WHERE run_date=? AND scope=?", (run_date, scope))
-            self.db.executemany(
-                "INSERT INTO suggestions VALUES (?,?,?,?,?,?,?)",
-                [(run_date, scope, s["key"], s["name"], s["action"], s["confidence"],
-                  json.dumps(s, ensure_ascii=False, default=str)) for s in items])
+            self._write_suggestions(run_date, scope, items)
+
+    def _write_suggestions(self, run_date: str, scope: str, items: list[dict]) -> None:
+        self.db.execute("DELETE FROM suggestions WHERE run_date=? AND scope=?", (run_date, scope))
+        self.db.executemany(
+            "INSERT INTO suggestions VALUES (?,?,?,?,?,?,?)",
+            [(run_date, scope, s["key"], s["name"], s["action"], s["confidence"],
+              json.dumps(s, ensure_ascii=False, default=str)) for s in items])
+
+    def save_issue_run(self, run_date: str, scope: str, analysis, created_at: str, items: list[dict]) -> None:
+        """One issue run's suggestions and its AI analysis (None when the run has none), in one transaction
+        (issue #87). The analysis is stored under the "issue" scope, one per date, as analyses always were.
+        A run stopped part-way leaves neither, so no other issue on the date can pick up a half-written analysis."""
+        with self.db:
+            self._write_suggestions(run_date, scope, items)
+            if analysis is not None:
+                self._write_analysis(run_date, "issue", analysis, created_at)
 
     def previous_suggestions(self, scope: str, before: str) -> dict[str, dict]:
         r = self.db.execute("SELECT MAX(run_date) FROM suggestions WHERE scope=? AND run_date < ?",

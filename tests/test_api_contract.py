@@ -81,7 +81,9 @@ class ContractTests(ApiTestCase):
         self.login()
         body = self.client.get(f"/api/issues/{ws.ISSUE_KEY}").json()
         self.assertEqual(keys(body), {"issue_key", "issue_date", "run_date", "created_at", "model", "analysis",
-                                      "position_calls", "newsletter_picks", "new_ideas", "regime", "files"})
+                                      "rules_only", "position_calls", "newsletter_picks", "new_ideas", "regime",
+                                      "files"})
+        self.assertFalse(body["rules_only"])  # one issue scope on the date: the analysis is its own (#87)
         self.assertEqual(keys(body["analysis"]), ANALYSIS_KEYS)
         self.assertEqual(keys(body["newsletter_picks"][0]), CALL_KEYS | {"verdict", "newsletter_rec"})
         self.assertEqual(body["newsletter_picks"][0]["verdict"], "confirmed")

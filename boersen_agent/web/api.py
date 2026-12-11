@@ -323,36 +323,57 @@ def daily_payload(store: ReadOnlyStore, reports: Path, run_date: str) -> dict | 
 NEWSLETTER_REC_LABEL = {"K": "BUY", "H": "HOLD", "V": "SELL"}
 
 
+def _rules_only_keys(sugg: dict[str, dict]) -> dict[str, list[str]]:
+    """The three tables of an issue that shows the rules values (issue #87), from its own stored suggestions:
+    held securities; not held with a newsletter recommendation; not held without one (every stored candidate)."""
+    out: dict[str, list[str]] = {"position_calls": [], "newsletter_picks": [], "new_ideas": []}
+    for key, s in sugg.items():
+        detail = s.get("detail") or {}
+        if detail.get("in_portfolio"):
+            out["position_calls"].append(key)
+        elif detail.get("newsletter_rec"):
+            out["newsletter_picks"].append(key)
+        else:
+            out["new_ideas"].append(key)
+    return out
+
+
 def issue_payload(store: ReadOnlyStore, reports: Path, issue_key: str) -> dict | None:
     iss = store.issue(issue_key)
     if iss is None:
         return None
     run = store.issue_suggestion_run(issue_key)
-    a = store.analysis(run, "issue") if run else None
     scope = f"issue:{issue_key}"
+    # Same-date issues show the rules values and no AI text (issue #87); the same test as the security History.
+    rules_only = bool(run) and not _may_use_analysis(store, run, scope)
+    a = store.analysis(run, "issue") if run and not rules_only else None
     chart = _chart_map(store, run, scope)
     sugg = _sugg_map(store, run, scope)
     data = a["data"] if a else {}
-    calls_by_key = {}
-    for section in ("position_calls", "newsletter_picks", "new_ideas"):
-        for c in data.get(section, []):
-            calls_by_key.setdefault(c["key"], c)
+    # (key, analysis call or None) per table. None means the table shows the rules value of the issue's suggestion.
+    if rules_only:
+        sections = {name: [(k, None) for k in keys] for name, keys in _rules_only_keys(sugg).items()}
+    else:
+        sections = {name: [(c["key"], c) for c in data.get(name, [])]
+                    for name in ("position_calls", "newsletter_picks", "new_ideas")}
 
     def calls(section: str) -> list[dict]:
-        return [_call(c["key"], c, sugg.get(c["key"]), chart.get(c["key"])) for c in data.get(section, [])]
+        return [_call(k, c, sugg.get(k), chart.get(k)) for k, c in sections[section]]
 
     picks = []
-    for c in data.get("newsletter_picks", []):
-        out = _call(c["key"], c, sugg.get(c["key"]), chart.get(c["key"]))
-        out["verdict"] = c.get("verdict")
+    for k, c in sections["newsletter_picks"]:
+        out = _call(k, c, sugg.get(k), chart.get(k))
+        out["verdict"] = (c or {}).get("verdict")
         # The newsletter's own recommendation, stored with the issue run's suggestion (no new analysis).
-        stored = ((sugg.get(c["key"]) or {}).get("detail") or {}).get("newsletter_rec")
+        stored = ((sugg.get(k) or {}).get("detail") or {}).get("newsletter_rec")
         out["newsletter_rec"] = NEWSLETTER_REC_LABEL.get(stored)
         picks.append(out)
     return {
-        "issue_key": iss["issue_key"], "issue_date": iss["issue_date"], "run_date": run if a else None,
+        "issue_key": iss["issue_key"], "issue_date": iss["issue_date"],
+        "run_date": run if (a or rules_only) else None,
         "created_at": a["created_at"] if a else None, "model": a["model"] if a else None,
         "analysis": _analysis_out(data) if a else None,
+        "rules_only": rules_only,
         "position_calls": calls("position_calls"),
         "newsletter_picks": picks,
         "new_ideas": calls("new_ideas"),
@@ -500,17 +521,20 @@ def _find_call(data: dict, key: str) -> dict | None:
     return None
 
 
+def _may_use_analysis(store: ReadOnlyStore, run_date: str, scope: str) -> bool:
+    """Whether a run of this scope may show the date's stored analysis. Analyses are stored per date, not per issue:
+    an issue scope may use it only when it is the only issue scope on that date. When two or more issue scopes
+    share the date, none of them can be sure the analysis is its own, so they show the rules values (#71, #87)."""
+    if not scope.startswith("issue"):
+        return True
+    return len(store.issue_scopes_on(run_date)) == 1
+
+
 def _run_data(store: ReadOnlyStore, run_date: str, scope: str) -> dict:
-    """The stored analysis data that a run of this scope may use. Analyses are stored per date, not per issue:
-    an issue scope takes the date's analysis only when it is the only issue scope on that date. When two or more
-    issue scopes share the date, none of them can be sure the analysis is its own, so they show the rules value
-    (issue #71 known limit)."""
-    if scope.startswith("issue"):
-        if len(store.issue_scopes_on(run_date)) != 1:
-            return {}
-        analysis_scope = "issue"
-    else:
-        analysis_scope = scope
+    """The stored analysis data that a run of this scope may use (see _may_use_analysis)."""
+    if not _may_use_analysis(store, run_date, scope):
+        return {}
+    analysis_scope = "issue" if scope.startswith("issue") else scope
     return (store.analysis(run_date, analysis_scope) or {}).get("data") or {}
 
 

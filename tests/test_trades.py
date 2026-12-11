@@ -247,6 +247,13 @@ class EditTests(TradeTestBase):
         self.assertIn("sale of 12", ctx.exception.reason)
         self.assertIsNone(self.store.symbol_for_isin("US0000000002"))
 
+    def test_edit_moving_buy_onto_held_isin_keeps_its_price_symbol(self):
+        self.record("buy", isin=ISIN, symbol="TST.DE", quantity="20", price="7", fee="0", date="2026-10-06")
+        self.record("buy", isin="US0000000002", symbol="OTHER.US", name="Anderer", currency="EUR",
+                    quantity="1", price="3", fee="0", date="2026-10-07")
+        self.edit(isin="US0000000002", symbol="NEW.US", name="Neuwert")  # ISIN already held by another row
+        self.assertEqual(self.store.symbol_for_isin("US0000000002")["symbol"], "OTHER.US")
+
     def test_edit_without_identity_change_leaves_mapping(self):
         self.store.set_symbol(ISIN, "OLD.DE", "Testwert", "EUR", "user", True)
         self.edit(quantity="11")

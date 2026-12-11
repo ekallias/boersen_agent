@@ -352,10 +352,13 @@ def edit(store, row_id: int, values: dict, expected_version: str) -> None:
             raise found[0]
         asset = _asset_for(values, rows, exclude_id=row_id)
         identity_changed = (row.get("isin"), row.get("symbol")) != (values.get("isin"), values.get("symbol"))
+        # Moving the buy onto an ISIN another row already holds keeps that holding's stored price symbol (#69).
+        moves_onto_held = row.get("isin") != values.get("isin") and already_held(
+            [r for r in rows if r["id"] != row_id], {"isin": values.get("isin"), "symbol": None})
         store.update_transaction(row_id, date=values["date"], isin=values.get("isin"), symbol=values.get("symbol"),
                                  name=values.get("name"), quantity=values["quantity"], price=values["price"],
                                  currency=values["currency"], fee=values["fee"], asset=asset)
-        if identity_changed and values.get("isin") and values.get("symbol"):
+        if identity_changed and values.get("isin") and values.get("symbol") and not moves_onto_held:
             store.set_symbol(values["isin"], values["symbol"], values.get("name"), values["currency"], "user", True)
 
 

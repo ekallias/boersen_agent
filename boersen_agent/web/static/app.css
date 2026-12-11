@@ -196,7 +196,8 @@ progress.weight-bar::-moz-progress-bar { background: var(--ink); }
   header .logout-form { grid-column: 2; grid-row: 1; }
   /* The scroll box clips anything outside it, so the 2 px focus ring (drawn 4 px outside each link) gets
      6 px of padding inside the box; the matching negative margin keeps the text where it was. */
-  header nav { grid-column: 1 / -1; grid-row: 2; gap: 18px; overflow-x: auto; padding: 6px; margin: -6px; }
+  header nav { grid-column: 1 / -1; grid-row: 2; gap: 18px; overflow-x: auto; padding: 6px; margin: -6px;
+    flex-wrap: wrap; row-gap: 6px; }  /* five links wrap onto a second line instead of scrolling sideways (#68) */
   header nav a { min-height: 44px; }
   header .spacer { display: none; }
   /* Every state, not only the plain one: the hover and focus rules above are more specific. */
@@ -239,3 +240,6 @@ progress.weight-bar::-moz-progress-bar { background: var(--ink); }
   .table-wrap { overflow-x: auto; max-width: 100%; }
   button, .btn-primary, .btn-secondary, input, select, .input { height: 44px; }
 }
+
+/* Labels for screen readers only (the Settings form, #68). */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

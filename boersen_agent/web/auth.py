@@ -85,6 +85,19 @@ class Sessions:
             return False
         return int(exp_s) > (time.time() if now is None else now)
 
+    def csrf_token(self, session: str | None) -> str:
+        """The token a form must send (#68): an HMAC of the session cookie under the server secret. A page on
+        another site cannot read the cookie or the token, so it cannot send a valid form."""
+        if not session:
+            return ""
+        return hmac.new(self.secret, ("csrf:" + session).encode(), hashlib.sha256).hexdigest()
+
+    def csrf_valid(self, session: str | None, given: str | None) -> bool:
+        expected = self.csrf_token(session)
+        if not expected or not given:
+            return False
+        return hmac.compare_digest(expected.encode(), given.encode("utf-8", "replace"))
+
 
 class LoginLimiter:
     """Blocks an address after MAX_FAILURES failed logins within WINDOW_SECONDS."""

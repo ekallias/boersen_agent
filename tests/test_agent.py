@@ -590,6 +590,38 @@ class GermanReports(AgentEndToEnd):
         self.assertIn("German (Deutsch)", ai.requests[0]["system"][0]["text"])
 
 
+class WebSettingsOverride(unittest.TestCase):
+    """#68 end to end on generated data: the web settings file changes the next run, and only the next run."""
+
+    setUp, tearDown, run_agent = AgentEndToEnd.setUp, AgentEndToEnd.tearDown, AgentEndToEnd.run_agent
+
+    def test_german_and_a_changed_market_item_apply_on_the_next_run(self):
+        import subprocess
+        from boersen_agent import i18n, settings_override
+        self.run_agent(FakeAI(), day=5)  # before the change: English
+        old_daily = (self.cfg.reports_dir / "2026-11-05_daily-brief.md").read_bytes()
+        settings_override.save(settings_override.path_for(self.cfg.data_dir), {
+            "report.language": "de",
+            "brief.market_items": [{"label": "EUR/CHF", "symbol": "EURCHF=X", "kind": "fx"}],
+        })
+        self.cfg = config.apply_web_settings(self.cfg)
+        self.assertEqual(self.cfg.report_language, "de")
+        try:
+            paths = self.run_agent(FakeAI(), day=6)  # the next run
+        finally:
+            i18n.set_lang("en")
+        pdf = subprocess.run(["pdftotext", "-layout", str(paths[-1]), "-"], capture_output=True,
+                             text=True, check=True).stdout
+        self.assertIn("EUR/CHF", pdf)
+        self.assertNotIn("S&P 500", pdf)
+        self.assertEqual(paths[-1].name, "2026-11-06_daily-brief.pdf")
+        pages = subprocess.run(["pdfinfo", str(paths[-1])], capture_output=True, text=True, check=True).stdout
+        self.assertIn("Pages:           1", pages)
+        self.assertIn("TAGESBRIEF", "".join(pdf.split()).upper())
+        # the report written before the change is untouched
+        self.assertEqual((self.cfg.reports_dir / "2026-11-05_daily-brief.md").read_bytes(), old_daily)
+
+
 class UnknownStopDistance(unittest.TestCase):
     """A holding with too little price history has no distance to the stop: stored as null, printed as a dash."""
 

@@ -224,6 +224,28 @@ class LayoutTests(StyleTestCase):
         self.assertIn(brief.SERIF, rules_for(css, ".fig .value"))
         self.assertIn('<div class="label">Portfolio value</div>', self.html("/"))
 
+    def test_navigation_items_are_muted_and_the_current_one_has_an_ink_underline(self):
+        css = self.css()
+        self.assertIn("color: var(--muted)", rules_for(css, "header nav a"))
+        self.assertIn("color: var(--ink)", rules_for(css, "header nav a:hover"))
+        current = rules_for(css, 'header nav a[aria-current="page"]')
+        self.assertIn("color: var(--ink)", current)
+        self.assertIn("border-bottom-color: var(--ink)", current)
+        self.assertIn("border-bottom: 2px solid transparent", rules_for(css, "header nav a"))
+
+    def test_sign_out_is_a_quiet_text_button(self):
+        rule = rules_for(self.css(), "header .signout")
+        for declaration in ["border: 0", "background: transparent", "color: var(--muted)"]:
+            self.assertIn(declaration, rule)
+
+    def test_phone_header_has_the_brand_and_sign_out_in_row_one_and_the_navigation_in_row_two(self):
+        css = self.css()
+        self.assertIn("grid-template-columns: minmax(0, 1fr) auto", css)
+        self.assertIn("grid-column: 1 / -1; grid-row: 2", css)
+        self.assertIn("header .signout, header .signout:hover, header .signout:focus-visible, header .signout:active {",
+                      css)  # 44 px in every state, not only the plain one
+        self.assertIn("overflow-x: auto; padding: 6px; margin: -6px;", css)  # room for the focus ring
+
     def test_incomplete_note_is_amber_ink_text_with_an_amber_border(self):
         css = self.css()
         note = rules_for(css, ".incomplete")

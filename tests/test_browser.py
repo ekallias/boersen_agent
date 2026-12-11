@@ -229,6 +229,117 @@ class PhoneLayoutBrowserTests(BrowserTestCase):
                 context.close()
 
 
+CURRENT_ITEM_JS = ("Array.from(document.querySelectorAll('header nav a[aria-current=\"page\"]'))"
+                   ".map(a => a.textContent.trim())")
+# #73: the item of the current page is marked; daily, issue and security pages mark none (by design).
+CURRENT_ITEM = {
+    "overview": ["Overview"], "positions": ["Positions"], "positions-whatif": ["Positions"],
+    "stocks": ["Stocks"], "stock": ["Stocks"], "stock-long-name": ["Stocks"], "archive": ["Archive"],
+    "daily": [], "issue": [], "security": [],
+}
+
+
+class HeaderNavigationBrowserTests(BrowserTestCase):
+    """#73: the navigation marks the current page, fits at phone width, and Sign out still signs out."""
+
+    def test_each_page_marks_its_navigation_item(self):
+        self.assertEqual(sorted(CURRENT_ITEM), sorted(name for name, _ in SIGNED_IN_PAGES))
+        for name, path in SIGNED_IN_PAGES:
+            with self.subTest(page=name):
+                context, seen = self.open_context()
+                page = context.new_page()
+                self.watch(page, seen)
+                self.sign_in(page)
+                page.goto(self.server.url + path)
+                page.wait_for_load_state("networkidle")
+                self.assertEqual(page.evaluate(CURRENT_ITEM_JS), CURRENT_ITEM[name])
+                context.close()
+
+    def test_phone_keeps_every_item_and_sign_out_inside_the_screen(self):
+        context, seen = self.open_context(PHONE_WIDTH, PHONE_HEIGHT)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(f"{self.server.url}/positions")
+        page.wait_for_load_state("networkidle")
+        nav = page.locator("header nav").bounding_box()
+        for label in ["Overview", "Positions", "Stocks", "Archive", "Sign out"]:
+            with self.subTest(item=label):
+                selector = "header .signout" if label == "Sign out" else f"header nav a:text-is('{label}')"
+                box = page.locator(selector).bounding_box()
+                self.assertGreaterEqual(box["x"], 0, f"{label} starts off screen")
+                self.assertLessEqual(box["x"] + box["width"], PHONE_WIDTH, f"{label} ends off screen")
+                self.assertGreaterEqual(box["height"], 44, f"{label} is under the 44 px phone tap height")
+                if label != "Sign out":  # visible without scrolling the navigation row
+                    self.assertLessEqual(box["x"] + box["width"], nav["x"] + nav["width"] + 0.5,
+                                         f"{label} is cut off by the navigation row")
+        context.close()
+
+    def test_phone_sign_out_is_44_px_in_every_state(self):
+        # The phone height must hold in the hover, focus and press states too: the hover selector is more specific.
+        context, seen = self.open_context(PHONE_WIDTH, PHONE_HEIGHT)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(f"{self.server.url}/positions")
+        page.wait_for_load_state("networkidle")
+        button = page.locator("header .signout")
+        heights = {"plain": button.bounding_box()["height"]}
+        button.hover()
+        page.wait_for_timeout(150)
+        heights["hover"] = button.bounding_box()["height"]
+        button.focus()
+        page.keyboard.press("Shift+Tab")
+        page.keyboard.press("Tab")
+        heights["focus"] = button.bounding_box()["height"]
+        box = button.bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        page.wait_for_timeout(150)
+        heights["tap"] = button.bounding_box()["height"]
+        page.mouse.up()
+        context.close()
+        for state, height in heights.items():
+            with self.subTest(state=state):
+                self.assertAlmostEqual(height, 44, delta=0.5, msg=f"Sign out is {height} px in the {state} state")
+
+    def test_phone_nav_focus_ring_is_not_clipped_by_the_navigation_row(self):
+        # The 2 px ring sits 2 px outside each link, so it reaches 4 px beyond the link box.
+        context, seen = self.open_context(PHONE_WIDTH, PHONE_HEIGHT)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(f"{self.server.url}/positions")
+        page.wait_for_load_state("networkidle")
+        links = page.locator("header nav a")
+        for index in range(links.count()):
+            with self.subTest(item=links.nth(index).text_content()):
+                links.nth(index).focus()
+                page.keyboard.press("Shift+Tab")
+                page.keyboard.press("Tab")
+                ring = page.evaluate(
+                    "(() => { const a = document.activeElement; const n = a.closest('nav');"
+                    " const ar = a.getBoundingClientRect(); const nr = n.getBoundingClientRect();"
+                    " return { visible: a.matches(':focus-visible'), style: getComputedStyle(a).outlineStyle,"
+                    " left: ar.left - 4 >= nr.left - 0.5, right: ar.right + 4 <= nr.right + 0.5,"
+                    " top: ar.top - 4 >= nr.top - 0.5, bottom: ar.bottom + 4 <= nr.bottom + 0.5 }; })()")
+                self.assertTrue(ring["visible"], "the link does not show keyboard focus")
+                self.assertEqual(ring["style"], "solid")
+                for side in ["left", "right", "top", "bottom"]:
+                    self.assertTrue(ring[side], f"the focus ring is clipped on the {side} side")
+        context.close()
+
+    def test_sign_out_still_signs_out(self):
+        context, seen = self.open_context()
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.click("header .signout")
+        page.wait_for_url(self.server.url + "/login")
+        self.assertEqual(seen["errors"], [])
+        context.close()
+
+
 class SignedInPagesServeTests(unittest.TestCase):
     """No browser needed: every page the screenshots and browser tests visit answers 200 with the seeded data."""
 

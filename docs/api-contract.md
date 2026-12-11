@@ -200,8 +200,16 @@ the whole snapshot.
   calls_run_date: string | null     // the daily brief the calls come from (latest daily run); null when none
   strategy: { actual_pct: {[bucket]: number | null}, target_pct: {[bucket]: number | null} }
   notes: string[]
+  counts: { all: number, stock: number, fund: number, bond: number, cash: number }  // whole portfolio, unfiltered (#76)
+  summary: {                        // whole portfolio, unfiltered (#76); the Positions page figures
+    positions: number,
+    largest_weight: { key, name, weight_pct } | null,       // heaviest priced row; null when none is priced
+    nearest_stop: { key, name, dist_to_stop_pct } | null,   // smallest distance to a stop; null when none has one
+    calls_open: { SELL: number, REDUCE: number, REVIEW: number, BUY: number }  // rows with that action
+  }
 }
 ```
+`counts` and `summary` do not change with `asset`; `rows` does.
 Strategy buckets are the config buckets (`high_risk`, `stocks`, `diversified`, `safe`, `unclassified`),
 not asset classes: targets come from `[strategy.targets]`, and actual shares sum each row's exposure.
 `target_pct` is `null` for a bucket with no configured target (the page shows "–"); a target of exactly 0 is `0`.
@@ -226,6 +234,7 @@ this is a known limit, tracked in #87.
 
 ### `GET /api/securities/{key}`
 404 when the key has never had a call. `run` is the run the call comes from.
+`call.stop` (#76, additive) is only on this endpoint: the stop price from the live data, or null. `call.dist_to_stop_pct` was already there.
 `{ key, run: { run_date, scope }, call: Call,
    history: { run_date, scope, action: Action, confidence: number | null, source: "ai"|"rules",
               rules_action: Action, rules_confidence: number | null, label: "" | "rules only" }[],

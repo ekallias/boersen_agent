@@ -1,0 +1,147 @@
+"""Headless-browser checks of the Positions table and phone cards (#76) at 1280 and 390 px, with generated data only.
+
+Set POSITIONS_SCREENSHOTS to a folder to also write full-page screenshots there (positions-1280.png and
+positions-390.png); without it the screenshot test is skipped.
+"""
+import json
+import os
+from pathlib import Path
+
+from tests import positions_support as ps
+from tests.test_browser import DESKTOP_HEIGHT, DESKTOP_WIDTH, PHONE_HEIGHT, PHONE_WIDTH, BrowserTestCase
+
+RED = "rgb(179, 38, 30)"       # --red
+AMBER_INK = "rgb(94, 60, 0)"  # --amber-ink
+
+ROW_BOX_JS = ("(name) => { const tr = Array.from(document.querySelectorAll('table.positions tbody tr'))"
+              ".find(r => r.querySelector('.c-security a') && r.querySelector('.c-security a').textContent === name);"
+              " const box = c => { const e = tr.querySelector('.' + c); const r = e.getBoundingClientRect();"
+              " return [Math.round(r.left), Math.round(r.top)]; };"
+              " return { security: box('c-security'), value: box('c-value'), call: box('c-call'), pnl: box('c-pnl'),"
+              " stop: box('c-stop'), weight: box('c-weight') }; }")
+
+
+class PositionsBrowserTests(BrowserTestCase):
+    @classmethod
+    def seed(cls, root):
+        ps.seed_positions(root)
+
+    def open_positions(self, width, height, query=""):
+        context, seen = self.open_context(width, height)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(self.server.url + "/positions" + query)
+        page.wait_for_load_state("networkidle")
+        return page, seen
+
+    def row_boxes(self, page, name):
+        return page.evaluate(f"({ROW_BOX_JS})({json.dumps(name)})")
+
+    def test_no_sideways_scroll_no_errors_and_no_request_to_another_host(self):
+        for width, height in [(DESKTOP_WIDTH, DESKTOP_HEIGHT), (PHONE_WIDTH, PHONE_HEIGHT)]:
+            with self.subTest(width=width):
+                page, seen = self.open_positions(width, height)
+                scroll = page.evaluate("document.documentElement.scrollWidth")
+                self.assertLessEqual(scroll, width, f"the positions page is {scroll} px wide at {width}")
+                self.assertEqual(seen["errors"], [])
+                self.assertEqual(seen["external"], [])
+                page.close()
+
+    def test_each_row_is_one_link_to_its_security_and_clicking_a_cell_follows_it(self):
+        page, seen = self.open_positions(DESKTOP_WIDTH, DESKTOP_HEIGHT)
+        rows = page.locator("table.positions tbody tr")
+        self.assertEqual(rows.count(), 6)
+        for i in range(rows.count()):
+            with self.subTest(row=i):
+                links = rows.nth(i).locator("a")
+                self.assertEqual(links.count(), 1)
+                self.assertTrue(links.get_attribute("href").startswith("/securities/"))
+        box = page.locator("table.positions tbody tr", has_text="Alpha AG").locator("td.c-value").bounding_box()
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)  # a real click on the value cell
+        page.wait_for_url(f"**/securities/{ps.ALPHA}", timeout=10000)
+        self.assertTrue(page.url.endswith(f"/securities/{ps.ALPHA}"), page.url)
+
+    def test_every_row_link_has_the_focus_outline(self):
+        page, seen = self.open_positions(DESKTOP_WIDTH, DESKTOP_HEIGHT)
+        links = page.locator("table.positions td.c-security a")
+        self.assertEqual(links.count(), 6)
+        for i in range(links.count()):
+            with self.subTest(link=i):
+                link = links.nth(i)
+                link.focus()
+                page.keyboard.press("Shift+Tab")
+                page.keyboard.press("Tab")
+                self.assertEqual(page.evaluate("document.activeElement.tagName"), "A")
+                outline = page.evaluate(
+                    "(() => { const s = getComputedStyle(document.activeElement);"
+                    " return [s.outlineStyle, s.outlineWidth]; })()")
+                self.assertEqual(outline, ["solid", "2px"], link.inner_text())
+
+    def test_desktop_sell_row_has_a_red_left_edge_and_the_others_do_not(self):
+        page, seen = self.open_positions(DESKTOP_WIDTH, DESKTOP_HEIGHT)
+        sell = page.evaluate("getComputedStyle(document.querySelector('tr.sell td:first-child')).boxShadow")
+        self.assertIn(RED, sell)
+        self.assertIn("inset", sell)
+        other = page.evaluate("getComputedStyle(document.querySelector('tr:not(.sell) td:first-child')).boxShadow")
+        self.assertNotIn(RED, other)
+
+    def test_stop_colours_follow_the_bands(self):
+        page, seen = self.open_positions(DESKTOP_WIDTH, DESKTOP_HEIGHT)
+        self.assertEqual(page.locator("td.c-stop .stop-near").count(), 1)  # the nearest-stop figure also has the class
+        self.assertEqual(page.evaluate("getComputedStyle(document.querySelector('td.c-stop .stop-near')).color"), RED)
+        self.assertEqual(page.locator("td.c-stop .stop-caution").count(), 1)
+        self.assertEqual(page.evaluate(
+            "getComputedStyle(document.querySelector('td.c-stop .stop-caution')).color"), AMBER_INK)
+
+    def test_phone_hides_the_column_headers_visually_but_keeps_them(self):
+        page, seen = self.open_positions(PHONE_WIDTH, PHONE_HEIGHT)
+        self.assertEqual(page.locator("table.positions thead th").count(), 6)  # still in the DOM for screen readers
+        clip = page.evaluate("getComputedStyle(document.querySelector('table.positions thead')).position")
+        self.assertEqual(clip, "absolute")
+        width = page.evaluate("document.querySelector('table.positions thead').getBoundingClientRect().width")
+        self.assertLessEqual(width, 1)
+
+    def test_phone_card_lines_are_aligned_name_value_call_pnl_stop_weight(self):
+        page, seen = self.open_positions(PHONE_WIDTH, PHONE_HEIGHT)
+        alpha = self.row_boxes(page, "Alpha AG")
+        self.assertEqual(alpha["security"][1], alpha["value"][1], "name and value share a line")
+        self.assertEqual(alpha["call"][1], alpha["pnl"][1], "call and P&L share a line")
+        self.assertEqual(alpha["stop"][1], alpha["weight"][1], "stop distance and weight share a line")
+        self.assertGreater(alpha["call"][1], alpha["security"][1], "the call line comes after the name line")
+        self.assertGreater(alpha["stop"][1], alpha["call"][1], "the stop line comes after the call line")
+        self.assertNotEqual(alpha["security"][0], alpha["value"][0], "name and value sit in two columns")
+
+    def test_phone_filter_links_take_the_full_width(self):
+        page, seen = self.open_positions(PHONE_WIDTH, PHONE_HEIGHT)
+        seg = page.evaluate("document.querySelector('nav.segment').getBoundingClientRect().width")
+        self.assertGreaterEqual(seg, PHONE_WIDTH * 0.85)
+        links = page.locator("nav.segment a")
+        self.assertEqual(links.count(), 5)
+        for i in range(links.count()):
+            self.assertGreater(links.nth(i).bounding_box()["height"], 30)  # a comfortable tap target
+
+    def test_focus_ring_on_each_filter_link(self):
+        page, seen = self.open_positions(DESKTOP_WIDTH, DESKTOP_HEIGHT)
+        links = page.locator("nav.segment a")
+        for i in range(links.count()):
+            with self.subTest(link=i):
+                links.nth(i).focus()
+                page.keyboard.press("Shift+Tab")
+                page.keyboard.press("Tab")
+                outline = page.evaluate(
+                    "(() => { const s = getComputedStyle(document.activeElement); return s.outlineStyle; })()")
+                self.assertEqual(outline, "solid")
+
+    def test_screenshots(self):
+        out = os.environ.get("POSITIONS_SCREENSHOTS")
+        if not out:
+            self.skipTest("set POSITIONS_SCREENSHOTS to a folder to write the positions screenshots")
+        folder = Path(out)
+        folder.mkdir(parents=True, exist_ok=True)
+        for width, height in [(DESKTOP_WIDTH, DESKTOP_HEIGHT), (PHONE_WIDTH, PHONE_HEIGHT)]:
+            page, seen = self.open_positions(width, height)
+            target = folder / f"positions-{width}.png"
+            page.screenshot(path=str(target), full_page=True)
+            self.assertTrue(target.stat().st_size > 0)
+            page.close()

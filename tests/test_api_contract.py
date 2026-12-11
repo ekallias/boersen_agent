@@ -33,7 +33,10 @@ class ContractTests(ApiTestCase):
         self.login()
         body = self.client.get("/api/positions").json()
         self.assertEqual(keys(body), {"as_of", "total_eur", "known_total_eur", "calls_run_date", "rows", "notes",
-                                      "strategy"})
+                                      "counts", "summary", "strategy"})
+        self.assertEqual(keys(body["counts"]), {"all", "stock", "fund", "bond", "cash"})
+        self.assertEqual(keys(body["summary"]), {"positions", "largest_weight", "nearest_stop", "calls_open"})
+        self.assertEqual(keys(body["summary"]["calls_open"]), {"SELL", "REDUCE", "REVIEW", "BUY"})
 
     def test_error_shape(self):
         r = self.client.get("/api/overview")

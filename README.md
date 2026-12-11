@@ -276,8 +276,16 @@ The test sets, from the repo root (synthetic data, fake Claude client, no networ
 python3 tools/run_tests.py fast      # every test except the browser modules; no Chromium needed
 python3 tools/run_tests.py browser   # only the browser modules (Playwright and Chromium)
 python3 tools/run_tests.py full      # both sets in one run: the command a merge runs on the head SHA
-python3 tools/run_tests.py full --list   # print the test ids of a set without running them
+python3 tools/run_tests.py full --slowest 10   # the same, and the 10 slowest tests
+python3 tools/run_tests.py full --jobs 1       # one process instead of parallel workers
+python3 tools/run_tests.py full --list         # print the test ids of a set without running them
 ```
+
+`full`, `fast` and `browser` run in parallel workers by default: `--jobs auto` uses the CPU count this
+machine allows (a cgroup quota included), at most one worker per GiB of memory. Each worker has its own
+temporary folder; the browser server takes a free port from the OS, so workers do not clash. Tests are
+shared out by the seconds recorded in `tools/test_timings.json`; after a change in test time, refresh it with
+`python3 tools/run_tests.py full --jobs 1 --record-timings` and commit the file.
 
 The PDF tests need `pdfinfo` and `pdftotext` from poppler-utils (installed in the Dockerfile). The runner
 prints `ran`, `failures`, `errors`, `skipped` and the wall time, and exits 1 on any failure.

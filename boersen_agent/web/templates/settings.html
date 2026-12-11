@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block eyebrow %}Settings{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<p class="muted">Saving changes only these four settings. They apply from the next daily or weekly run, and reports
+already made do not change. Saving starts no run.</p>
+
+{% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+{% if errors %}
+<div class="notice error" role="alert">
+  <p>Nothing was saved. Fix these and save again:</p>
+  <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<form method="post" action="/settings" class="card settings-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+
+  <p><label for="language">Report language</label><br>
+  <select class="input" id="language" name="language">
+    {% for code, name in s.languages %}<option value="{{ code }}"{% if s.inputs["report.language"] == code %} selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select>
+  <span class="muted">Reports and charts. The web view stays in English.</span></p>
+
+  <p><label for="daily_format">Daily brief e-mail format</label><br>
+  <select class="input" id="daily_format" name="daily_format">
+    {% for code, name in s.formats %}<option value="{{ code }}"{% if s.inputs["email.daily_format"] == code %} selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select></p>
+
+  <p><label for="conclusion_page">Conclusion page (issue report)</label><br>
+  <input class="input" id="conclusion_page" name="conclusion_page" type="text" inputmode="numeric"
+         value="{{ s.inputs['report.conclusion_page'] }}" size="6">
+  <span class="muted">A page number from 1, or off.</span></p>
+
+  <h2>Market strip (daily brief)</h2>
+  <p class="muted">One to six items. Leave a row empty to drop it.</p>
+  <div class="table-wrap"><table>
+    <tr><th>#</th><th>Label</th><th>Symbol</th><th>Kind</th></tr>
+    {% for r in s.rows %}
+    <tr>
+      <td>{{ r.n }}</td>
+      <td><label class="sr-only" for="label_{{ r.n }}">Market item {{ r.n }} label</label>
+          <input class="input" id="label_{{ r.n }}" name="label_{{ r.n }}" type="text" value="{{ r.label }}" maxlength="80"></td>
+      <td><label class="sr-only" for="symbol_{{ r.n }}">Market item {{ r.n }} symbol</label>
+          <input class="input" id="symbol_{{ r.n }}" name="symbol_{{ r.n }}" type="text" value="{{ r.symbol }}" maxlength="60"></td>
+      <td><label class="sr-only" for="kind_{{ r.n }}">Market item {{ r.n }} kind</label>
+          <select class="input" id="kind_{{ r.n }}" name="kind_{{ r.n }}">
+            {% for k in s.kinds %}<option value="{{ k }}"{% if r.kind == k %} selected{% endif %}>{{ k }}</option>{% endfor %}
+          </select></td>
+    </tr>
+    {% endfor %}
+  </table></div>
+
+  <p><button type="submit" class="btn-primary">Save settings</button></p>
+</form>
+
+<h2>Where each value comes from</h2>
+<div class="table-wrap"><table>
+  <tr><th>Setting</th><th>Now</th><th>From</th><th>config.toml value</th><th></th></tr>
+  {% for st in s.settings %}
+  <tr>
+    <td>{{ st.label }}</td>
+    <td>{{ st.shown }}</td>
+    <td>{{ "changed in the web view" if st.reset else "config.toml" }}</td>
+    <td>{{ st.base }}</td>
+    <td>{% if st.reset %}
+      <form method="post" action="/settings/reset">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="setting" value="{{ st.key }}">
+        <button type="submit" class="btn-secondary">Reset</button>
+      </form>
+    {% endif %}</td>
+  </tr>
+  {% endfor %}
+</table></div>
+{% endblock %}

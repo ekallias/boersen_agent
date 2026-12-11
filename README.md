@@ -183,7 +183,11 @@ python3 -m boersen_agent backup --dest DIR   # copy agent.db and reports into a 
 
 A read-only web view of the same data: overview, daily brief, issue report, archive, positions, securities
 and stocks. It is for the LAN only, with one owner account, and its pages are in English. The web view never
-changes the portfolio, the config or the rules.
+changes the portfolio, `config.toml` or the rules. One exception: the signed-in **Settings** page changes four
+settings (report language, the market strip of the daily brief, the daily e-mail format, the conclusion page). They
+are saved to `web-settings.toml` in the data folder, which overrides `config.toml`; `config.toml` is never written.
+The change applies from the next daily or weekly run. Reset returns a setting to its `config.toml` value. Saving
+needs sign-in and a form token (CSRF protection).
 
 **Install.** In the same virtualenv as the agent: `pip install -r requirements.txt`.
 

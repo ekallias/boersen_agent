@@ -7,8 +7,9 @@ Decisions behind it: LAN only, one owner account, English UI, desktop first, Pha
 
 ## Conventions
 
-- Base path `/api`. JSON, UTF-8. All endpoints are `GET` except `POST /api/login` and `POST /api/logout`.
-  The web app never writes to the portfolio, config or rules.
+- Base path `/api`. JSON, UTF-8. All endpoints are `GET` except `POST /api/login` and `POST /api/logout`, and the
+  Settings form (`POST /settings`, `POST /settings/reset`, see "Settings" below; the one exception to read-only, #68).
+  The web app never writes to the portfolio, config.toml or rules.
 - Auth: session cookie `ba_session` (HttpOnly, SameSite=Lax). Every endpoint except `/healthz`,
   `/api/session` and `/api/login` answers `401 {"error":"unauthorized"}` without it.
 - Dates are ISO `YYYY-MM-DD`; timestamps ISO 8601 with offset. Numbers are JSON numbers, never formatted strings;
@@ -101,6 +102,34 @@ Request `{"password": string}`. `200 {"ok": true}` and sets the cookie; `401 una
 
 ### `POST /api/logout`
 `204`, clears the cookie.
+
+## Settings (#68): the one write besides sign-in
+
+A signed-in HTML page at `/settings` (not under `/api`) changes four settings. They are saved to
+`web-settings.toml` in the data folder, which overrides the same settings in `config.toml`. `config.toml` is never
+written. Only these four keys are read or written, and nothing else from the file or the config is shown or returned:
+
+| Key | Values |
+|---|---|
+| `report.language` | `en` or `de` |
+| `brief.market_items` | 1 to 6 items, each with `label`, `symbol` and `kind` (`index`, `usd`, `fx`, `yield`) |
+| `email.daily_format` | `pdf` or `html` |
+| `report.conclusion_page` | a whole page number from 1, or `off` |
+
+- `GET /settings`: signed in, `200` page. Each setting shows its effective value, whether it comes from
+  `config.toml` or was changed in the web view, and the `config.toml` value for Reset. Signed out: `303` to `/login`.
+- `POST /settings`: form fields `csrf`, `language`, `daily_format`, `conclusion_page`, `label_1`..`label_6`,
+  `symbol_1`..`symbol_6`, `kind_1`..`kind_6` (blank rows are dropped). Signed out: `303` to `/login`, nothing
+  written. A missing or wrong `csrf` token (per session, HMAC of the session cookie): `400`, nothing written. Any
+  invalid value: `400`, the page names each field, nothing is written and the entries stay on the page. Valid:
+  the file is replaced in one step (temporary file, then rename), `303` to `/settings?notice=saved`.
+- `POST /settings/reset`: form fields `csrf` and `setting` (one of the four keys). Removes that key from the file
+  (the file is removed when no key is left), `303` to `/settings?notice=reset`.
+- The values apply from the next daily or weekly run, and the page says so. Reports already made do not change.
+  Saving or resetting starts no run and reads no market data.
+- The file is read at start-up and by each run. A file that does not check out makes loading fail with a message
+  naming the file and the key (`web-settings.toml`, `report.language`, ...).
+- The web view stays in English whatever the report language.
 
 ### `GET /api/overview`
 ```

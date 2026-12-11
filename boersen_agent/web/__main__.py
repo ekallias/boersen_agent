@@ -55,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="boersen_agent.web")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("hash-password", help="print a password hash for BOERSEN_WEB_PASSWORD_HASH")
-    s = sub.add_parser("serve", help="serve the web view on the LAN (read-only)")
+    s = sub.add_parser("serve", help="serve the web view on the LAN (read-only, except the Settings page)")
     s.add_argument("--config", default="config.toml")
     s.add_argument("--host", default="127.0.0.1", help="LAN address to bind; 127.0.0.1 by default")
     s.add_argument("--port", type=int, default=8080)

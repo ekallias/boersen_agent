@@ -3,9 +3,12 @@ from __future__ import annotations
 
 import os
 import tomllib
-from dataclasses import dataclass, field
+import copy
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
+
+from . import settings_override
 
 # Rule parameters. Values marked [U] are not stated in the newsletter and are best guesses;
 # calibrate them with tools/calibrate.py against the published dashboard states.
@@ -98,6 +101,8 @@ class Config:
     smtp_port: int = 587                    # 587: STARTTLS; 465: implicit TLS
     smtp_user: str | None = None
     smtp_password: str | None = None        # read from the env var named by [email] password_env
+    settings_base: dict = field(default_factory=dict)   # config.toml values of the web-settable keys (#68)
+    settings_source: dict = field(default_factory=dict)  # key -> "config.toml" | "web view"
 
     @property
     def db_path(self) -> Path:
@@ -122,6 +127,39 @@ def _market_items(raw) -> list[dict]:
             raise ValueError(f"brief.market_items {row['label']}: kind must be one of {sorted(MARKET_KINDS)}")
         out.append({"label": str(row["label"]), "symbol": str(row["symbol"]), "kind": str(row["kind"])})
     return out
+
+
+# The four settings the web view may change (#68) and the Config field each one sets.
+SETTING_FIELDS = {"report.language": "report_language", "brief.market_items": "market_items",
+                  "email.daily_format": "email_daily_format", "report.conclusion_page": "conclusion_page"}
+
+
+def base_settings(cfg: Config) -> dict:
+    """The config.toml values of the web-settable keys. A Config built without load() has none yet, so its
+    current values are the base."""
+    if cfg.settings_base:
+        return cfg.settings_base
+    return {key: copy.deepcopy(getattr(cfg, name)) for key, name in SETTING_FIELDS.items()}
+
+
+def with_settings(cfg: Config, overrides: dict | None = None) -> Config:
+    """cfg with the four settings taken from config.toml, then from `overrides` (stored values from
+    web-settings.toml). The web view calls this again after each save, so no restart is needed."""
+    base = base_settings(cfg)
+    changes = {name: copy.deepcopy(base[key]) for key, name in SETTING_FIELDS.items()}
+    source = {key: "config.toml" for key in SETTING_FIELDS}
+    for key, stored in (overrides or {}).items():
+        changes[SETTING_FIELDS[key]] = copy.deepcopy(settings_override.effective(key, stored))
+        source[key] = "web view"
+    return replace(cfg, **changes, settings_base=copy.deepcopy(base), settings_source=source)
+
+
+def apply_web_settings(cfg: Config) -> Config:
+    """Overlay web-settings.toml from the data folder, when it exists (#68). A file that does not check out
+    raises ValueError naming the file and the key."""
+    path = settings_override.path_for(cfg.data_dir)
+    overrides = settings_override.read(path) if path.exists() else {}
+    return with_settings(cfg, overrides)
 
 
 FUND_PARTS = ("stock", "bond", "cash", "other")
@@ -232,7 +270,7 @@ def load(path: str | Path | None) -> Config:
         email_to = [email_to]
     if not isinstance(email_to, list):
         raise ValueError("email.to must be an address or a list of addresses")
-    return Config(
+    cfg = Config(
         data_dir=rel(paths.get("data_dir", "data")),
         reports_dir=rel(paths.get("reports_dir", "reports")),
         paperless_url=os.environ.get(pl.get("url_env", "PAPERLESS_URL")) or pl.get("url"),
@@ -273,3 +311,4 @@ def load(path: str | Path | None) -> Config:
         smtp_user=em.get("user"),
         smtp_password=os.environ.get(em.get("password_env", "SMTP_PASSWORD")),
     )
+    return apply_web_settings(cfg)

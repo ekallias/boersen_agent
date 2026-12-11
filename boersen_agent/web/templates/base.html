@@ -17,6 +17,7 @@
     <a href="/positions"{% if path == "/positions" %} aria-current="page"{% endif %}>Positions</a>
     <a href="/stocks"{% if path == "/stocks" or path.startswith("/stocks/") %} aria-current="page"{% endif %}>Stocks</a>
     <a href="/archive"{% if path == "/archive" %} aria-current="page"{% endif %}>Archive</a>
+    <a href="/settings"{% if path == "/settings" %} aria-current="page"{% endif %}>Settings</a>
   </nav>
   <span class="spacer"></span>
   <form method="post" action="/logout" class="logout-form"><button type="submit" class="signout">Sign out</button></form>

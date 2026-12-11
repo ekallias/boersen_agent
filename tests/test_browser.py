@@ -373,5 +373,48 @@ class SignedInPagesServeTests(unittest.TestCase):
         self.assertEqual(self.client.get(f"/stocks/{STOCK_ISIN}").status_code, 200)
 
 
+
+class IssueChartBrowserTests(BrowserTestCase):
+    """#66: the issue page draws the report's three charts with the local Plotly, and hovering a stock of the
+    stock list shows its name, relative strength and KUV. The data is browser_support.seed_all (generated)."""
+
+    def test_three_charts_render_without_errors(self):
+        context, seen = self.open_context()
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(f"{self.server.url}/issues/{ws.ISSUE_KEY}")
+        page.wait_for_selector("div.chart[data-chart-kind] .main-svg", timeout=20000)
+        drawn = page.evaluate("Array.from(document.querySelectorAll('div.chart[data-chart-kind]'))"
+                              ".every(e => e.querySelector('.main-svg') !== null)")
+        self.assertTrue(drawn, "a chart on the issue page was not drawn")
+        kinds = page.evaluate("Array.from(document.querySelectorAll('div.chart[data-chart-kind]'))"
+                              ".map(e => e.dataset.chartKind)")
+        self.assertEqual(kinds, ["gesamt", "zins", "scatter"])
+        self.assertEqual(seen["errors"], [], "console or network errors on the issue page")
+        context.close()
+
+    def test_hover_on_a_stock_shows_name_rs_and_kuv(self):
+        context, seen = self.open_context()
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(f"{self.server.url}/issues/{ws.ISSUE_KEY}")
+        page.wait_for_selector("div.chart[data-chart-kind='scatter'] .main-svg", timeout=20000)
+        # Hover the one point of the "your holdings" group, by its trace name (the trace order is not fixed).
+        page.evaluate("""() => {
+            const el = document.querySelector("div.chart[data-chart-kind='scatter']");
+            const curve = el._fullData.findIndex(t => t.name === "your holdings");
+            Plotly.Fx.hover(el, [{ curveNumber: curve, pointNumber: 0 }]);
+        }""")
+        page.wait_for_selector(".hovertext", timeout=10000)
+        text = page.locator(".hovertext").first.text_content()
+        self.assertIn("Testtitel 02", text)
+        self.assertIn("RS 117.5", text)
+        self.assertIn("KUV 0.55", text)
+        self.assertEqual(seen["errors"], [], "console or network errors on the issue page")
+        context.close()
+
+
 if __name__ == "__main__":
     unittest.main()

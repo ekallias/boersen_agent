@@ -13,6 +13,7 @@ PASSWORD = "test-password-not-secret"
 DAILY_DATE = "2026-11-05"
 ISSUE_KEY = "2026-22"
 ISSUE_RUN = "2026-05-30"
+ISSUE_KEY_DATE = "2026-05-29"
 TEST_SECRET = b"test-secret-only"
 
 
@@ -78,6 +79,21 @@ def seed(root: Path) -> None:
          "isin": None, "symbol": None},
     ])
     store.close()
+
+
+def issue_chart_figs(stocks: int = 24) -> dict:
+    """Generated chart inputs of the test issue, in the shape the agent passes to chart_data.save (issue #66)."""
+    universe = [{"list": "700er-Liste", "list_rank": i + 1, "name": f"Testtitel {i + 1:02d}", "rs": 120.0 - i * 2.5,
+                 "ht": "H", "kuv": round(0.5 + i * 0.05, 2), "kbv": 1.5} for i in range(stocks)]
+    return {
+        "gesamt_rows": [{"date": "2026-05-02", "score": [2, 1]}, {"date": "2026-05-16", "score": [1, 2]},
+                        {"date": ISSUE_KEY_DATE, "score": [3, 0]}],
+        "zins_rows": [("2026-05-02", 0.30, 0.42), ("2026-05-16", 0.12, 0.25), (ISSUE_KEY_DATE, -0.05, 0.02)],
+        "scatter": {"universe": universe,
+                    "highlights": {"newsletter buy (K)": [universe[0]], "your holdings": [universe[1]],
+                                   "new candidates": [universe[2], universe[3]]},
+                    "top_n": 10, "kuv_max": 2.0},
+    }
 
 
 def write_reports(root: Path) -> None:

@@ -342,6 +342,40 @@ def _rules_only_keys(sugg: dict[str, dict]) -> dict[str, list[str]]:
     return out
 
 
+def _issue_charts(store: ReadOnlyStore, run: str | None, scope: str) -> dict:
+    """The stored chart data of one issue, as the weekly report's charts take it (issue #66). `run` is the issue
+    scope's latest chart run. Nothing is recalculated. gesamt: [{date, score: [pos, neg] | null}];
+    zins: [{date, published, computed}]; scatter: the stored stock-list data {universe, highlights, top_n, kuv_max}
+    or null. Missing data: [] and null."""
+    if not run:
+        return {"gesamt": [], "zins": [], "scatter": None}
+    loaded = chart_data.load(store, run, scope)
+    return {
+        "gesamt": [{"date": r.get("date"), "score": r.get("score")} for r in loaded["gesamt_rows"]],
+        "zins": [{"date": d, "published": p, "computed": c} for d, p, c in loaded["zins_rows"]],
+        "scatter": loaded["scatter"] or None,
+    }
+
+
+def issue_chart_cards(charts: dict) -> list[dict]:
+    """The issue page's charts that have enough data, with the report's thresholds (svgcharts): two issues with a
+    score for the Gesamtsystem, two issues with a value for the Zinsstruktur, twenty stocks for the list.
+    A chart below its threshold is left out."""
+    cards = []
+    votes = [r for r in charts.get("gesamt") or [] if r.get("score")]
+    if len(votes) >= 2:
+        cards.append({"kind": "gesamt", "title": "Gesamtsystem per issue", "data": votes})
+    zins = charts.get("zins") or []
+    published = [r for r in zins if r.get("published") is not None]
+    computed = [r for r in zins if r.get("computed") is not None]
+    if len(published) >= 2 or len(computed) >= 2:
+        cards.append({"kind": "zins", "title": "Zinsstruktur: printed in the newsletter vs. computed", "data": zins})
+    scatter = charts.get("scatter")
+    if scatter and len([u for u in scatter.get("universe") or [] if u.get("rs") and u.get("kuv")]) >= 20:
+        cards.append({"kind": "scatter", "title": "Stock list: relative strength vs. KUV", "data": scatter})
+    return cards
+
+
 def issue_payload(store: ReadOnlyStore, reports: Path, issue_key: str) -> dict | None:
     iss = store.issue(issue_key)
     if iss is None:
@@ -382,6 +416,7 @@ def issue_payload(store: ReadOnlyStore, reports: Path, issue_key: str) -> dict |
         "newsletter_picks": picks,
         "new_ideas": calls("new_ideas"),
         "regime": _regime_rows(store, run, scope),
+        "charts": _issue_charts(store, store.latest_chart_run(scope), scope),
         "files": _issue_files(reports, issue_key),
     }
 

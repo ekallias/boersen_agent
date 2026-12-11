@@ -174,9 +174,17 @@ issue scope on the date, the entry is the same as before. The same shared-date t
   // Call.action is the AI's call, which can differ from newsletter_rec.
   new_ideas: Call[]
   regime: RegimeRow[]
+  charts: {                         // the weekly report's charts of this issue (issue #66); stored values, unchanged
+    gesamt: { date: string, score: [number, number] | null }[]   // positive:negative votes per issue; [] if none
+    zins: { date: string, published: number | null, computed: number | null }[]   // [] if none
+    scatter: { universe: StockRow[], highlights: { [group: string]: StockRow[] }, top_n: number, kuv_max: number } | null
+  }                                 // StockRow: { name, list, list_rank, rs, ht, kuv, kbv } as stored; null if none
   files: ReportFile[]
 }
 ```
+`charts` is only the stored chart input of this issue (its own scope, so two issues on one date keep their own). Nothing
+is recalculated. A chart below the report's threshold (two issues with a value; twenty stocks) is left out of the page,
+not of the payload. Older issues have no chart data until the owner runs the `rebuild-charts` command.
 Shared date (`rules_only: true`, issue #87): when another issue scope with suggestions exists on `run_date`, this
 issue shows no text from the stored analysis. `analysis`, `model` and `created_at` are null; `run_date` is still set.
 The three tables list the securities of this issue's own stored suggestions, each with `source: "rules"` and the

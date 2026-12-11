@@ -160,7 +160,7 @@ def issue_page(issue_key: str, request: Request, store: ReadOnlyStore = Depends(
     data = api.issue_payload(store, _reports(request), issue_key)
     if data is None:
         return _page(request, "missing.html", "Not found", 404, what="newsletter issue")
-    return _page(request, "issue.html", f"Issue {issue_key}", i=data)
+    return _page(request, "issue.html", f"Issue {issue_key}", i=data, cards=api.issue_chart_cards(data["charts"]))
 
 
 @router.get("/archive", response_class=HTMLResponse)

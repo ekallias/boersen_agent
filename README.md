@@ -264,13 +264,25 @@ python3 -m playwright install chromium
 python3 tools/screenshots.py --out ~/ba-screenshots   # every page at 1280x800 and 390x844, generated data
 ```
 
-The browser tests run with the full suite when Playwright and Chromium are installed. Without them the
-browser tests are skipped with the reason, and the rest of the suite still runs.
+The four browser modules (`tests/test_browser.py`, `test_overview_browser.py`, `test_positions_browser.py`,
+`test_stocks_browser.py`) need Playwright and Chromium. The `full` and `browser` sets run them; without
+Playwright they are skipped with the reason, and the rest of the suite still runs.
 
 ## Tests and tools
 
+The test sets, from the repo root (synthetic data, fake Claude client, no network):
+
 ```bash
-python3 -m unittest discover -s tests -t .           # synthetic data, fake Claude client, no network
+python3 tools/run_tests.py fast      # every test except the browser modules; no Chromium needed
+python3 tools/run_tests.py browser   # only the browser modules (Playwright and Chromium)
+python3 tools/run_tests.py full      # both sets in one run: the command a merge runs on the head SHA
+python3 tools/run_tests.py full --list   # print the test ids of a set without running them
+```
+
+The PDF tests need `pdfinfo` and `pdftotext` from poppler-utils (installed in the Dockerfile). The runner
+prints `ran`, `failures`, `errors`, `skipped` and the wall time, and exits 1 on any failure.
+
+```bash
 python3 tools/validate_parser.py /path/to/pdfs       # after a newsletter layout change
 python3 tools/calibrate_zins.py data/agent.db        # computed vs. published yield curve
 ```

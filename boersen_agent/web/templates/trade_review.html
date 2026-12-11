@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block eyebrow %}Trades{% endblock %}
+{% block content %}
+<h1>Check the {{ "change" if mode == "edit" else "trade" }}</h1>
+
+{% if errors %}
+<div class="notice error" role="alert">
+  <p>Nothing was saved:</p>
+  <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<p class="muted">Nothing is saved until you press Save. Each press of Save writes at most once; a second press
+after a save does nothing.</p>
+
+{% if old %}
+<h2>Old and new values</h2>
+<div class="table-wrap"><table>
+  <tr><th></th><th>Stored (old)</th><th>New</th></tr>
+  <tr><th>Name</th><td>{{ old.name }}</td><td>{{ lines.name }}</td></tr>
+  <tr><th>ISIN</th><td>{{ old.isin }}</td><td>{{ lines.isin }}</td></tr>
+  <tr><th>Symbol</th><td>{{ old.symbol }}</td><td>{{ lines.symbol }}</td></tr>
+  <tr><th>Date</th><td>{{ old.date }}</td><td>{{ lines.date }}</td></tr>
+  <tr><th>Quantity</th><td>{{ old.quantity }}</td><td>{{ lines.quantity }}</td></tr>
+  <tr><th>Price</th><td>{{ old.price }} {{ old.currency }}</td><td>{{ lines.price }} {{ lines.currency }}</td></tr>
+  <tr><th>Fee</th><td>{{ old.fee }} {{ old.currency }}</td><td>{{ lines.fee }} {{ lines.currency }}</td></tr>
+  <tr><th>Currency</th><td>{{ old.currency }}</td><td>{{ lines.currency }}</td></tr>
+  <tr><th>Total</th><td>{{ "%.2f"|format(old.total) }} {{ old.currency }}</td><td>{{ "%.2f"|format(lines.total) }} {{ lines.currency }}</td></tr>
+</table></div>
+{% else %}
+<div class="table-wrap"><table>
+  <tr><th>Security</th><td>{{ lines.name }}{% if lines.isin %} · {{ lines.isin }}{% endif %}{% if lines.symbol %} · {{ lines.symbol }}{% endif %}</td></tr>
+  <tr><th>Trade</th><td>{{ "Buy" if kind == "buy" else "Sale" }}</td></tr>
+  <tr><th>Date</th><td>{{ lines.date }}</td></tr>
+  <tr><th>Quantity</th><td>{{ lines.quantity }}</td></tr>
+  <tr><th>Price</th><td>{{ lines.price }} {{ lines.currency }}</td></tr>
+  <tr><th>Fee</th><td>{{ lines.fee }} {{ lines.currency }}</td></tr>
+  <tr><th>Total</th><td>{{ "%.2f"|format(lines.total) }} {{ lines.currency }}{% if kind == "buy" %} (includes the fee){% else %} (less the fee){% endif %}; bond prices are in % of nominal</td></tr>
+</table></div>
+{% endif %}
+
+<h2>Effect on the holding</h2>
+<div class="table-wrap"><table>
+  <tr><th></th><th>Before</th><th>After</th></tr>
+  <tr><th>Quantity</th><td>{{ "%.4f"|format(preview.before.quantity) }}</td><td>{{ "%.4f"|format(preview.after.quantity) }}</td></tr>
+  <tr><th>Average price</th><td>{{ "%.4f"|format(preview.before.avg_price) }}</td><td>{{ "%.4f"|format(preview.after.avg_price) }}</td></tr>
+  <tr><th>Cash ({{ lines.currency }})</th>
+    <td>{% if preview.before.cash is none %}not tracked{% else %}{{ "%.2f"|format(preview.before.cash) }}{% endif %}</td>
+    <td>{% if preview.after.cash is none %}not tracked{% else %}{{ "%.2f"|format(preview.after.cash) }}{% endif %}</td></tr>
+</table></div>
+
+<form method="post" action="{{ action }}" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="token" value="{{ token }}">
+  <p><button type="submit" class="btn-primary">{{ "Save change" if mode == "edit" else "Save trade" }}</button></p>
+</form>
+<p><a href="{{ '/trades/edit/' ~ edit_id if mode == 'edit' else '/trades/record' }}">Change the entries</a></p>
+{% endblock %}

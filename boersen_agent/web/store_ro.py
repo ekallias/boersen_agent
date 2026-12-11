@@ -65,6 +65,13 @@ class ReadOnlyStore:
         r = self.db.execute(sql, args).fetchone()
         return dict(r) if r else None
 
+    # ---------------------------------------------------------------- trades (#69: read for the trade pages)
+    def transactions(self) -> list[dict]:
+        return self._rows("SELECT * FROM transactions ORDER BY date, id")
+
+    def transaction(self, transaction_id: int) -> dict | None:
+        return self._one("SELECT * FROM transactions WHERE id=?", (transaction_id,))
+
     # ---------------------------------------------------------------- analyses
     def analysis(self, run_date: str, scope: str) -> dict | None:
         return _decode(self._one("SELECT run_date, scope, model, data, created_at FROM analyses "

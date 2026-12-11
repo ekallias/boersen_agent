@@ -1,0 +1,306 @@
+"""The web trade pages (#69): sign-in and CSRF, the review step, one write per confirmation, edits, and the
+missing or locked database. Generated data only, in throwaway folders; nothing touches data/agent.db.
+"""
+import re
+import sqlite3
+import unittest
+from datetime import date
+
+from fastapi.testclient import TestClient
+
+from boersen_agent.portfolio import record_trade
+from boersen_agent.store import Store
+from boersen_agent.web import auth
+from boersen_agent.web.app import create_app
+from tests import web_support as ws
+
+ISIN = "DE0000000001"
+NEW_BUY = {"kind": "buy", "security": "new", "isin": "DE0000000009", "symbol": "NEU.DE", "name": "Neuwert",
+           "quantity": "3", "price": "10", "currency": "EUR", "fee": "1", "date": "2026-10-02"}
+
+
+def _field(html: str, name: str) -> str:
+    return re.search(rf'name="{name}" value="([^"]*)"', html).group(1)
+
+
+class TradeWebBase(unittest.TestCase):
+    def setUp(self):
+        self.root = ws.make_root()
+        self.cfg = ws.make_cfg(self.root)
+        self.db = self.root / "data" / "agent.db"
+        store = Store(self.db)
+        record_trade(store, "buy", 10, 5, "EUR", date(2026, 11, 5), isin=ISIN, symbol="TST.DE", name="Testwert",
+                     when="2026-10-01")
+        store.close()
+        self.app = create_app(self.cfg, password_hash=auth.hash_password(ws.PASSWORD, n=2 ** 10),
+                              secret=ws.TEST_SECRET, cookie_secure=False)
+        self.client = TestClient(self.app)
+        self.client.post("/login", data={"password": ws.PASSWORD})
+
+    def tearDown(self):
+        ws.cleanup(self.root)
+
+    def rows(self) -> list[dict]:
+        store = Store.open_existing(self.db)
+        try:
+            return store.transactions()
+        finally:
+            store.close()
+
+    def csrf(self, path: str = "/trades/record") -> str:
+        return _field(self.client.get(path).text, "csrf")
+
+    def review(self, form: dict, path: str = "/trades/record/review"):
+        return self.client.post(path, data=dict(form, csrf=self.csrf()))
+
+    def token_from(self, response) -> str:
+        return _field(response.text, "token")
+
+    def save(self, token: str, path: str = "/trades/record/save", csrf: str | None = None):
+        return self.client.post(path, data={"csrf": csrf or self.csrf(), "token": token},
+                                follow_redirects=False)
+
+
+class SignInTests(TradeWebBase):
+    def test_pages_and_saves_need_sign_in(self):
+        anonymous = TestClient(self.app)
+        for path in ("/trades", "/trades/record"):
+            with self.subTest(path=path):
+                r = anonymous.get(path, follow_redirects=False)
+                self.assertEqual(r.status_code, 303)
+                self.assertEqual(r.headers["location"], "/login")
+        r = anonymous.post("/trades/record/save", data={"csrf": "x", "token": "x"}, follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(len(self.rows()), 1)
+
+
+class CsrfTests(TradeWebBase):
+    def test_review_with_forged_token_is_refused_and_writes_nothing(self):
+        r = self.client.post("/trades/record/review", data=dict(NEW_BUY, csrf="forged"))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("out of date", r.text)
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_save_with_forged_csrf_is_refused_and_keeps_the_review(self):
+        review = self.review(NEW_BUY)
+        token = self.token_from(review)
+        r = self.client.post("/trades/record/save", data={"csrf": "forged", "token": token})
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(len(self.rows()), 1)
+        ok = self.save(token)  # the genuine form still works: the token was not used up
+        self.assertEqual(ok.status_code, 303)
+        self.assertEqual(len(self.rows()), 2)
+
+
+class RecordFlowTests(TradeWebBase):
+    def test_review_writes_nothing_and_confirmation_writes_exactly_one_trade(self):
+        review = self.review(NEW_BUY)
+        self.assertEqual(review.status_code, 200)
+        self.assertIn("Save trade", review.text)
+        self.assertIn("Effect on the holding", review.text)
+        self.assertEqual(len(self.rows()), 1)
+
+        token = self.token_from(review)
+        first = self.save(token)
+        self.assertEqual(first.status_code, 303)
+        self.assertEqual(first.headers["location"], "/trades?notice=recorded")
+        self.assertEqual(len(self.rows()), 2)
+
+        again = self.save(token)  # double click, reload or back with the same review
+        self.assertEqual(again.headers["location"], "/trades?notice=already")
+        self.assertEqual(len(self.rows()), 2)
+
+    def test_recorded_security_shows_its_new_holding(self):
+        token = self.token_from(self.review(NEW_BUY))
+        self.save(token)
+        page = self.client.get("/trades?notice=recorded")
+        self.assertIn("Trade recorded", page.text)
+        self.assertIn("Holdings now", page.text)
+        self.assertIn("Neuwert", page.text)
+        self.assertIn("3.0000", page.text)  # the new holding: 3 units, shown with its average price
+
+    def test_rule_violation_shows_reason_and_keeps_entries(self):
+        r = self.review(dict(NEW_BUY, quantity="0"))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("Quantity must be above 0", r.text)
+        self.assertIn('value="Neuwert"', r.text)
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_sale_above_holding_is_refused_with_its_reason(self):
+        sale = dict(NEW_BUY, kind="sell", security=ISIN, quantity="11", date="2026-10-20")
+        r = self.review(sale)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("sale of 11", r.text)
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_held_security_buy_uses_stored_identity(self):
+        token = self.token_from(self.review(dict(NEW_BUY, security=ISIN, isin="", symbol="", name="")))
+        self.save(token)
+        held = [r for r in self.rows() if r["kind"] == "buy" and r["isin"] == ISIN]
+        self.assertEqual(len(held), 2)
+        self.assertEqual(held[-1]["symbol"], "TST.DE")
+
+    def test_new_form_defaults_to_buy_today_and_zero_fee(self):
+        page = self.client.get("/trades/record").text
+        self.assertIn('value="0"', page)
+        self.assertIn(f'value="{date.today().isoformat()}"', page)
+
+
+class StaleAndTokenTests(TradeWebBase):
+    def test_each_review_saves_once_and_unknown_tokens_write_nothing(self):
+        first = self.token_from(self.review(NEW_BUY))
+        second = self.token_from(self.review(dict(NEW_BUY, quantity="4")))
+        self.assertEqual(self.save(first).headers["location"], "/trades?notice=recorded")
+        self.assertEqual(self.save(second).headers["location"], "/trades?notice=recorded")
+        self.assertEqual(len(self.rows()), 3)
+        self.assertEqual(self.save(first).headers["location"], "/trades?notice=already")
+        self.assertEqual(self.save("never-issued").headers["location"], "/trades?notice=already")
+        self.assertEqual(len(self.rows()), 3)
+
+
+class EditFlowTests(TradeWebBase):
+    def buy_id(self) -> int:
+        return next(r["id"] for r in self.rows() if r["kind"] == "buy")
+
+    def test_list_shows_buys_with_edit_links_and_no_links_for_other_rows(self):
+        store = Store(self.db)
+        record_trade(store, "sell", 2, 6, "EUR", date(2026, 11, 5), isin=ISIN, symbol="TST.DE", name="Testwert",
+                     when="2026-10-05")
+        store.close()
+        page = self.client.get("/trades").text
+        self.assertIn(f'href="/trades/edit/{self.buy_id()}"', page)
+        sale_id = next(r["id"] for r in self.rows() if r["kind"] == "sell")
+        self.assertNotIn(f'href="/trades/edit/{sale_id}"', page)
+
+    def test_edit_form_starts_with_stored_values_and_review_writes_only_on_save(self):
+        bid = self.buy_id()
+        form = self.client.get(f"/trades/edit/{bid}").text
+        self.assertIn('value="10.0"', form)
+        self.assertIn('value="TST.DE"', form)
+        version = _field(form, "version")
+        review = self.client.post(f"/trades/edit/{bid}/review",
+                                  data={"csrf": self.csrf(f"/trades/edit/{bid}"), "version": version,
+                                        "isin": ISIN, "symbol": "TST.DE", "name": "Testwert", "quantity": "12",
+                                        "price": "5", "currency": "EUR", "fee": "0", "date": "2026-10-01"})
+        self.assertEqual(review.status_code, 200)
+        self.assertEqual(self.rows()[0]["quantity"], 10)
+        save = self.client.post(f"/trades/edit/{bid}/save",
+                                data={"csrf": self.csrf(), "token": self.token_from(review)},
+                                follow_redirects=False)
+        self.assertEqual(save.headers["location"], "/trades?notice=edited")
+        self.assertEqual(len(self.rows()), 1)
+        self.assertEqual(self.rows()[0]["quantity"], 12)
+
+    def test_sales_and_missing_rows_redirect_without_writing(self):
+        store = Store(self.db)
+        record_trade(store, "sell", 2, 6, "EUR", date(2026, 11, 5), isin=ISIN, symbol="TST.DE", name="Testwert",
+                     when="2026-10-05")
+        store.close()
+        sale_id = next(r["id"] for r in self.rows() if r["kind"] == "sell")
+        for path in (f"/trades/edit/{sale_id}", "/trades/edit/9999"):
+            with self.subTest(path=path):
+                r = self.client.get(path, follow_redirects=False)
+                self.assertEqual(r.headers["location"], "/trades?notice=not_editable")
+                post = self.client.post(path + "/review", data={"csrf": self.csrf(), "version": "x"},
+                                        follow_redirects=False)
+                self.assertEqual(post.headers["location"], "/trades?notice=not_editable")
+        self.assertEqual(len(self.rows()), 2)
+
+    def test_edit_review_shows_stored_values_next_to_the_new_ones(self):
+        bid = self.buy_id()
+        version = _field(self.client.get(f"/trades/edit/{bid}").text, "version")
+        review = self.client.post(f"/trades/edit/{bid}/review",
+                                  data={"csrf": self.csrf(f"/trades/edit/{bid}"), "version": version,
+                                        "isin": ISIN, "symbol": "TST.DE", "name": "Testwert", "quantity": "12",
+                                        "price": "5", "currency": "EUR", "fee": "0", "date": "2026-10-01"})
+        self.assertEqual(review.status_code, 200)
+        self.assertIn("Stored (old)", review.text)
+        self.assertIn("<td>10.0</td>", review.text)  # stored quantity
+        self.assertIn("<td>12.0</td>", review.text)  # new quantity
+        self.assertIn("50.00 EUR", review.text)  # stored total: 10 x 5
+        self.assertIn("60.00 EUR", review.text)  # new total: 12 x 5
+
+    def test_bond_review_total_uses_the_bond_price_unit(self):
+        store = Store(self.db)
+        store.add_transaction(date="2026-09-01", kind="buy", isin="XS0000000004", symbol=None, name="Testanleihe",
+                              quantity=100, price=98, currency="EUR", fee=0, note=None, asset="bond")
+        store.close()
+        review = self.review(dict(NEW_BUY, security="XS0000000004", isin="", symbol="", name="", quantity="10",
+                                  price="98", fee="0", date="2026-10-02"))
+        self.assertEqual(review.status_code, 200)
+        self.assertIn("9.80 EUR", review.text)
+        self.assertNotIn("980.00 EUR", review.text)
+
+    def test_outdated_form_is_refused(self):
+        bid = self.buy_id()
+        version = _field(self.client.get(f"/trades/edit/{bid}").text, "version")
+        store = Store(self.db)
+        store.update_transaction(bid, quantity=7)  # the trade changes after the form was opened
+        store.close()
+        r = self.client.post(f"/trades/edit/{bid}/review",
+                             data={"csrf": self.csrf(f"/trades/edit/{bid}"), "version": version, "isin": ISIN,
+                                   "symbol": "TST.DE", "name": "Testwert", "quantity": "9", "price": "5",
+                                   "currency": "EUR", "fee": "0", "date": "2026-10-01"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("changed or was removed", r.text)
+        self.assertEqual(self.rows()[0]["quantity"], 7)
+
+
+class DatabaseStateTests(TradeWebBase):
+    def test_missing_database_is_not_created_by_pages_or_saves(self):
+        (self.root / "data" / "agent.db").unlink()
+        self.assertEqual(self.client.get("/trades").status_code, 200)
+        self.assertEqual(self.client.get("/trades/record").status_code, 200)
+        token = self.token_from(self.review(NEW_BUY))
+        r = self.save(token)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("There is no database yet", r.text)
+        self.assertFalse(self.db.exists())
+
+    def test_locked_database_saves_nothing_and_the_review_can_be_saved_later(self):
+        token = self.token_from(self.review(NEW_BUY))
+        csrf = self.csrf()
+        holder = sqlite3.connect(self.db, isolation_level=None)
+        holder.execute("BEGIN EXCLUSIVE")
+        try:
+            locked = self.client.post("/trades/record/save", data={"csrf": csrf, "token": token})
+            self.assertEqual(locked.status_code, 409)
+            self.assertIn("locked by another program", locked.text)
+            page = self.client.get("/trades")
+            self.assertEqual(page.status_code, 409)
+            self.assertIn("locked by another program", page.text)
+        finally:
+            holder.execute("ROLLBACK")
+            holder.close()
+        self.assertEqual(len(self.rows()), 1)
+        retry = self.save(token)
+        self.assertEqual(retry.headers["location"], "/trades?notice=recorded")
+        self.assertEqual(len(self.rows()), 2)
+
+    def test_existing_read_pages_still_open_the_database_read_only(self):
+        before = self.db.read_bytes()
+        for path in ("/positions", "/trades", "/"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 200)
+        self.assertEqual(self.db.read_bytes(), before)
+
+
+class TradeContractTests(unittest.TestCase):
+    def test_documented_trade_routes_are_the_only_trade_writes(self):
+        from pathlib import Path
+        from boersen_agent.web import pages
+        from boersen_agent.web import trades as web_trades
+        routes = {(r.path, tuple(sorted(r.methods))) for r in web_trades.router.routes}
+        self.assertIn(("/trades/record/review", ("POST",)), routes)
+        self.assertIn(("/trades/record/save", ("POST",)), routes)
+        self.assertIn(("/trades/edit/{edit_id}/review", ("POST",)), routes)
+        self.assertIn(("/trades/edit/{edit_id}/save", ("POST",)), routes)
+        self.assertFalse(any(r.path.startswith("/trades") for r in pages.router.routes))
+        contract = (Path(__file__).resolve().parents[1] / "docs" / "api-contract.md").read_text(encoding="utf-8")
+        for path in ("POST /trades/record/review", "POST /trades/record/save",
+                     "POST /trades/edit/{id}/review", "POST /trades/edit/{id}/save"):
+            self.assertIn(path, contract)
+
+
+if __name__ == "__main__":
+    unittest.main()

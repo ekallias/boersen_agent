@@ -8,8 +8,9 @@ Decisions behind it: LAN only, one owner account, English UI, desktop first, Pha
 ## Conventions
 
 - Base path `/api`. JSON, UTF-8. All endpoints are `GET` except `POST /api/login` and `POST /api/logout`, and the
-  Settings form (`POST /settings`, `POST /settings/reset`, see "Settings" below; the one exception to read-only, #68).
-  The web app never writes to the portfolio, config.toml or rules.
+  Settings form (`POST /settings`, `POST /settings/reset`, see "Settings" below; the one exception to read-only, #68),
+  and the signed-in trade forms (`/trades/...` POST routes, see "Trades" below; the only writes to the portfolio, #69).
+  The web app never writes to config.toml or rules; the portfolio is written only by the two trade save paths.
 - Auth: session cookie `ba_session` (HttpOnly, SameSite=Lax). Every endpoint except `/healthz`,
   `/api/session` and `/api/login` answers `401 {"error":"unauthorized"}` without it.
 - Dates are ISO `YYYY-MM-DD`; timestamps ISO 8601 with offset. Numbers are JSON numbers, never formatted strings;
@@ -130,6 +131,42 @@ written. Only these four keys are read or written, and nothing else from the fil
 - The file is read at start-up and by each run. A file that does not check out makes loading fail with a message
   naming the file and the key (`web-settings.toml`, `report.language`, ...).
 - The web view stays in English whatever the report language.
+
+## Trades (#69): the only writes to the portfolio
+
+Signed-in pages to record a buy or sale, and to correct a recorded buy. Every save is a second step: the entry is
+checked and shown for review, and only the review's Save writes, once.
+
+- `GET /trades`: recorded buys, newest first, each with an Edit link. Sales, imported opening positions and cash
+  rows have no link. Signed out: `303` to `/login`.
+- `GET /trades/record`: form for Buy or Sale; a sale picks a holding from the transactions; a buy picks a holding
+  or a new security. Fields: quantity, price, currency, fee (default 0), date (default today).
+- `POST /trades/record/review`: form fields `csrf` and the entry fields. A rule that fails: `400`, the reasons
+  are listed and nothing is written. Valid: `200` review page with the lines (security, quantity, price, fee,
+  total, currency, date) and the holding before and after (quantity, average price, cash). It holds a single-use
+  token for 15 minutes; it is kept in memory and is lost on restart.
+- `POST /trades/record/save`: form fields `csrf` and `token`. Writes one trade through `portfolio.record_trade`
+  in one write batch, then `303` to `/trades?notice=recorded`. A second save with the same token writes nothing and
+  goes to `/trades?notice=already`.
+- `GET /trades/edit/{id}`: form with the stored values of a recorded buy (ISIN, symbol, name, quantity, price,
+  currency, fee, date) and a `version` field that fingerprints the row. Any other row: `303` to
+  `/trades?notice=not_editable`.
+- `POST /trades/edit/{id}/review` and `POST /trades/edit/{id}/save`: as for recording, with `version`. A row that
+  changed or was removed after the form opened: `400`, nothing saved. The review shows the old and new values.
+- Rules (refused with the reason, nothing written): quantity finite and above 0; price and fee finite and not
+  negative; date valid and not in the future; a sale no larger than the holding on its date and on every later
+  date; currency equal to the other trades of the same security; ISIN in the usual format (stored upper case);
+  no cash rows. Name is required for a new security; an ISIN or a symbol is required.
+- Price symbol: a new security with an ISIN and a symbol sets its price symbol, as the command line does. A
+  security already held keeps its stored price symbol. An edit that changes ISIN or symbol (both given) sets the
+  price symbol the same way; otherwise the mapping is untouched.
+- Missing database: `400`, nothing is created. Locked database: `409` with a message, nothing saved, and the
+  review stays so Save can be tried again.
+- Only the two save paths open `agent.db` for writing (`Store.open_existing`: never creates it, waits up to 2 s
+  for a lock). Every other page still opens it read-only.
+- Holdings, average prices, cash and realized gains are recalculated from the trades. Snapshots and past reports
+  are not recalculated; the page says so. Deleting trades, editing sales or opening positions, cash deposits and
+  withdrawals, and CSV import are not part of this.
 
 ### `GET /api/overview`
 ```

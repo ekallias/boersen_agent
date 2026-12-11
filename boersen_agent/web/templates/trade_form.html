@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block eyebrow %}Trades{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if mode == "edit" %}
+<p class="muted">Correct the details of this buy. Nothing is saved until you check the change and press Save.</p>
+{% else %}
+<p class="muted">Record a buy or a sale. Nothing is saved until you check the trade and press Save.</p>
+{% endif %}
+
+{% if errors %}
+<div class="notice error" role="alert">
+  <p>Nothing was saved. Fix these and review again:</p>
+  <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<form method="post" action="{{ action }}" class="card trade-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if mode == "edit" %}<input type="hidden" name="version" value="{{ version }}">{% endif %}
+
+  {% if mode == "record" %}
+  <p><label for="kind">Trade</label><br>
+  <select class="input" id="kind" name="kind">
+    {% for k, label in [("buy", "Buy"), ("sell", "Sale")] %}
+    <option value="{{ k }}"{% if fields.get("kind") == k %} selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select></p>
+
+  <p><label for="security">Security</label><br>
+  <select class="input" id="security" name="security">
+    {% for o in options %}
+    <option value="{{ o.value }}"{% if fields.get("security") == o.value %} selected{% endif %}>{{ o.label }}</option>
+    {% endfor %}
+  </select>
+  <span class="muted">For a sale, pick a holding you own. A buy of a holding you already hold uses its stored ISIN,
+  symbol and name, so the fields below are used only for a new security.</span></p>
+  {% endif %}
+
+  <h2>Security{% if mode == "record" %} (new security only){% endif %}</h2>
+  <p><label for="isin">ISIN</label><br>
+  <input class="input" id="isin" name="isin" type="text" maxlength="12" autocomplete="off" value="{{ fields.get("isin", "") }}"></p>
+  <p><label for="symbol">Symbol (for price lookup)</label><br>
+  <input class="input" id="symbol" name="symbol" type="text" maxlength="30" autocomplete="off" value="{{ fields.get("symbol", "") }}"></p>
+  <p><label for="name">Name</label><br>
+  <input class="input" id="name" name="name" type="text" maxlength="80" value="{{ fields.get("name", "") }}"></p>
+  <span class="muted">Give an ISIN or a symbol, and a name. A new security with both an ISIN and a symbol also
+  sets its price symbol, as the command line does.</span>
+
+  <h2>Trade</h2>
+  <p><label for="quantity">Quantity</label><br>
+  <input class="input" id="quantity" name="quantity" type="text" inputmode="decimal" value="{{ fields.get("quantity", "") }}"></p>
+  <p><label for="price">Price per unit</label><br>
+  <input class="input" id="price" name="price" type="text" inputmode="decimal" value="{{ fields.get("price", "") }}"></p>
+  <p><label for="currency">Currency</label><br>
+  <input class="input" id="currency" name="currency" type="text" maxlength="3" value="{{ fields.get("currency", "EUR") }}"></p>
+  <p><label for="fee">Fee</label><br>
+  <input class="input" id="fee" name="fee" type="text" inputmode="decimal" value="{{ fields.get("fee", "0") }}"></p>
+  <p><label for="date">Date</label><br>
+  <input class="input" id="date" name="date" type="date" max="{{ today }}" value="{{ fields.get("date", today) }}"></p>
+
+  <p><button type="submit" class="btn-primary">{{ "Review change" if mode == "edit" else "Review trade" }}</button></p>
+</form>
+<p><a href="/trades">Back to trades</a></p>
+{% endblock %}

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block eyebrow %}Trades{% endblock %}
+{% block content %}
+<h1>Trades</h1>
+<p class="muted">Record a buy or a sale here. A recorded buy's details can be corrected; the old values are replaced
+and no history is kept, so run a backup first. Sales and imported opening positions cannot be changed here. Positions
+and reports update after the next daily run; reports already made do not change.</p>
+
+{% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+
+<p><a href="/trades/record">Record a trade</a></p>
+
+<h2>Holdings now</h2>
+{% if held %}
+<div class="table-wrap"><table>
+  <tr><th>Security</th><th>Quantity</th><th>Average price</th><th>Currency</th></tr>
+  {% for h in held %}
+  <tr><td>{{ h.name }}<br><span class="muted">{{ h.isin or "" }} {{ h.symbol or "" }}</span></td>
+    <td>{{ "%.4f"|format(h.quantity) }}</td><td>{{ "%.4f"|format(h.avg_price) }}</td><td>{{ h.currency }}</td></tr>
+  {% endfor %}
+</table></div>
+{% else %}
+<p class="muted">No holdings yet.</p>
+{% endif %}
+
+<h2>Recorded buys</h2>
+{% if buys %}
+<div class="table-wrap"><table>
+  <tr><th>Date</th><th>Security</th><th>Quantity</th><th>Price</th><th>Fee</th><th>Currency</th><th></th></tr>
+  {% for b in buys %}
+  <tr>
+    <td>{{ b.date }}</td>
+    <td>{{ b.name or b.symbol or b.isin }}<br><span class="muted">{{ b.isin or "" }} {{ b.symbol or "" }}</span></td>
+    <td>{{ b.quantity }}</td>
+    <td>{{ b.price }}</td>
+    <td>{{ b.fee }}</td>
+    <td>{{ b.currency }}</td>
+    <td><a href="/trades/edit/{{ b.id }}">Edit<span class="sr-only"> buy of {{ b.name or b.symbol or b.isin }} on {{ b.date }}</span></a></td>
+  </tr>
+  {% endfor %}
+</table></div>
+{% else %}
+<p class="muted">No recorded buys yet.</p>
+{% endif %}
+{% endblock %}

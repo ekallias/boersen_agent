@@ -1,5 +1,6 @@
-"""FastAPI app for the web view: JSON API and HTML pages on one origin, read-only except login, logout and
-the Settings form (#68).
+"""FastAPI app for the web view: JSON API and HTML pages on one origin, read-only except login, logout, the
+Settings form (#68) and the signed-in Record and Edit trade forms (#69), which are the only paths that open
+the database for writing.
 
 Secrets come from the environment: BOERSEN_WEB_PASSWORD_HASH (required to sign in) and BOERSEN_WEB_SECRET
 (optional; a random key is used when unset, so sessions end when the service restarts).
@@ -17,6 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .. import __version__, i18n
 from . import api, auth, pages, settings
+from . import trades as web_trades
 
 log = logging.getLogger(__name__)
 PASSWORD_ENV = "BOERSEN_WEB_PASSWORD_HASH"
@@ -61,4 +63,5 @@ def create_app(cfg, password_hash: str | None = None, secret: bytes | None = Non
     app.include_router(api.router)
     app.include_router(pages.router)
     app.include_router(settings.router)
+    app.include_router(web_trades.router)
     return app

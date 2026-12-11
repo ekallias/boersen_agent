@@ -133,6 +133,29 @@ class SignedChangeHelperTests(unittest.TestCase):
         self.assertEqual(f.signed_pct(None), MISSING)
 
 
+class SignedMoneyAndStopZoneTests(unittest.TestCase):
+    """Overview figures (#75): a change in euros with a sign, and one shared distance-to-stop tone."""
+
+    def test_gain_loss_and_zero(self):
+        self.assertEqual(f.signed_money_rounded(150), "+150 EUR")
+        self.assertEqual(f.signed_money_rounded(-12.4), MINUS + "12 EUR")
+        self.assertEqual(f.signed_money_rounded(0), "0 EUR")
+        self.assertEqual(f.signed_money_rounded(None), MISSING)
+
+    def test_stop_zone_bands_meet_at_the_shared_thresholds(self):
+        self.assertEqual(f.STOP_DISTANCE_PCT, {"near": 5.0, "caution": 10.0})
+        self.assertEqual(f.stop_zone(0), "near")
+        self.assertEqual(f.stop_zone(4.99), "near")
+        self.assertEqual(f.stop_zone(5), "caution")  # 5 is amber, not red
+        self.assertEqual(f.stop_zone(10), "caution")  # 10 is still amber
+        self.assertIsNone(f.stop_zone(10.01))
+        self.assertIsNone(f.stop_zone(None))  # no distance, no tone
+
+    def test_both_filters_are_registered(self):
+        self.assertIs(f.FILTERS["signed_money_rounded"], f.signed_money_rounded)
+        self.assertIs(f.FILTERS["stop_zone"], f.stop_zone)
+
+
 class DateHelperTests(unittest.TestCase):
     def test_short_date(self):
         self.assertEqual(f.date_short("2026-12-10"), "10 Dec 2026")

@@ -110,7 +110,9 @@ def _market_items(key: str, rows: Any, *, skip_blank: bool) -> list[dict]:
         if unknown:
             raise SettingsError(key, f"item {n} has unknown keys {sorted(unknown)}", where)
         parts = {p: "" if row.get(p) is None else str(row.get(p)).strip() for p in ("label", "symbol", "kind")}
-        if skip_blank and not any(parts.values()):
+        # A browser always submits a kind (the select's first option by default), so a row is blank
+        # when its label and symbol are empty, whatever its kind says.
+        if skip_blank and not parts["label"] and not parts["symbol"]:
             continue
         if not parts["label"] or len(parts["label"]) > MAX_LABEL or _has_control(parts["label"]):
             raise SettingsError(key, f"item {n}: label must be 1 to {MAX_LABEL} characters", f"{where} label")

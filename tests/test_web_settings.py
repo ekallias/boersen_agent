@@ -209,6 +209,52 @@ class SaveTests(SettingsWebBase):
         self.assertNotIn("<b>", self.client.get("/settings").text)  # escaped on the page
 
 
+_KIND_SELECT = re.compile(r'<select class="input" id="kind_(\d+)"[^>]*>(.*?)</select>', re.S)
+_OPTION = re.compile(r'<option value="([^"]*)"( selected)?>')
+
+
+def kinds_as_rendered(html: str) -> dict:
+    """The kind selects as a browser submits them: the selected option, or the first one when none is selected."""
+    out = {}
+    for n, body in _KIND_SELECT.findall(html):
+        options = _OPTION.findall(body)
+        out[f"kind_{n}"] = next((value for value, selected in options if selected), options[0][0])
+    return out
+
+
+class BlankMarketRowTests(SettingsWebBase):
+    """A browser always submits every kind select, so a cleared row must be skipped on its label and symbol."""
+
+    def form_as_rendered(self, rows) -> dict:
+        form = valid_form(**market(rows))
+        form.update(kinds_as_rendered(self.client.get("/settings").text))
+        return form
+
+    def test_fewer_than_six_filled_rows_save_as_the_page_sends_them(self):
+        r = self.post("/settings", self.form_as_rendered([("Brent", "BZ=F", "usd"), ("S&P 500", "^GSPC", "index")]))
+        self.assertEqual(r.status_code, 303, r.text[:300])
+        items = so.read(self.file)["brief.market_items"]
+        self.assertEqual([(i["label"], i["symbol"]) for i in items], [("Brent", "BZ=F"), ("S&P 500", "^GSPC")])
+
+    def test_row_cleared_after_being_filled_is_skipped(self):
+        r = self.post("/settings", self.form_as_rendered([("Brent", "BZ=F", "usd"), ("S&P 500", "^GSPC", "index"),
+                                                          ("EUR/CHF", "EURCHF=X", "fx")]))
+        self.assertEqual(r.status_code, 303, r.text[:300])
+        # Clear row 2 on the page as it now shows: its kind select still submits "index".
+        form = self.form_as_rendered([("Brent", "BZ=F", "usd"), ("", "", "index"), ("EUR/CHF", "EURCHF=X", "fx")])
+        self.assertEqual(form["kind_2"], "index")
+        r = self.post("/settings", form)
+        self.assertEqual(r.status_code, 303, r.text[:300])
+        items = so.read(self.file)["brief.market_items"]
+        self.assertEqual([i["label"] for i in items], ["Brent", "EUR/CHF"])
+
+    def test_row_with_a_label_but_no_symbol_is_still_an_error(self):
+        r = self.post("/settings", self.form_as_rendered([("Brent", "", "usd")]))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("Market item 1 symbol", r.text)
+        self.assertFalse(self.file.exists())
+
+
 class ResetTests(SettingsWebBase):
     def test_reset_returns_one_setting_to_config_toml(self):
         self.post("/settings", valid_form(language="de", daily_format="html",

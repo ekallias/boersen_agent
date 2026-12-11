@@ -85,14 +85,14 @@ class SharedConfidenceTests(unittest.TestCase):
                          ("SELL", 55, "rules"))
         self.assertEqual(body["calls_run_date"], ws.DAILY_DATE)
         self.assertIn(f"Calls from the daily brief of {ws.DAILY_DATE}.", body["notes"])
-        self.assertIn(f"Calls from the daily brief of {ws.DAILY_DATE}", self.client.get("/positions").text)
+        self.assertIn("Calls from the daily brief of 5 Nov 2026", self.client.get("/positions").text)
 
     def test_security_card_uses_the_newest_run_and_names_it(self):
         body = self.client.get(f"/api/securities/{AI_KEY}").json()
         self.assertEqual(body["run"], {"run_date": NEWER_ISSUE, "scope": ISSUE_SCOPE})
         self.assertEqual((body["call"]["action"], body["call"]["confidence"], body["call"]["source"]),
                          ("BUY", 65, "ai"))
-        self.assertIn(f"Latest run {NEWER_ISSUE} ({ISSUE_SCOPE})", self.client.get(f"/securities/{AI_KEY}").text)
+        self.assertIn(f"Latest run 1 Dec 2026 ({ISSUE_SCOPE})", self.client.get(f"/securities/{AI_KEY}").text)
 
     def test_history_gives_the_picked_call_per_run_with_the_rules_value_beside_it(self):
         history = self.client.get(f"/api/securities/{AI_KEY}").json()["history"]

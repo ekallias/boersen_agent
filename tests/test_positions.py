@@ -7,6 +7,8 @@ from fastapi.testclient import TestClient
 from boersen_agent.store import Store
 from tests import web_support as ws
 
+DASH = '<span class="muted">–</span>'  # the muted dash for a missing value
+
 ROWS = [
     {"key": "DE0000000001", "name": "Beispiel AG", "cash": False, "asset": "stock", "symbol": "BSP.DE",
      "quantity": 10, "price": 50.0, "currency": "EUR", "value_eur": 500.0, "pnl_pct": 12.5,
@@ -168,13 +170,13 @@ class DistanceToStopTests(PositionsTestCase):
         self.save_live({"LU0000000002": {"stop": 45.5, "dist_to_stop_pct": 9.89}})
         row = self.rows()["Testfonds"]
         self.assertEqual((row["stop"], row["dist_to_stop_pct"]), (45.5, 9.89))
-        self.assertEqual(self.page_cells("Testfonds"), ["45.50", "9.9 %"])
+        self.assertEqual(self.page_cells("Testfonds"), ["45.50", "9.9 %"])
 
     def test_distance_of_exactly_zero_is_not_unknown(self):
         self.seed_snapshot()
         self.save_live({"DE0000000001": {"stop": 50.0, "dist_to_stop_pct": 0.0}})
         self.assertEqual(self.rows()["Beispiel AG"]["dist_to_stop_pct"], 0.0)
-        self.assertEqual(self.page_cells("Beispiel AG"), ["50.00", "0.0 %"])
+        self.assertEqual(self.page_cells("Beispiel AG"), ["50.00", "0.0 %"])
         daily = self.client.get(f"/api/daily/{ws.DAILY_DATE}").json()
         self.assertEqual(daily["calls"][0]["dist_to_stop_pct"], 0.0)
 
@@ -185,7 +187,7 @@ class DistanceToStopTests(PositionsTestCase):
         for name in ("Beispiel AG", "Testfonds", "Cash EUR"):
             self.assertIsNone(rows[name]["stop"], name)
             self.assertIsNone(rows[name]["dist_to_stop_pct"], name)
-            self.assertEqual(self.page_cells(name), ["–", "–"], name)
+            self.assertEqual(self.page_cells(name), [DASH, DASH], name)
         daily = self.client.get(f"/api/daily/{ws.DAILY_DATE}").json()
         self.assertIsNone(daily["calls"][0]["dist_to_stop_pct"])
 
@@ -236,31 +238,31 @@ class PositionsPageTests(PositionsTestCase):
         self.seed_snapshot(rows=fund_with_stock_exposure())
         self.client.app.state.cfg.diversified_weight = 0.5
         text = self.client.get("/positions").text
-        self.assertIn("counts at 50 % in the stocks bucket", text)
-        self.assertIn("60.0 %", text)
+        self.assertIn("counts at 50.0 % in the stocks bucket", text)
+        self.assertIn("60.0 %", text)
 
     def target_cells(self, text):
         """Target cell of each bucket in the Strategy table, keyed by bucket name."""
         cells = {}
-        for bucket, target in re.findall(r"<tr>\s*<td>(\w+)</td>\s*<td>[^<]*</td>\s*<td>([^<]*)</td>", text):
+        for bucket, target in re.findall(r"<tr>\s*<td>([^<]+)</td>\s*<td[^>]*>.*?</td>\s*<td[^>]*>(.*?)</td>", text, re.S):
             cells.setdefault(bucket, target)  # the Strategy table comes first; the what-if table follows
         return cells
 
     def test_page_shows_dash_for_buckets_without_a_target(self):
         self.seed_snapshot()
         cells = self.target_cells(self.client.get("/positions").text)
-        self.assertEqual(cells["diversified"], "–")
-        self.assertEqual(cells["unclassified"], "–")
-        self.assertEqual(cells["stocks"], "40.0 %")
-        self.assertEqual(cells["high_risk"], "10.0 %")
-        self.assertEqual(cells["safe"], "50.0 %")
+        self.assertEqual(cells["Diversified"], DASH)
+        self.assertEqual(cells["Unclassified"], DASH)
+        self.assertEqual(cells["Stocks"], "40.0 %")
+        self.assertEqual(cells["High risk"], "10.0 %")
+        self.assertEqual(cells["Safe"], "50.0 %")
 
     def test_page_shows_zero_percent_for_a_configured_zero_target(self):
         self.seed_snapshot()
         self.client.app.state.cfg.strategy_targets = {"high_risk": 0.0, "stocks": 50.0, "safe": 50.0}
         cells = self.target_cells(self.client.get("/positions").text)
-        self.assertEqual(cells["high_risk"], "0.0 %")
-        self.assertEqual(cells["diversified"], "–")
+        self.assertEqual(cells["High risk"], "0.0 %")
+        self.assertEqual(cells["Diversified"], DASH)
 
     def test_empty_database_page_renders_with_dash_targets(self):
         Store(self.root / "data" / "agent.db").close()  # schema only: no snapshot, no analysis
@@ -269,8 +271,8 @@ class PositionsPageTests(PositionsTestCase):
         r = fresh.get("/positions")
         self.assertEqual(r.status_code, 200)
         cells = self.target_cells(r.text)
-        self.assertEqual(cells["diversified"], "–")
-        self.assertEqual(cells["unclassified"], "–")
+        self.assertEqual(cells["Diversified"], DASH)
+        self.assertEqual(cells["Unclassified"], DASH)
 
     def test_nav_links_to_positions(self):
         self.seed_snapshot()
@@ -315,8 +317,8 @@ class IncompleteTotalTests(PositionsTestCase):
     def test_page_shows_the_partial_total_marked_incomplete(self):
         self.seed_snapshot(rows=unpriced_bond_rows(), total=None)
         text = self.client.get("/positions").text
-        self.assertIn("partial total 800 EUR, incomplete", text)
-        self.assertNotIn("total 0 EUR", text)
+        self.assertIn("partial total 800.00 EUR, incomplete", text)
+        self.assertNotIn("total 0.00 EUR", text)
         self.assertIn("Incomplete: no price for Testanleihe", text)
 
     def test_no_priced_holding_gives_null_shares_and_a_dash_total(self):
@@ -328,8 +330,8 @@ class IncompleteTotalTests(PositionsTestCase):
         self.assertTrue(all(v is None for v in body["strategy"]["actual_pct"].values()))
         self.assertTrue(all(r["weight_pct"] is None for r in body["rows"]))
         text = self.client.get("/positions").text
-        self.assertIn("total –", text)
-        self.assertNotIn("total 0 EUR", text)
+        self.assertIn("total " + DASH, text)
+        self.assertNotIn("total 0.00 EUR", text)
 
     def test_fully_priced_snapshot_has_no_note_and_known_total_equals_total(self):
         self.seed_snapshot()
@@ -337,7 +339,7 @@ class IncompleteTotalTests(PositionsTestCase):
         self.assertEqual(body["total_eur"], 1000.0)
         self.assertEqual(body["known_total_eur"], 1000.0)
         self.assertFalse(any("Incomplete" in n for n in body["notes"]))
-        self.assertIn("total 1000 EUR", self.client.get("/positions").text)
+        self.assertIn("total 1,000.00 EUR", self.client.get("/positions").text)
 
 
 if __name__ == "__main__":

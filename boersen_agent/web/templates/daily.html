@@ -3,12 +3,12 @@
 {% block eyebrow %}Daily brief{% endblock %}
 {% from "_charts.html" import price_charts %}
 {% block content %}
-<h1>Daily brief {{ d.run_date }}</h1>
-<p class="muted">Model {{ d.model }} · created {{ d.created_at }}</p>
+<h1>{{ d.run_date | date_long }}</h1>
+<p class="muted">Model {{ d.model }} · created {{ d.created_at | date_time }}</p>
 <div class="card">
   <p><strong>{{ d.analysis.headline }}</strong></p>
   <p>{{ d.analysis.summary }}</p>
-  <p class="muted">Market view: {{ d.analysis.market_view.stance }} (confidence {{ d.analysis.market_view.confidence }}). {{ d.analysis.market_view.reasoning }}</p>
+  <p class="muted">Market view: {{ d.analysis.market_view.stance | label }} (confidence {{ d.analysis.market_view.confidence | number(0) }}). {{ d.analysis.market_view.reasoning }}</p>
   {% if d.analysis.risks %}<h2>Risks</h2><ul>{% for r in d.analysis.risks %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
   {% if d.analysis.questions_for_user %}<h2>Questions for you</h2><ul>{% for q in d.analysis.questions_for_user %}<li>{{ q }}</li>{% endfor %}</ul>{% endif %}
 </div>
@@ -16,9 +16,9 @@
 <h2>Action cards</h2>
 {% if d.calls %}
 <div class="table-wrap"><table>
-  <tr><th>Security</th><th>Call</th><th>Rules said</th><th>Confidence</th><th>Rationale</th></tr>
+  <tr><th>Security</th><th>Call</th><th>Rules said</th><th class="num">Confidence</th><th>Rationale</th></tr>
   {% for c in d.calls %}
-  <tr><td>{{ c.name }}</td><td>{{ badge(c.action) }}</td><td>{{ c.rule_action or "" }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}{% if c.override_reason %} <span class="muted">({{ c.override_reason }})</span>{% endif %}</td></tr>
+  <tr><td>{{ c.name }}</td><td>{{ badge(c.action) }}</td><td>{{ c.rule_action | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}{% if c.override_reason %} <span class="muted">({{ c.override_reason }})</span>{% endif %}</td></tr>
   {% endfor %}
 </table></div>
 {% else %}
@@ -31,7 +31,7 @@
 <div class="table-wrap"><table>
   <tr><th>Component</th><th>Computed</th><th>Newsletter</th><th>Source</th><th>Diverges</th></tr>
   {% for r in d.regime %}
-  <tr><td>{{ r.label }}</td><td>{{ r.now }}</td><td>{{ r.newsletter }}</td><td>{{ r.source_label }}</td><td>{{ "yes" if r.diverges else "no" }}</td></tr>
+  <tr><td>{{ r.label | plain }}</td><td>{{ r.now | signal }}</td><td>{{ r.newsletter | signal }}</td><td>{{ r.source_label | plain }}</td><td>{{ "Yes" if r.diverges else "No" }}</td></tr>
   {% endfor %}
 </table></div>
 

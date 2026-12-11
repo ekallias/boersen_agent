@@ -9,13 +9,13 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from .. import i18n
-from . import api, auth
+from . import api, auth, formats
 from .store_ro import ReadOnlyStore
 
 router = APIRouter()
 STATIC_DIR = Path(__file__).parent / "static"
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+formats.install(templates.env)  # {{ value | money }}, | date_short, | pct, ... (issue #74)
 
 
 def _authed(request: Request) -> bool:
@@ -81,7 +81,7 @@ def daily_page(run_date: str, request: Request, store: ReadOnlyStore = Depends(_
     data = api.daily_payload(store, _reports(request), run_date)
     if data is None:
         return _page(request, "missing.html", "Not found", 404, what="daily brief for that date")
-    return _page(request, "daily.html", f"Daily brief {run_date}", d=data)
+    return _page(request, "daily.html", f"Daily brief {formats.date_short(run_date)}", d=data)
 
 
 @router.get("/issues/{issue_key}", response_class=HTMLResponse)
@@ -187,4 +187,4 @@ def stock_page(key: str, request: Request, store: ReadOnlyStore = Depends(_store
     data = api.stock_payload(store, key)
     if data is None:
         return _page(request, "missing.html", "Not found", 404, what="stock in the latest issue")
-    return _page(request, "stock.html", data["name"], s=data, num=i18n.num)
+    return _page(request, "stock.html", data["name"], s=data)

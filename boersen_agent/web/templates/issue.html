@@ -3,9 +3,9 @@
 {% block eyebrow %}Newsletter{% endblock %}
 {% from "_charts.html" import price_charts %}
 {% block content %}
-<h1>Issue {{ i.issue_key }} ({{ i.issue_date }})</h1>
+<h1>Issue {{ i.issue_key }} ({{ i.issue_date | date_short }})</h1>
 {% if i.analysis %}
-<p class="muted">Analysis run {{ i.run_date }} · model {{ i.model }}</p>
+<p class="muted">Analysis run {{ i.run_date | date_short }} · model {{ i.model | plain }}</p>
 <div class="card">
   <p><strong>{{ i.analysis.headline }}</strong></p>
   <p>{{ i.analysis.summary }}</p>
@@ -18,24 +18,24 @@
 <h2>Your positions</h2>
 {% if i.position_calls %}
 <div class="table-wrap"><table>
-  <tr><th>Security</th><th>Call</th><th>Rules said</th><th>Confidence</th><th>Rationale</th></tr>
-  {% for c in i.position_calls %}<tr><td>{{ c.name }}</td><td>{{ badge(c.action) }}</td><td>{{ c.rule_action or "" }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
+  <tr><th>Security</th><th>Call</th><th>Rules said</th><th class="num">Confidence</th><th>Rationale</th></tr>
+  {% for c in i.position_calls %}<tr><td>{{ c.name }}</td><td>{{ badge(c.action) }}</td><td>{{ c.rule_action | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
 {% else %}<p class="muted">No position calls.</p>{% endif %}
 
 <h2>Newsletter picks</h2>
 {% if i.newsletter_picks %}
 <div class="table-wrap"><table>
-  <tr><th>Security</th><th>Newsletter</th><th>AI call</th><th>Verdict</th><th>Confidence</th><th>Rationale</th></tr>
-  {% for c in i.newsletter_picks %}<tr><td>{{ c.name }}</td><td>{% if c.newsletter_rec %}{{ badge(c.newsletter_rec) }}{% else %}–{% endif %}</td><td>{{ badge(c.action) }}</td><td>{{ c.verdict or "" }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
+  <tr><th>Security</th><th>Newsletter</th><th>AI call</th><th>Verdict</th><th class="num">Confidence</th><th>Rationale</th></tr>
+  {% for c in i.newsletter_picks %}<tr><td>{{ c.name }}</td><td>{% if c.newsletter_rec %}{{ badge(c.newsletter_rec) }}{% else %}{{ none | plain }}{% endif %}</td><td>{{ badge(c.action) }}</td><td>{{ c.verdict | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
 {% else %}<p class="muted">No newsletter picks.</p>{% endif %}
 
 <h2>New ideas</h2>
 {% if i.new_ideas %}
 <div class="table-wrap"><table>
-  <tr><th>Security</th><th>Call</th><th>Confidence</th><th>Rationale</th></tr>
-  {% for c in i.new_ideas %}<tr><td>{{ c.name }}</td><td>{{ badge(c.action) }}</td><td>{{ c.confidence }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
+  <tr><th>Security</th><th>Call</th><th class="num">Confidence</th><th>Rationale</th></tr>
+  {% for c in i.new_ideas %}<tr><td>{{ c.name }}</td><td>{{ badge(c.action) }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
 {% else %}<p class="muted">No new ideas.</p>{% endif %}
 

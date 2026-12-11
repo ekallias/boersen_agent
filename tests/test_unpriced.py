@@ -45,9 +45,13 @@ class _Run:
 
     def __init__(self):
         ta.AgentEndToEnd.setUp(self)
-        p = Path(self.tmp.name) / "unpriced.csv"
-        p.write_text(PORTFOLIO)
-        import_csv(self.store, p, ta.END, replace=True)
+        try:
+            p = Path(self.tmp.name) / "unpriced.csv"
+            p.write_text(PORTFOLIO)
+            import_csv(self.store, p, ta.END, replace=True)
+        except BaseException:
+            self.close()
+            raise
         self.ai = ta.FakeAI()
         self.paths = None
 
@@ -63,6 +67,7 @@ class _Run:
         return self
 
     def close(self):
+        self.fetch_patch.stop()
         self.store.close()
         self.tmp.cleanup()
 
@@ -77,7 +82,12 @@ class UnpricedCashRun(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.shared = _Run().run()
+        run = _Run()
+        try:
+            cls.shared = run.run()
+        except BaseException:  # tearDownClass does not run when setUpClass fails: close the folder here
+            run.close()
+            raise
 
     @classmethod
     def tearDownClass(cls):

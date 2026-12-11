@@ -1,6 +1,7 @@
 """HTML pages of the web view (desktop first, English). They render the same payloads as the JSON API."""
 from __future__ import annotations
 
+import hashlib
 from functools import lru_cache
 from pathlib import Path
 
@@ -108,15 +109,24 @@ def _plotly_js() -> bytes:
     return get_plotlyjs().encode("utf-8")
 
 
+STATIC_TYPES = {"plotly.min.js": "application/javascript", "charts.js": "application/javascript",
+                "app.css": "text/css"}
+
+
+def app_css_version() -> str:
+    """A short hash of app.css: a changed stylesheet gets a new URL, so browsers do not keep the old copy."""
+    return hashlib.sha256((STATIC_DIR / "app.css").read_bytes()).hexdigest()[:12]
+
+
+templates.env.globals["app_css_version"] = app_css_version
+
+
 @router.get("/static/{name}")
 def static_file(name: str):
-    if name == "plotly.min.js":
-        body = _plotly_js()
-    elif name == "charts.js":
-        body = (STATIC_DIR / "charts.js").read_bytes()
-    else:
+    if name not in STATIC_TYPES:
         raise HTTPException(status_code=404)
-    return Response(body, media_type="application/javascript",
+    body = _plotly_js() if name == "plotly.min.js" else (STATIC_DIR / name).read_bytes()
+    return Response(body, media_type=STATIC_TYPES[name],
                     headers={"Cache-Control": "public, max-age=86400"})
 
 

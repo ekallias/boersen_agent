@@ -1,4 +1,7 @@
-"""Web view styling (#29): the daily brief's colours, fonts, badges and layout; fonts served by the web view itself."""
+"""Web view styling (#29, #72): the daily brief's colours, fonts and layout; fonts and stylesheet served by the web view.
+
+#72 moved the CSS out of base.html into static/app.css. Tests read the served file, not an inline block."""
+import hashlib
 import re
 import unittest
 from pathlib import Path
@@ -11,22 +14,30 @@ from tests import web_support as ws
 from tests.test_api import ApiTestCase
 
 WEB = Path(__file__).resolve().parents[1] / "boersen_agent" / "web"
+APP_CSS = WEB / "static" / "app.css"
 OLD_COLOURS = ["#f6f6f3", "#1d1d1b", "#e2e2de", "#666", "#a11d1d", "#8a5a00", "#17703a"]
-SAND, SAND_TEXT = "#F1DFB8", "#5E3C00"  # the brief's badge colours for calls other than SELL (brief.action_row)
+AMBER_INK = "#5E3C00"  # amber text (the web view's amber ink, WCAG AA on paper)
+ALLOWED_COLOURS = {c.lower() for c in [brief.PAPER, brief.INK, brief.MUTED, brief.RULE, brief.TRACK,
+                                       brief.BODY, brief.NAVY, brief.RED, brief.AMBER, brief.GREEN,
+                                       brief.STOP_GREY, AMBER_INK, "#FFFFFF"]}
 BADGED_ACTIONS = ["REDUCE", "REVIEW", "WATCH", "BUY", "ADD"]
 
 
-def style_of(html: str) -> str:
-    return re.search(r"<style>(.*?)</style>", html, re.S).group(1)
-
-
 def rules_for(css: str, selector: str) -> str:
-    """The declarations of every rule that lists `selector` exactly (among comma-separated selectors)."""
+    """The declarations of every rule that lists `selector` exactly (among comma-separated selectors).
+    Comments are removed first, so a comment above a rule is not read as part of its selector."""
     bodies = []
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
     for selectors, body in re.findall(r"([^{}]+)\{([^}]*)\}", css):
         if selector in [s.strip() for s in selectors.split(",")]:
             bodies.append(body)
     return " ".join(bodies)
+
+
+def variable(css: str, name: str) -> str:
+    """The value of a custom property in :root, for example variable(css, "red") -> "#B3261E"."""
+    found = re.search(rf"--{name}:\s*([^;]+);", css)
+    return found.group(1).strip() if found else ""
 
 
 class StyleTestCase(ApiTestCase):
@@ -43,7 +54,36 @@ class StyleTestCase(ApiTestCase):
         return self.client.get(path).text
 
     def css(self) -> str:
-        return style_of(self.html("/positions"))
+        return self.client.get("/static/app.css").text
+
+
+class StylesheetServeTests(StyleTestCase):
+    def test_app_css_is_served_as_css_without_a_session(self):
+        fresh = TestClient(ws.make_app(self.root))
+        r = fresh.get("/static/app.css")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.headers["content-type"].startswith("text/css"), r.headers["content-type"])
+        self.assertIn(":root", r.text)
+
+    def test_every_page_links_the_stylesheet_and_has_no_inline_style_block(self):
+        fresh = TestClient(ws.make_app(self.root))
+        checks = [(path, self.client) for path in self.pages.values()]
+        checks += [("/login", fresh), ("/daily/1999-01-01", self.client)]
+        for path, client in checks:
+            with self.subTest(path=path):
+                r = client.get(path)
+                self.assertRegex(r.text, r'<link rel="stylesheet" href="/static/app\.css\?v=[0-9a-f]{12}">')
+                self.assertNotIn("<style", r.text)
+        self.assertEqual(self.client.get("/daily/1999-01-01").status_code, 404)
+
+    def test_the_link_version_is_a_hash_of_the_file(self):
+        digest = hashlib.sha256(APP_CSS.read_bytes()).hexdigest()[:12]
+        self.assertIn(f"/static/app.css?v={digest}", self.html("/login"))
+
+    def test_fonts_are_declared_in_the_stylesheet(self):
+        css = self.css()
+        self.assertIn("/static/fonts/fraunces-500-600.woff2", css)
+        self.assertIn("/static/fonts/inter-400-600.woff2", css)
 
 
 class ColourTests(StyleTestCase):
@@ -51,6 +91,21 @@ class ColourTests(StyleTestCase):
         css = self.css().lower()
         for name in ["PAPER", "INK", "MUTED", "RULE", "BODY", "NAVY", "RED", "AMBER", "GREEN"]:
             self.assertIn(getattr(brief, name).lower(), css, name)
+
+    def test_palette_variables_are_the_brief_colours(self):
+        css = self.css()
+        expected = {"paper": brief.PAPER, "ink": brief.INK, "muted": brief.MUTED, "rule": brief.RULE,
+                    "body": brief.BODY, "link": brief.NAVY, "red": brief.RED, "green": brief.GREEN,
+                    "amber": brief.AMBER, "amber-ink": AMBER_INK}
+        for name, colour in expected.items():
+            with self.subTest(variable=name):
+                self.assertEqual(variable(css, name).lower(), colour.lower())
+        self.assertEqual(variable(css, "hover"), "rgba(20, 23, 28, .04)")  # ink at 4 %
+
+    def test_no_colour_outside_the_palette(self):
+        for colour in re.findall(r"#[0-9A-Fa-f]{6}\b", self.css()):
+            with self.subTest(colour=colour):
+                self.assertIn(colour.lower(), ALLOWED_COLOURS)
 
     def test_old_web_colours_are_gone_from_templates_script_and_pages(self):
         sources = [p.read_text(encoding="utf-8") for p in (WEB / "templates").glob("*.html")]
@@ -78,31 +133,42 @@ class ColourTests(StyleTestCase):
 
 
 class BadgeTests(StyleTestCase):
-    def test_sell_badge_is_red_with_white_text(self):
-        rule = rules_for(self.css(), ".badge.SELL")
-        self.assertIn(f"background: {brief.RED}", rule)
-        self.assertIn("color: #FFFFFF", rule)
-
-    def test_other_badged_calls_are_sand(self):
+    def test_sell_badge_is_the_only_solid_one_red_with_white_text(self):
         css = self.css()
-        for action in BADGED_ACTIONS:
+        rule = rules_for(css, ".badge.SELL")
+        self.assertIn("background: var(--red)", rule)
+        self.assertIn("color: #FFFFFF", rule)
+        for action in BADGED_ACTIONS + ["HOLD"]:
+            with self.subTest(action=action):
+                self.assertIn("background: transparent", rules_for(css, f".badge.{action}"))
+
+    def test_badge_colours_follow_the_plan(self):
+        css = self.css()
+        for action in ["REDUCE", "REVIEW", "WATCH"]:
             with self.subTest(action=action):
                 rule = rules_for(css, f".badge.{action}")
-                self.assertIn(f"background: {SAND}", rule)
-                self.assertIn(f"color: {SAND_TEXT}", rule)
+                self.assertIn("border-color: var(--amber)", rule)
+                self.assertIn("color: var(--amber-ink)", rule)
+        for action in ["BUY", "ADD"]:
+            with self.subTest(action=action):
+                rule = rules_for(css, f".badge.{action}")
+                self.assertIn("border-color: var(--green)", rule)
+                self.assertIn("color: var(--green)", rule)
+        hold = rules_for(css, ".badge.HOLD")
+        self.assertIn("border-color: var(--rule)", hold)
+        self.assertIn("color: var(--muted)", hold)
 
-    def test_badges_are_uppercase_12px_semibold_and_spaced(self):
+    def test_badges_are_centred_at_least_72_px_wide_11_px_uppercase_semibold(self):
         rule = rules_for(self.css(), ".badge")
-        for declaration in ["font-size: 12px", "font-weight: 600", "letter-spacing: .1em",
-                            "text-transform: uppercase"]:
+        for declaration in ["min-width: 72px", "text-align: center", "font-size: 11px", "font-weight: 600",
+                            "letter-spacing: .1em", "text-transform: uppercase"]:
             self.assertIn(declaration, rule)
 
-    def test_hold_and_empty_action_are_plain_text(self):
+    def test_hold_is_a_badge_and_empty_action_is_plain_text(self):
         env = Environment(loader=FileSystemLoader(str(WEB / "templates")), autoescape=True)
         out = env.from_string('{% from "_badges.html" import badge %}'
                               '[{{ badge("HOLD") }}][{{ badge("") }}][{{ badge("sell") }}]').render()
-        self.assertEqual(out, '[HOLD][][<span class="badge SELL">sell</span>]')
-        self.assertNotIn(".badge.HOLD", self.css())
+        self.assertEqual(out, '[<span class="badge HOLD">HOLD</span>][][<span class="badge SELL">sell</span>]')
 
     def test_pages_render_the_call_as_a_badge(self):
         self.assertIn('<span class="badge SELL">SELL</span>', self.html(f"/daily/{ws.DAILY_DATE}"))
@@ -119,44 +185,98 @@ class LayoutTests(StyleTestCase):
 
     def test_page_head_and_section_titles_have_ink_rules(self):
         css = self.css()
-        self.assertIn(f"border-bottom: 2px solid {brief.INK}", rules_for(css, "h1"))
-        self.assertIn(f"border-bottom: 2px solid {brief.INK}", rules_for(css, "h2"))
+        self.assertIn("border-bottom: 2px solid var(--ink)", rules_for(css, "h1"))
+        self.assertIn("border-bottom: 2px solid var(--ink)", rules_for(css, "h2"))
         eyebrow = rules_for(css, ".eyebrow")
         for declaration in ["font-size: 11px", "font-weight: 600", "letter-spacing: .14em",
                             "text-transform: uppercase"]:
             self.assertIn(declaration, eyebrow)
         self.assertIn('<p class="eyebrow">Portfolio</p>', self.html("/positions"))
 
+    def test_headings_are_34_px_and_28_px_on_phone(self):
+        css = self.css()
+        self.assertIn("font-size: 34px", rules_for(css, "h1"))
+        self.assertIn("h1 { font-size: 28px; }", css)
+
+    def test_content_is_1100_px_with_24_px_sides_and_16_px_on_phone(self):
+        css = self.css()
+        self.assertIn("max-width: 1100px", rules_for(css, "main"))
+        self.assertIn("padding: 24px 24px 48px", rules_for(css, "main"))
+        self.assertIn("@media (max-width: 640px)", css)
+        self.assertIn("main { padding: 24px 16px 48px; }", css)
+
     def test_tables_follow_the_brief_label_style(self):
         css = self.css()
         head = rules_for(css, "th")
         for declaration in ["text-transform: uppercase", "letter-spacing: .1em", "font-weight: 600",
-                            f"border-bottom: 1px solid {brief.INK}"]:
+                            "border-bottom: 1px solid var(--ink)"]:
             self.assertIn(declaration, head)
-        self.assertIn(f"border-bottom: 1px solid {brief.RULE}", rules_for(css, "td"))
+        self.assertIn("border-bottom: 1px solid var(--rule)", rules_for(css, "td"))
         self.assertIn("font-variant-numeric: tabular-nums", rules_for(css, "table"))
         self.assertNotIn("nth-child", css)  # no row striping
 
     def test_key_figures_have_label_serif_value_and_dividers(self):
         css = self.css()
-        self.assertIn(f"border-left: 1px solid {brief.RULE}", rules_for(css, ".fig"))
+        self.assertIn("border-left: 1px solid var(--rule)", rules_for(css, ".fig"))
         self.assertIn(brief.SERIF, rules_for(css, ".fig .value"))
         self.assertIn('<div class="label">Portfolio value</div>', self.html("/"))
 
-    def test_incomplete_note_is_amber(self):
-        self.assertIn(f"color: {brief.AMBER.lower()}", rules_for(self.css().lower(), ".incomplete"))
+    def test_incomplete_note_is_amber_ink_text_with_an_amber_border(self):
+        css = self.css()
+        note = rules_for(css, ".incomplete")
+        self.assertIn("color: var(--amber-ink)", note)
+        self.assertIn("border-left: 3px solid var(--amber)", note)
+        self.assertNotIn("color: var(--amber)", note)  # amber itself is too light for text
 
-    def test_every_page_has_the_stylesheet_and_the_fonts(self):
-        fresh = TestClient(ws.make_app(self.root))
-        checks = [(path, self.client) for path in self.pages.values()]
-        checks += [("/login", fresh), ("/daily/1999-01-01", self.client)]
-        for path, client in checks:
-            with self.subTest(path=path):
-                r = client.get(path)
-                self.assertIn("<style>", r.text)
-                self.assertIn("/static/fonts/fraunces-500-600.woff2", r.text)
-                self.assertIn("/static/fonts/inter-400-600.woff2", r.text)
-        self.assertEqual(self.client.get("/daily/1999-01-01").status_code, 404)
+
+class ComponentTests(StyleTestCase):
+    def test_buttons_and_inputs_are_40_px_high_and_44_px_on_phone(self):
+        css = self.css()
+        self.assertIn("height: 40px", rules_for(css, "button"))
+        self.assertIn("height: 40px", rules_for(css, ".input"))
+        self.assertIn("button, .btn-primary, .btn-secondary, input, select, .input { height: 44px; }", css)
+
+    def test_primary_and_secondary_buttons_with_hover_and_disabled(self):
+        css = self.css()
+        self.assertIn("background: var(--ink)", rules_for(css, ".btn-primary"))
+        self.assertIn("border: 1px solid var(--ink)", rules_for(css, "button"))
+        self.assertIn("background: var(--hover)", rules_for(css, ".btn-secondary:hover"))
+        self.assertIn("opacity: .4", rules_for(css, "button:disabled"))
+        self.assertIn("opacity: .4", rules_for(css, ".btn-primary:disabled"))
+
+    def test_inputs_have_hover_focus_error_suffix_and_select(self):
+        css = self.css()
+        self.assertIn("background: var(--hover)", rules_for(css, ".input:hover"))
+        self.assertIn("border-color: var(--link)", rules_for(css, ".input:focus"))
+        self.assertIn("border-color: var(--red)", rules_for(css, ".input.error"))
+        self.assertIn(".input-suffix", css)
+        self.assertIn("input, select, .input {", css)  # the select shares the input rule
+
+    def test_notices_stale_error_and_ok(self):
+        css = self.css()
+        self.assertIn("border-left: 3px solid var(--rule)", rules_for(css, ".notice"))
+        self.assertIn("border-left-color: var(--amber)", rules_for(css, ".notice.stale"))
+        self.assertIn("color: var(--amber-ink)", rules_for(css, ".notice.stale"))
+        self.assertIn("border-left-color: var(--red)", rules_for(css, ".notice.error"))
+        self.assertIn("border-left-color: var(--green)", rules_for(css, ".notice.ok"))
+
+    def test_empty_state_is_a_dashed_box_with_a_title(self):
+        css = self.css()
+        self.assertIn("border: 1px dashed var(--rule)", rules_for(css, ".empty"))
+        self.assertIn(brief.SERIF, rules_for(css, ".empty .title"))
+
+    def test_not_found_page_uses_the_empty_state(self):
+        html = self.client.get("/daily/1999-01-01").text
+        self.assertIn('<div class="empty">', html)
+        self.assertIn('<p class="title">Not found</p>', html)
+
+    def test_focus_outline_on_every_link_button_and_input(self):
+        css = self.css()
+        for selector in ["a:focus-visible", "button:focus-visible", "input:focus-visible", "select:focus-visible"]:
+            with self.subTest(selector=selector):
+                rule = rules_for(css, selector)
+                self.assertIn("outline: 2px solid var(--link)", rule)
+                self.assertIn("outline-offset: 2px", rule)
 
 
 class FontFileTests(StyleTestCase):

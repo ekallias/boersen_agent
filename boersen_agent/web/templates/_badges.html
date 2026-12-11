@@ -1,2 +1,2 @@
-{# Action badges as in the daily brief: SELL is a red badge, the other badged calls a sand one; HOLD and no call are plain text. #}
-{% macro badge(action) %}{% if action %}{% if action|upper == "HOLD" %}{{ action }}{% else %}<span class="badge {{ action|upper }}">{{ action }}</span>{% endif %}{% endif %}{% endmacro %}
+{# Action badges (#72). Each call is a badge in its own colour: SELL solid red; REDUCE, REVIEW, WATCH amber; BUY and ADD green; HOLD rule colour. No call is plain text. #}
+{% macro badge(action) %}{% if action %}<span class="badge {{ action|upper }}">{{ action }}</span>{% endif %}{% endmacro %}

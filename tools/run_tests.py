@@ -79,16 +79,23 @@ def make_result_class(times):
     return TimedResult
 
 
-def run_cases(cases, verbosity=1):
+def run_cases(cases, verbosity=1, stream=None):
     times = {}
-    runner = unittest.TextTestRunner(verbosity=verbosity, resultclass=make_result_class(times))
+    runner = unittest.TextTestRunner(stream=stream, verbosity=verbosity, resultclass=make_result_class(times))
     start = time.monotonic()
     result = runner.run(unittest.TestSuite(cases))
+    # A class whose setUpClass raises SkipTest is reported by unittest as one entry, "setUpClass (module.Class)".
+    # Its tests never start, so testsRun does not count them: count them here as skipped, so that
+    # ran + skipped covers every selected test.
+    skipped_classes = {t.id()[len("setUpClass ("):-1] for t, _ in result.skipped
+                       if not isinstance(t, unittest.TestCase)}
+    class_skipped = [c.id() for c in cases if c.id() not in times
+                     and f"{type(c).__module__}.{type(c).__qualname__}" in skipped_classes]
     return {
-        "ran": result.testsRun,
+        "ran": result.testsRun + len(class_skipped),
         "failures": [t.id() for t, _ in result.failures],
         "errors": [t.id() for t, _ in result.errors],
-        "skipped": [t.id() for t, _ in result.skipped],
+        "skipped": [t.id() for t, _ in result.skipped if isinstance(t, unittest.TestCase)] + class_skipped,
         "times": times,
         "wall": round(time.monotonic() - start, 1),
     }

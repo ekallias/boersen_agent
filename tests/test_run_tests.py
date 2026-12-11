@@ -1,4 +1,5 @@
 """The browser set of tools/run_tests.py: every test module that drives Playwright is in it, and no other (#116)."""
+import io
 import unittest
 from pathlib import Path
 
@@ -51,6 +52,35 @@ class ShardTests(unittest.TestCase):
 
     def test_the_default_job_count_is_at_least_one(self):
         self.assertGreaterEqual(run_tests.default_jobs(), 1)
+
+
+class SetUpClassSkipTests(unittest.TestCase):
+    """A class that skips in setUpClass (no Chromium, say) is counted as skipped, not as lost (#116 review)."""
+
+    def test_the_tests_of_a_class_skipped_in_setUpClass_count_as_skipped(self):
+        # Defined here, not at module level, so the suite's discovery does not run them.
+        class NoBrowser(unittest.TestCase):
+            @classmethod
+            def setUpClass(cls):
+                raise unittest.SkipTest("no Chromium here")
+
+            def test_a(self):
+                pass
+
+            def test_b(self):
+                pass
+
+        class Plain(unittest.TestCase):
+            def test_c(self):
+                pass
+
+        cases = [NoBrowser("test_a"), NoBrowser("test_b"), Plain("test_c")]
+        total = run_tests.run_cases(cases, stream=io.StringIO())
+        self.assertEqual(total["ran"], len(cases))
+        self.assertEqual(total["failures"], [])
+        self.assertEqual(total["errors"], [])
+        self.assertEqual(sorted(total["skipped"]), sorted(c.id() for c in cases[:2]))
+        self.assertEqual(sorted(total["times"]), [cases[2].id()])
 
 
 if __name__ == "__main__":

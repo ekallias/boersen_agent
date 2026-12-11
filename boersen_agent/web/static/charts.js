@@ -32,14 +32,14 @@
   function draw(el) {
     var s = parse(el);
     if (!s || !s.closes || !s.closes.length) { return; }
-    var axis = xAxis(s);
+    var xs = xAxis(s);
     var traces = [{
-      x: axis.x, y: s.closes, mode: "lines", name: "Close", line: { color: NAVY, width: 2 },
+      x: xs.x, y: s.closes, mode: "lines", name: "Close", line: { color: NAVY, width: 2 },
       hovertemplate: "%{y:.2f}<extra>Close</extra>"
     }];
     if (s.stops && s.stops.length === s.closes.length) {
       traces.push({
-        x: axis.x, y: s.stops, mode: "lines", name: "Stop", line: { color: STOP_GREY, width: 1.5, dash: "dash" },
+        x: xs.x, y: s.stops, mode: "lines", name: "Stop", line: { color: STOP_GREY, width: 1.5, dash: "dash" },
         hovertemplate: "%{y:.2f}<extra>Stop</extra>"
       });
     }
@@ -49,7 +49,7 @@
         if (!values || values.length !== s.closes.length) { return; }
         if (values.every(function (v) { return v === null; })) { return; }  // no value yet: no line, no legend entry
         traces.push({
-          x: axis.x, y: values, mode: "lines", name: line.name, connectgaps: false,
+          x: xs.x, y: values, mode: "lines", name: line.name, connectgaps: false,
           line: { color: line.colour, width: 1.4, dash: line.dash },
           hovertemplate: "%{y:.2f}<extra>" + line.name + "</extra>"
         });
@@ -57,7 +57,7 @@
     }
     if (typeof s.today === "number") {
       traces.push({
-        x: [axis.x[axis.x.length - 1]], y: [s.today], mode: "markers", name: "Today",
+        x: [xs.x[xs.x.length - 1]], y: [s.today], mode: "markers", name: "Today",
         marker: { color: PAPER, size: 10, line: { color: NAVY, width: 2 } }, hovertemplate: "%{y:.2f}<extra>Today</extra>"
       });
     }
@@ -67,8 +67,10 @@
       height: 320, margin: { l: 56, r: 20, t: 10, b: 44 }, hovermode: "x unified",
       paper_bgcolor: PAPER, plot_bgcolor: PAPER,
       font: { family: "'Inter', system-ui, sans-serif", color: MUTED, size: 12 },
-      xaxis: { title: axis.title, gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED },
-      yaxis: { title: "Price", gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED },
+      // Titles in the object form (Plotly 3 drops a bare string, #100); automargin keeps them clear of the tick
+      // labels, which at 390 px would otherwise run into them.
+      xaxis: { title: { text: xs.title }, automargin: true, gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED },
+      yaxis: { title: { text: "Price" }, automargin: true, gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED },
       legend: { orientation: "h", x: 0, xanchor: "left", y: 1.02, yanchor: "bottom", font: { color: BODY } }
     }, { responsive: true, displaylogo: false });
   }
@@ -92,7 +94,7 @@
   }
 
   function axis(title, extra) {
-    // Plotly 3 drops a bare string title; the object form renders it (the price charts above keep theirs).
+    // Plotly 3 drops a bare string title; the object form renders it. The price charts in draw() use it too (#100).
     var a = { title: { text: title }, gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED };
     Object.keys(extra || {}).forEach(function (k) { a[k] = extra[k]; });
     return a;

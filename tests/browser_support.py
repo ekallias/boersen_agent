@@ -84,7 +84,7 @@ def seed_stock(root) -> None:
 
 def seed_all(root) -> None:
     """Generated data for every page: the web_support seed, its reports, two stocks, position rows with
-    a total, one price chart, and the three charts of the test issue."""
+    a total, one price chart (daily) and one on the test issue, and the three charts of the test issue."""
     ws.seed(root)
     ws.write_reports(root)
     seed_stock(root)
@@ -93,7 +93,10 @@ def seed_all(root) -> None:
         # Replaces the empty snapshot of ws.seed for the same day: the positions page then has rows.
         store.save_snapshot(ws.DAILY_DATE, POSITION_TOTAL, {"rows": POSITION_ROWS, "equity_share": 0.5})
         store.save_chart_inputs(ws.DAILY_DATE, "daily", [brief_action(CHART_DATES, CHART_AVERAGES)])
-        chart_data.save(store, ws.ISSUE_RUN, f"issue:{ws.ISSUE_KEY}", ws.issue_chart_figs())
+        # The test issue's newsletter pick "Testpick" also gets a price chart on the issue page (#100).
+        pick = dict(brief_action(CHART_DATES, CHART_AVERAGES)["data"], key="name:testpick", name="Testpick")
+        issue_figs = dict(ws.issue_chart_figs(), stock_series=[pick])
+        chart_data.save(store, ws.ISSUE_RUN, f"issue:{ws.ISSUE_KEY}", issue_figs)
     finally:
         store.close()
 

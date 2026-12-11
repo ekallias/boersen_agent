@@ -194,7 +194,7 @@ The signed-in **Trades** pages record a buy or sale and correct a recorded buy. 
 only the review's Save writes, through the same code as the command line. Holdings and cash update at once; positions
 and reports update after the next daily run, and reports already made do not change.
 
-**Install.** In the same virtualenv as the agent: `pip install -r requirements.txt`.
+**Install.** The web view may use its own environment inside the checkout. From the checkout run `python3 -m venv .venv` and then `.venv/bin/pip install -r requirements.txt`. The pipeline's environment is not touched by this.
 
 **Password.** Create the hash once and keep it in the environment file below:
 
@@ -223,8 +223,11 @@ python3 -m boersen_agent.web serve --config config.toml --host 192.168.1.20 --po
 **LAN only.** Do not forward the port on the router and do not publish it. Anyone on the LAN who can reach
 the port can try the password.
 
-**Service.** `deploy/boersen-web.service` is a systemd user unit. Edit its paths first, then copy it to
-`~/.config/systemd/user/` and run `systemctl --user daemon-reload && systemctl --user enable --now boersen-web.service`.
+**Service.** `deploy/boersen-web.service` is a systemd user unit. Its paths are this host's: the checkout
+`/mnt/boersen_agent` (`WorkingDirectory`), the environment `/mnt/boersen_agent/.venv` (`ExecStart`) and the data folder
+`/mnt/boersen_agent/data` (`ReadWritePaths`). On another host, change these three paths to match, with `ReadWritePaths`
+on the data folder from `config.toml`. Then copy the unit to `~/.config/systemd/user/` and run
+`systemctl --user daemon-reload && systemctl --user enable --now boersen-web.service`.
 
 **Backup.**
 

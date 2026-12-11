@@ -6,3 +6,4 @@ symbols.csv
 portfolio.csv
 *.db
 __pycache__/
+.venv/

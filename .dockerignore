@@ -5,3 +5,4 @@ tests/
 config.toml
 portfolio.csv
 __pycache__/
+.venv/

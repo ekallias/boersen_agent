@@ -1,4 +1,4 @@
-"""Web settings file (#68): web-settings.toml in the data folder overrides four settings from config.toml.
+"""Web settings file (#68, #99): web-settings.toml in the data folder overrides settings from config.toml.
 
 Generated data only, in throwaway folders. config.toml is written by the test itself and must never change.
 """
@@ -13,6 +13,7 @@ from boersen_agent import config, settings_override as so
 CONFIG = ('[paths]\ndata_dir = "data"\nreports_dir = "reports"\n'
           '[report]\nlanguage = "en"\nconclusion_page = 5\n'
           '[email]\ndaily_format = "pdf"\n'
+          '[ai]\nmodel = "cfg-fallback"\nmodel_daily = "cfg-daily"\nmodel_issue = "cfg-issue"\n'
           '[brief]\n[[brief.market_items]]\nlabel = "DAX"\nsymbol = "^GDAXI"\nkind = "index"\n')
 
 
@@ -63,6 +64,34 @@ class SettingsFileTests(unittest.TestCase):
         self.assertEqual(c.market_items, [{"label": "EUR/CHF", "symbol": "EURCHF=X", "kind": "fx"}])
         self.assertEqual(c.settings_source["report.language"], "web view")
 
+    def test_model_overrides_apply_to_their_run_type_only(self):
+        self.write_file('[ai]\nmodel_daily = "web-daily"\n')
+        c = self.load()
+        self.assertEqual(c.ai_model_daily, "web-daily")
+        self.assertEqual(c.ai_model_issue, "cfg-issue")
+        self.assertEqual(c.ai_model, "cfg-fallback")
+        self.assertEqual(c.settings_source["ai.model_daily"], "web view")
+        self.assertEqual(c.settings_source["ai.model_issue"], "config.toml")
+
+    def test_model_base_values_are_the_config_toml_values(self):
+        self.write_file('[ai]\nmodel_daily = "web-daily"\n')
+        c = self.load()
+        self.assertEqual(c.settings_base["ai.model_daily"], "cfg-daily")
+        self.assertEqual(config.with_settings(c, {}).ai_model_daily, "cfg-daily")
+
+    def test_reset_of_a_model_without_config_entry_falls_back_to_the_model_key(self):
+        # config.toml names no model_issue: the stored choice has no base value, and a reset
+        # leaves the weekly report on the [ai] model fallback.
+        self.cfg_path.write_text(CONFIG.replace('model_daily = "cfg-daily"\n', '')
+                                 .replace('model_issue = "cfg-issue"\n', ''), encoding="utf-8")
+        self.write_file('[ai]\nmodel_issue = "web-issue"\n')
+        c = self.load()
+        self.assertIsNone(c.settings_base["ai.model_issue"])
+        self.assertEqual(c.ai_model_issue, "web-issue")
+        reset = config.with_settings(c, {})
+        self.assertIsNone(reset.ai_model_issue)
+        self.assertEqual(reset.ai_model, "cfg-fallback")
+
     def test_config_toml_is_never_written(self):
         before = hashlib.sha256(self.cfg_path.read_bytes()).hexdigest()
         self.write_file('[report]\nlanguage = "de"\n')
@@ -95,6 +124,18 @@ class SettingsFileTests(unittest.TestCase):
 
     def test_key_that_belongs_to_config_toml_only_is_rejected(self):
         self.assert_error('[report]\nlanguage = "de"\nlanguage_extra = "x"\n', "report.language_extra")
+
+    def test_another_ai_key_fails_to_load_without_its_value(self):
+        message = self.assert_error('[ai]\nbase_url = "http://SECRET-GATEWAY.example:4000"\n', "ai.base_url")
+        self.assertNotIn("SECRET-GATEWAY", message)
+
+    def test_stored_model_must_be_text_of_at_most_100_characters(self):
+        self.assert_error('[ai]\nmodel_daily = "   "\n', "ai.model_daily")
+        self.assert_error('[ai]\nmodel_issue = "' + "x" * 101 + '"\n', "ai.model_issue")
+
+    def test_stored_model_need_not_be_in_the_list(self):
+        self.write_file('[ai]\nmodel_issue = "claude-no-longer-in-config-1"\n')
+        self.assertEqual(self.load().ai_model_issue, "claude-no-longer-in-config-1")
 
     def test_invalid_language_names_the_key(self):
         self.assert_error('[report]\nlanguage = "fr"\n', "report.language")
@@ -159,6 +200,18 @@ class SettingsFileTests(unittest.TestCase):
         self.assertFalse(self.file.exists())
         self.assertEqual(self.load().report_language, "en")
 
+    def test_model_choices_round_trip_and_keep_the_other_settings(self):
+        so.save(self.file, {"report.language": "de", "ai.model_daily": "claude-sonnet-5-5",
+                            "ai.model_issue": "claude-old-7"})
+        values = so.read(self.file)
+        self.assertEqual(values["ai.model_issue"], "claude-old-7")
+        values.pop("ai.model_daily")
+        so.save(self.file, values)
+        c = self.load()
+        self.assertEqual(c.report_language, "de")
+        self.assertEqual(c.ai_model_issue, "claude-old-7")
+        self.assertEqual(c.ai_model_daily, "cfg-daily")
+
     def test_reset_style_save_keeps_the_other_settings(self):
         so.save(self.file, {"report.language": "de", "email.daily_format": "html"})
         values = so.read(self.file)
@@ -169,6 +222,16 @@ class SettingsFileTests(unittest.TestCase):
         self.assertEqual(c.email_daily_format, "html")
         self.assertEqual(c.settings_source["email.daily_format"], "web view")
         self.assertEqual(c.settings_source["report.language"], "config.toml")
+
+
+class ExampleModelsTests(unittest.TestCase):
+    """The web view offers the models of config.example.toml (#99): the list in code must equal the file's."""
+
+    def test_example_models_in_code_equal_config_example_toml(self):
+        import tomllib
+        example = tomllib.loads((Path(__file__).resolve().parents[1] / "config.example.toml").read_text(encoding="utf-8"))
+        named = {example["ai"][k] for k in ("model", "model_daily", "model_issue") if k in example["ai"]}
+        self.assertEqual(named, set(config.EXAMPLE_AI_MODELS))
 
 
 class ApiContractForSettingsTests(unittest.TestCase):

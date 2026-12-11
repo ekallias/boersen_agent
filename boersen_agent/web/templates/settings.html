@@ -2,8 +2,9 @@
 {% block eyebrow %}Settings{% endblock %}
 {% block content %}
 <h1>Settings</h1>
-<p class="muted">Saving changes only these four settings. They apply from the next daily or weekly run, and reports
-already made do not change. Saving starts no run.</p>
+<p class="muted">Saving the settings in the first form changes only those four settings. The AI models are a separate
+form below. Changes apply from the next daily or weekly run, and reports already made do not change. Saving starts
+no run.</p>
 
 {% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
 {% if errors %}
@@ -52,6 +53,21 @@ already made do not change. Saving starts no run.</p>
   </table></div>
 
   <p><button type="submit" class="btn-primary">Save settings</button></p>
+</form>
+
+<h2>AI model (daily brief and weekly report)</h2>
+<p class="muted">The model changes AI cost and the analysis text. It applies from the next daily or weekly run. Saving
+starts no run and makes no AI call.</p>
+{% if s.ai_note %}<p class="notice" role="note">{{ s.ai_note }}</p>{% endif %}
+<form method="post" action="/settings/models" class="card settings-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% for m in s.models %}
+  <p><label for="{{ m.field }}">{{ m.label }}</label><br>
+  <select class="input" id="{{ m.field }}" name="{{ m.field }}">
+    {% for o in m.options %}<option value="{{ o }}"{% if o == m.selected %} selected{% endif %}>{{ o }}</option>{% endfor %}
+  </select></p>
+  {% endfor %}
+  <p><button type="submit" class="btn-primary">Save models</button></p>
 </form>
 
 <h2>Where each value comes from</h2>

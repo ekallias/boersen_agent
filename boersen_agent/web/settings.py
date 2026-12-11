@@ -1,6 +1,7 @@
-"""The Settings page (#68): the one write besides sign-in. It changes four settings (report language, market
-strip, daily e-mail format, conclusion page) and saves them to web-settings.toml in the data folder.
-config.toml is never written, and nothing is run: the change applies from the next daily or weekly run.
+"""The Settings page (#68, #99): the one write besides sign-in. It changes four settings (report language, market
+strip, daily e-mail format, conclusion page) and the AI model of the daily brief and of the weekly report.
+The choices are saved to web-settings.toml in the data folder. config.toml is never written, and nothing is run:
+a change applies from the next daily or weekly run, and saving makes no AI call.
 """
 from __future__ import annotations
 
@@ -20,11 +21,15 @@ NOTICES = {
     "saved": "Saved. The new values apply from the next daily or weekly run. Reports already made do not change.",
     "reset": "Reset to the config.toml value. It applies from the next daily or weekly run; "
              "reports already made do not change.",
+    "models_saved": "Saved. The model applies from the next daily or weekly run. It changes AI cost and the "
+                    "analysis text. Saving starts no run and makes no AI call.",
 }
+MODEL_FIELDS = {"ai.model_daily": "model_daily", "ai.model_issue": "model_issue"}
 LANGUAGE_NAMES = {"en": "English", "de": "German (Deutsch)"}
 FORMAT_NAMES = {"pdf": "PDF attachment", "html": "HTML in the e-mail body"}
 LABELS = {"report.language": "Report language", "brief.market_items": "Market strip (daily brief)",
-          "email.daily_format": "Daily brief e-mail format", "report.conclusion_page": "Conclusion page"}
+          "email.daily_format": "Daily brief e-mail format", "report.conclusion_page": "Conclusion page",
+          **so.MODEL_LABELS}
 
 
 def _shown(key: str, value) -> str:
@@ -35,6 +40,8 @@ def _shown(key: str, value) -> str:
         return FORMAT_NAMES.get(value, str(value))
     if key == "report.conclusion_page":
         return "off" if value is None else f"page {value}"
+    if key in so.MODEL_KEYS:
+        return str(value)
     return "; ".join(f"{i['label']} ({i['symbol']}, {i['kind']})" for i in value)
 
 
@@ -46,6 +53,33 @@ def _current(cfg) -> dict:
         "report.conclusion_page": "off" if cfg.conclusion_page is None else str(cfg.conclusion_page),
         "brief.market_items": cfg.market_items,
     }
+
+
+def _config_value(cfg, base: dict, key: str):
+    """The config.toml value as a run would use it: a model without its own entry falls back to [ai] model."""
+    if key in so.MODEL_KEYS:
+        return base[key] or cfg.ai_model
+    return base[key]
+
+
+def _model_options(cfg, key: str) -> list[str]:
+    """The models the drop-down offers (#99): those named in config.toml, those in config.example.toml, and the
+    one in effect now. Without duplicates, sorted."""
+    base = config.base_settings(cfg)
+    names = {cfg.ai_model, *(base[k] for k in so.MODEL_KEYS), *config.EXAMPLE_AI_MODELS, current_effective(cfg, key)}
+    return sorted(name for name in names if name)
+
+
+def _ai_note(cfg) -> str | None:
+    if not cfg.ai_enabled:
+        return "AI is off ([ai] enabled = false in config.toml), so the model choice has no effect."
+    if cfg.ai_mode == "handoff":
+        return "Hand-off mode: the model choice has no effect; the analysis is written in the Claude session."
+    return None
+
+
+def _stored(path) -> dict:
+    return so.read(path) if path.exists() else {}
 
 
 def _view(cfg, form: dict | None) -> dict:
@@ -70,15 +104,20 @@ def _view(cfg, form: dict | None) -> dict:
     for key in so.KEYS:
         source = cfg.settings_source.get(key, "config.toml")
         settings.append({"key": key, "label": LABELS[key], "shown": _shown(key, current_effective(cfg, key)),
-                         "source": source, "base": _shown(key, base[key]), "reset": source == "web view"})
-    return {"inputs": inputs, "rows": rows, "settings": settings,
+                         "source": source, "base": _shown(key, _config_value(cfg, base, key)),
+                         "reset": source == "web view"})
+    models = [{"field": MODEL_FIELDS[key], "label": LABELS[key], "selected": current_effective(cfg, key),
+               "options": _model_options(cfg, key)} for key in so.MODEL_KEYS]
+    return {"inputs": inputs, "rows": rows, "settings": settings, "models": models, "ai_note": _ai_note(cfg),
             "languages": list(LANGUAGE_NAMES.items()), "formats": list(FORMAT_NAMES.items()),
             "kinds": sorted(config.MARKET_KINDS)}
 
 
 def current_effective(cfg, key: str):
     return {"report.language": cfg.report_language, "email.daily_format": cfg.email_daily_format,
-            "report.conclusion_page": cfg.conclusion_page, "brief.market_items": cfg.market_items}[key]
+            "report.conclusion_page": cfg.conclusion_page, "brief.market_items": cfg.market_items,
+            "ai.model_daily": cfg.ai_model_daily or cfg.ai_model,
+            "ai.model_issue": cfg.ai_model_issue or cfg.ai_model}[key]
 
 
 def _settings_page(request: Request, cfg, form: dict | None = None, errors: list[str] | None = None,
@@ -133,8 +172,13 @@ async def settings_save(request: Request):
         return _settings_page(request, cfg, form=fields, errors=errors, status=400)
     base = config.base_settings(cfg)
     overrides = {key: value for key, value in values.items() if so.effective(key, value) != base[key]}
+    path = so.path_for(cfg.data_dir)
     try:
-        so.save(so.path_for(cfg.data_dir), overrides)
+        # The model choices are kept as they are: saving these four settings never changes or drops them (#99).
+        overrides.update({k: v for k, v in _stored(path).items() if k in so.MODEL_KEYS})
+        so.save(path, overrides)
+    except so.SettingsError as e:
+        return _settings_page(request, cfg, form=fields, errors=[f"{e.label}: {e.reason}."], status=500)
     except OSError as e:
         log.warning("web settings file could not be written (%s); nothing was changed", type(e).__name__)
         return _settings_page(request, cfg, form=fields,
@@ -170,3 +214,45 @@ async def settings_reset(request: Request):
     request.app.state.cfg = config.with_settings(cfg, current)
     log.info("web setting reset: %s", key)
     return RedirectResponse("/settings?notice=reset", status_code=303)
+
+
+@router.post("/settings/models", response_class=HTMLResponse)
+async def models_save(request: Request):
+    """The AI model drop-downs (#99): each value must be in its list. A value equal to the config.toml value stores
+    nothing. Other settings in the file are kept. Saving starts no run and makes no AI call."""
+    if not pages._authed(request):
+        return RedirectResponse("/login", status_code=303)
+    form = await request.form()
+    fields = {k: v for k, v in form.items() if isinstance(v, str)}
+    cfg = request.app.state.cfg
+    if not _csrf_ok(request, fields.get("csrf")):
+        return _settings_page(request, cfg, errors=[CSRF_MESSAGE], status=400)
+    chosen: dict[str, str] = {}
+    errors: list[str] = []
+    for key in so.MODEL_KEYS:
+        value = fields.get(MODEL_FIELDS[key], "")
+        if value in _model_options(cfg, key):
+            chosen[key] = value
+        else:
+            errors.append(f"{LABELS[key]}: choose one of the models in the list.")
+    if errors:
+        return _settings_page(request, cfg, errors=errors, status=400)
+    path = so.path_for(cfg.data_dir)
+    base = config.base_settings(cfg)
+    try:
+        stored = _stored(path)
+        for key, value in chosen.items():
+            if value == _config_value(cfg, base, key):
+                stored.pop(key, None)  # the config.toml value stores nothing
+            else:
+                stored[key] = value
+        so.save(path, stored)
+    except so.SettingsError as e:
+        return _settings_page(request, cfg, errors=[f"{e.label}: {e.reason}."], status=500)
+    except OSError as e:
+        log.warning("web settings file could not be written (%s); nothing was changed", type(e).__name__)
+        return _settings_page(request, cfg, errors=["The settings file could not be written. Nothing was changed."],
+                              status=500)
+    request.app.state.cfg = config.with_settings(cfg, stored)
+    log.info("web model choice saved: %s", ", ".join(sorted(chosen)))
+    return RedirectResponse("/settings?notice=models_saved", status_code=303)

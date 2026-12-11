@@ -231,6 +231,28 @@ class EditFlowTests(TradeWebBase):
         self.assertIn("9.80 EUR", review.text)
         self.assertNotIn("980.00 EUR", review.text)
 
+    def test_record_save_refuses_a_correction_token_and_keeps_it_usable(self):
+        bid = self.buy_id()
+        version = _field(self.client.get(f"/trades/edit/{bid}").text, "version")
+        review = self.client.post(f"/trades/edit/{bid}/review",
+                                  data={"csrf": self.csrf(f"/trades/edit/{bid}"), "version": version,
+                                        "isin": ISIN, "symbol": "TST.DE", "name": "Testwert", "quantity": "12",
+                                        "price": "5", "currency": "EUR", "fee": "0", "date": "2026-10-01"})
+        token = self.token_from(review)
+        before = self.rows()
+        refused = self.save(token, path="/trades/record/save")  # a correction token sent to the record save
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("correction", refused.text)
+        self.assertIn("nothing was saved", refused.text)
+        self.assertEqual(self.rows(), before)  # no new row, no changed row
+        self.assertEqual(Store.open_existing(self.db).symbol_for_isin(ISIN)["symbol"], "TST.DE")
+        # The refused token is not used up: the correction review still saves once with its own Save button.
+        save = self.client.post(f"/trades/edit/{bid}/save", data={"csrf": self.csrf(), "token": token},
+                                follow_redirects=False)
+        self.assertEqual(save.headers["location"], "/trades?notice=edited")
+        self.assertEqual(len(self.rows()), 1)
+        self.assertEqual(self.rows()[0]["quantity"], 12)
+
     def test_outdated_form_is_refused(self):
         bid = self.buy_id()
         version = _field(self.client.get(f"/trades/edit/{bid}").text, "version")

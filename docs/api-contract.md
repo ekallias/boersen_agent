@@ -147,7 +147,9 @@ checked and shown for review, and only the review's Save writes, once.
   token for 15 minutes; it is kept in memory and is lost on restart.
 - `POST /trades/record/save`: form fields `csrf` and `token`. Writes one trade through `portfolio.record_trade`
   in one write batch, then `303` to `/trades?notice=recorded`. A second save with the same token writes nothing and
-  goes to `/trades?notice=already`.
+  goes to `/trades?notice=already`. A token from a correction review is refused with `400` ("This review is for a
+  correction of a recorded buy, so nothing was saved here"); nothing is written and the token stays usable for the
+  correction's own `POST /trades/edit/{id}/save`.
 - `GET /trades/edit/{id}`: form with the stored values of a recorded buy (ISIN, symbol, name, quantity, price,
   currency, fee, date) and a `version` field that fingerprints the row. Any other row: `303` to
   `/trades?notice=not_editable`.

@@ -23,7 +23,7 @@
   {% endfor %}
 </table></div>
 {% else %}
-<p class="muted">No action cards in this brief.</p>
+<div class="empty"><p class="title">No action cards</p><p>This brief has no action cards.</p></div>
 {% endif %}
 
 {{ price_charts(d.calls, true, linkable) }}
@@ -37,5 +37,5 @@
 </table></div>
 
 <h2>Files</h2>
-{% for f in d.files %}<a class="button" href="{{ f.url }}">{{ f.kind | upper }}</a>{% else %}<p class="muted">No report files for this date.</p>{% endfor %}
+{% for f in d.files %}<a class="button" href="{{ f.url }}">{{ f.kind | upper }}</a>{% else %}<div class="empty"><p class="title">No report files</p><p>No report files for this date.</p></div>{% endfor %}
 {% endblock %}

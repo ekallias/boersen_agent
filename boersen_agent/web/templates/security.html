@@ -22,7 +22,7 @@
 <h2>Rule reasons</h2>
 {% if s.rule_reasons %}
 <ul>{% for r in s.rule_reasons %}<li>{{ r.text | dates_in_text }}</li>{% endfor %}</ul>
-{% else %}<p class="muted">No rule reasons stored for this run.</p>{% endif %}
+{% else %}<div class="empty"><p class="title">No rule reasons</p><p>No rule reasons stored for this run.</p></div>{% endif %}
 
 <h2>Universe</h2>
 {% if s.universe %}
@@ -30,7 +30,7 @@
   <tr><th class="num">RS</th><th class="num">KUV</th><th class="num">KBV</th><th>List</th></tr>
   <tr><td class="num">{{ s.universe.rs | number }}</td><td class="num">{{ s.universe.kuv | number }}</td><td class="num">{{ s.universe.kbv | number }}</td><td>{{ s.universe.list | label }}</td></tr>
 </table></div>
-{% else %}<p class="muted">No universe data stored for this security.</p>{% endif %}
+{% else %}<div class="empty"><p class="title">No universe data</p><p>No RS, KUV or KBV row is stored for this security.</p></div>{% endif %}
 
 <h2>History</h2>
 {% if s.history %}
@@ -38,5 +38,5 @@
   <tr><th>Run</th><th>Scope</th><th>Call</th><th class="num">Confidence</th><th>Rules said</th></tr>
   {% for h in s.history %}<tr><td>{{ h.run_date | date_short }}</td><td>{{ h.scope }}</td><td>{{ badge(h.action) }}{% if h.label %} <span class="muted">{{ h.label }}</span>{% endif %}</td><td class="num">{{ h.confidence | number(0) }}</td><td>{% if h.rules_action %}{{ badge(h.rules_action) }} {{ h.rules_confidence | number(0) }}{% endif %}</td></tr>{% endfor %}
 </table></div>
-{% else %}<p class="muted">No earlier calls.</p>{% endif %}
+{% else %}<div class="empty"><p class="title">No earlier calls</p><p>This security has no calls in earlier runs.</p></div>{% endif %}
 {% endblock %}

@@ -24,7 +24,7 @@
   <tr><th>Security</th><th>Call</th><th>Rules said</th><th class="num">Confidence</th><th>Rationale</th></tr>
   {% for c in i.position_calls %}<tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">rules only</span>{% endif %}</td><td>{{ c.rule_action | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
-{% else %}<p class="muted">No position calls.</p>{% endif %}
+{% else %}<div class="empty"><p class="title">No position calls</p><p>This issue has no calls on your positions.</p></div>{% endif %}
 
 <h2>Newsletter picks</h2>
 {% if i.newsletter_picks %}
@@ -32,7 +32,7 @@
   <tr><th>Security</th><th>Newsletter</th><th>{{ 'Call' if i.rules_only else 'AI call' }}</th><th>Verdict</th><th class="num">Confidence</th><th>Rationale</th></tr>
   {% for c in i.newsletter_picks %}<tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{% if c.newsletter_rec %}{{ badge(c.newsletter_rec) }}{% else %}{{ none | plain }}{% endif %}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">rules only</span>{% endif %}</td><td>{{ c.verdict | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
-{% else %}<p class="muted">No newsletter picks.</p>{% endif %}
+{% else %}<div class="empty"><p class="title">No newsletter picks</p><p>This issue has no picks in the newsletter.</p></div>{% endif %}
 
 <h2>New ideas</h2>
 {% if i.new_ideas %}
@@ -40,7 +40,7 @@
   <tr><th>Security</th><th>Call</th><th class="num">Confidence</th><th>Rationale</th></tr>
   {% for c in i.new_ideas %}<tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">rules only</span>{% endif %}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
-{% else %}<p class="muted">No new ideas.</p>{% endif %}
+{% else %}<div class="empty"><p class="title">No new ideas</p><p>This issue has no new ideas.</p></div>{% endif %}
 
 {% set calls = (i.position_calls or []) + (i.newsletter_picks or []) + (i.new_ideas or []) %}
 {{ issue_charts(cards) }}
@@ -48,5 +48,5 @@
 {% if cards or (calls | selectattr("series") | list) %}{{ chart_scripts() }}{% endif %}
 
 <h2>Files</h2>
-{% for f in i.files %}<a class="button" href="{{ f.url }}">{{ f.kind | upper }}</a>{% else %}<p class="muted">No report files for this issue.</p>{% endfor %}
+{% for f in i.files %}<a class="button" href="{{ f.url }}">{{ f.kind | upper }}</a>{% else %}<div class="empty"><p class="title">No report files</p><p>No report files for this issue.</p></div>{% endfor %}
 {% endblock %}

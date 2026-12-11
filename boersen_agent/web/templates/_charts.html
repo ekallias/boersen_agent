@@ -5,16 +5,28 @@
 <script src="/static/charts.js"></script>
 {% endmacro %}
 
-{# The weekly report's three charts of an issue (issue #66). cards: the charts that have enough data (api.issue_chart_cards). #}
+{# What a chart box shows before it is drawn (#82): "Loading chart…" with JavaScript, "Chart unavailable." without it.
+   charts.js replaces both when it draws, or when drawing fails. #}
+{% macro chart_state() %}
+<p class="chart-state chart-loading">Loading chart…</p>
+<p class="chart-state chart-nojs">Chart unavailable.</p>
+{% endmacro %}
+
+{# The weekly report's three charts of an issue (issue #66). cards: the charts that have enough data (api.issue_chart_cards).
+   Each box has the height its chart is drawn at (charts.js, baseLayout). #}
 {% macro issue_charts(cards) %}
 <h2>Charts</h2>
 {% for c in cards %}
 <div class="card">
   <p><strong>{{ c.title }}</strong></p>
-  <div class="chart" data-chart-kind="{{ c.kind }}" data-chart='{{ c.data | tojson }}'></div>
+  {% set height = {"gesamt": 260, "zins": 280, "scatter": 440}[c.kind] or 320 %}
+  <div class="chart" style="height: {{ height }}px" data-chart-kind="{{ c.kind }}" data-chart='{{ c.data | tojson }}'>{{ chart_state() }}</div>
 </div>
 {% else %}
-<p class="muted">No chart data is stored for this issue.</p>
+<div class="empty">
+  <p class="title">No charts</p>
+  <p>No chart data is stored for this issue.</p>
+</div>
 {% endfor %}
 {% endmacro %}
 
@@ -25,7 +37,7 @@
 {% for c in charted %}
 <div class="card">
   <p><strong>{{ name_link(c.key, c.name, linkable) }}</strong>{% if c.caption %} <span class="muted">{{ c.caption }}</span>{% endif %}</p>
-  <div class="chart" data-series='{{ c.series | tojson }}'></div>
+  <div class="chart" style="height: 320px" data-series='{{ c.series | tojson }}'>{{ chart_state() }}</div>
 </div>
 {% endfor %}
 {% if scripts %}{{ chart_scripts() }}{% endif %}

@@ -424,7 +424,7 @@ class NoOtherValuesTests(SettingsWebBase):
     def test_the_web_view_stays_in_english_after_a_german_save(self):
         self.post("/settings", valid_form(language="de"))
         page = self.client.get("/settings").text
-        self.assertIn('<html lang="en">', page)
+        self.assertIn('<html lang="en"', page)  # the tag may carry the no-js class (#82)
         self.assertIn("Save settings", page)
 
 

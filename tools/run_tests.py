@@ -36,6 +36,7 @@ GIB_PER_WORKER = 1.0
 # source files, so a new browser module cannot silently land in the fast set.
 BROWSER_MODULES = frozenset({
     "tests.test_browser",
+    "tests.test_detail_pages_browser",
     "tests.test_overview_browser",
     "tests.test_positions_browser",
     "tests.test_stale_notice_browser",

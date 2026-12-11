@@ -308,6 +308,62 @@ class AgentEndToEnd(unittest.TestCase):
         result = rebuild_issue_charts(self.cfg, self.store, self.market.provider, "2026-22")
         self.assertGreater(result["items"], 0)
 
+    def add_other_issue_on(self, run_date):
+        """Another issue (2026-24) with suggestions on the same date: the date's one stored analysis may be its own (#103)."""
+        self.store.save_issue(issue(24, "2026-11-23"), None, "2026-11-23T08:00:00")
+        self.store.save_suggestions(run_date, "issue:2026-24", [
+            {"key": "name:anderer", "name": "Anderer AG", "action": "WATCH", "confidence": 50,
+             "isin": None, "symbol": None}])
+
+    def test_rebuild_on_a_shared_date_ignores_the_stored_analysis(self):
+        self.run_agent(FakeAI())  # run 2026-11-05: its analysis and charts are stored
+        scope, run, provider = "issue:2026-22", "2026-11-05", self.market.provider
+        self.assertIn("idea_series", {it["kind"] for it in self.store.chart_inputs(run, scope)})
+        self.add_other_issue_on(run)
+        self.store.save_chart_inputs(run, scope, [])
+        result = rebuild_issue_charts(self.cfg, self.store, provider, "2026-22")
+        self.assertEqual(result["idea_charts"], 0)
+        self.assertNotIn("idea_series", {it["kind"] for it in self.store.chart_inputs(run, scope)})
+        self.assertTrue(any("another issue was analysed on 2026-11-05" in note for note in result["notes"]), result["notes"])
+        self.assertFalse(any("no saved analysis" in note for note in result["notes"]), result["notes"])
+        shared_stock = {it["key"] for it in self.store.chart_inputs(run, scope) if it["kind"] == "stock_series"}
+        # the same charts as a run with no saved analysis at all: the stock labels come from the rules only
+        self.store.db.execute("DELETE FROM suggestions WHERE scope='issue:2026-24'")
+        self.store.db.execute("DELETE FROM analyses WHERE run_date=? AND scope='issue'", (run,))
+        self.store.save_chart_inputs(run, scope, [])
+        rule_only = rebuild_issue_charts(self.cfg, self.store, provider, "2026-22")
+        self.assertIn("no saved analysis", " ".join(rule_only["notes"]))
+        rule_only_stock = {it["key"] for it in self.store.chart_inputs(run, scope) if it["kind"] == "stock_series"}
+        self.assertEqual(shared_stock, rule_only_stock)
+
+    def test_rebuild_on_a_shared_friday_is_refused_and_stores_nothing(self):
+        self.run_agent(FakeAI())
+        scope, friday = "issue:2026-22", "2026-11-06"
+        self.store.db.execute("UPDATE suggestions SET run_date=? WHERE scope=?", (friday, scope))
+        self.store.db.execute("UPDATE analyses SET run_date=? WHERE scope='issue'", (friday,))
+        self.add_other_issue_on(friday)
+        with self.assertRaisesRegex(ValueError, "week may not have closed"):
+            rebuild_issue_charts(self.cfg, self.store, self.market.provider, "2026-22")
+        self.assertEqual(self.store.chart_inputs(friday, scope), [])
+        # without the other issue the stored analysis (and its time) is used, so the same run is rebuilt
+        self.store.db.execute("DELETE FROM suggestions WHERE scope='issue:2026-24'")
+        result = rebuild_issue_charts(self.cfg, self.store, self.market.provider, "2026-22")
+        self.assertGreater(result["items"], 0)
+
+    def test_rebuild_force_on_a_shared_date_never_reduces_the_stored_charts(self):
+        self.run_agent(FakeAI())
+        scope, run, provider = "issue:2026-22", "2026-11-05", self.market.provider
+        # a drawn idea chart, as the run with its own analysis stored it (the fake candidate has no symbol, so none)
+        idea = {"key": "name:kandidat", "name": "Kandidat AG", "closes": [10.0, 10.5], "stops": [9.0, 9.0],
+                "dates": ["2026-10-02", "2026-10-09"], "today": 10.6}
+        self.store.save_chart_inputs(run, scope, self.store.chart_inputs(run, scope)
+                                     + [{"kind": "idea_series", "key": "name:kandidat", "data": idea}])
+        original = self.store.chart_inputs(run, scope)
+        self.add_other_issue_on(run)
+        with self.assertRaisesRegex(ValueError, "would lose"):
+            rebuild_issue_charts(self.cfg, self.store, provider, "2026-22", force=True)
+        self.assertEqual(self.store.chart_inputs(run, scope), original)
+
     def test_cached_market_cannot_reach_the_provider(self):
         market = CachedMarket(self.store, "csv", 3, END, {})
         self.assertIsNone(market.quote("TW.SW"))

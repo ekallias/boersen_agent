@@ -248,6 +248,11 @@ class Store:
     def latest_suggestion_run(self, scope: str) -> str | None:
         return self.db.execute("SELECT MAX(run_date) FROM suggestions WHERE scope=?", (scope,)).fetchone()[0]
 
+    def issue_scopes_on(self, run_date: str) -> list[str]:
+        """The issue scopes that have suggestions on this date. Their analyses share one stored row per date (#87)."""
+        return [r[0] for r in self.db.execute(
+            "SELECT DISTINCT scope FROM suggestions WHERE run_date=? AND scope LIKE 'issue:%'", (run_date,))]
+
     def analysis(self, run_date: str, scope: str) -> dict | None:
         r = self.db.execute("SELECT model, data, created_at FROM analyses WHERE run_date=? AND scope=?",
                             (run_date, scope)).fetchone()

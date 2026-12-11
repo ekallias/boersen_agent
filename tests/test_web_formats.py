@@ -324,9 +324,9 @@ class PageFormatTests(ApiTestCase):
 
     def test_gains_and_losses_keep_colour_and_sign(self):
         gain = self.cell("/positions", "+12.5" + THIN + "%")
-        self.assertEqual(gain, ["num", "up"])
+        self.assertEqual(gain, ["num", "c-pnl", "up"])
         loss = self.cell("/positions", MINUS + "1.0" + THIN + "%")
-        self.assertEqual(loss, ["num", "down"])
+        self.assertEqual(loss, ["num", "c-pnl", "down"])
         self.assertEqual(self.cell("/positions", "0.0" + THIN + "%")[0], "num")
         self.assertNotIn("up", self.cell("/positions", "0.0" + THIN + "%"))
         self.assertNotIn("down", self.cell("/positions", "0.0" + THIN + "%"))

@@ -145,6 +145,10 @@ class PageBrowserTests(BrowserTestCase):
 
 PHONE_WIDTH, PHONE_HEIGHT = 390, 844
 DESKTOP_WIDTH, DESKTOP_HEIGHT = 1280, 800
+# Line boxes of the Sign out label: one rect per line of text, so 1 means the label is on one line.
+LABEL_LINE_BOXES_JS = (
+    "(() => { const b = document.querySelector('header button'); const r = document.createRange();"
+    " r.selectNodeContents(b); return r.getClientRects().length; })()")
 
 
 class DesktopLayoutBrowserTests(BrowserTestCase):
@@ -214,7 +218,10 @@ class PhoneLayoutBrowserTests(BrowserTestCase):
                     self.assertGreaterEqual(button["x"], 0, f"{name}: Sign out starts off screen")
                     self.assertLessEqual(button["x"] + button["width"], PHONE_WIDTH,
                                          f"{name}: Sign out ends off screen")
-                    self.assertLessEqual(button["height"], 44, f"{name}: Sign out is taller than one 44 px line")
+                    self.assertAlmostEqual(button["height"], 44, delta=0.5,
+                                           msg=f"{name}: Sign out is not the 44 px phone button height")
+                    lines = page.evaluate(LABEL_LINE_BOXES_JS)
+                    self.assertEqual(lines, 1, f"{name}: the Sign out label is on {lines} lines")
                 errors = seen["errors"]
                 if name == NOT_FOUND_PAGE[0]:  # the 404 answer of this page is the expected one
                     errors = [e for e in errors if "404" not in e and "Failed to load resource" not in e]

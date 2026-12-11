@@ -103,8 +103,10 @@ class ColourTests(StyleTestCase):
         self.assertEqual(variable(css, "hover"), "rgba(20, 23, 28, .04)")  # ink at 4 %
 
     def test_no_colour_outside_the_palette(self):
-        for colour in re.findall(r"#[0-9A-Fa-f]{6}\b", self.css()):
+        for colour in re.findall(r"#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})\b", self.css()):
             with self.subTest(colour=colour):
+                if len(colour) == 4:  # #abc means #aabbcc
+                    colour = "#" + "".join(c * 2 for c in colour[1:])
                 self.assertIn(colour.lower(), ALLOWED_COLOURS)
 
     def test_old_web_colours_are_gone_from_templates_script_and_pages(self):
@@ -153,7 +155,8 @@ class BadgeTests(StyleTestCase):
             with self.subTest(action=action):
                 rule = rules_for(css, f".badge.{action}")
                 self.assertIn("border-color: var(--green)", rule)
-                self.assertIn("color: var(--green)", rule)
+                # The text colour only: a bare "color:" declaration, not the "border-color:" above.
+                self.assertRegex(rule, r"(?<![\w-])color:\s*var\(--green\)")
         hold = rules_for(css, ".badge.HOLD")
         self.assertIn("border-color: var(--rule)", hold)
         self.assertIn("color: var(--muted)", hold)

@@ -35,6 +35,7 @@ SIGNED_IN_PAGES = [
     ("stocks", "/stocks"),
     ("stock", f"/stocks/{STOCK_ISIN}"),
     ("stock-long-name", f"/stocks/{LONG_ISIN}"),
+    ("settings", "/settings"),  # #132: checked at phone width like the other pages
 ]
 NOT_FOUND_PATH = "/stocks/NOT-A-STOCK"
 # The not-found page answers 404 by design, so it is listed apart from SIGNED_IN_PAGES.

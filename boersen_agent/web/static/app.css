@@ -326,3 +326,33 @@ table.stocks td.c-isin { white-space: nowrap; }
   .whatif-field { width: 100%; }
   .whatif-form > button { width: 100%; }
 }
+
+/* Phone width (issue 132): every link, button, input, select and summary is at least 44 px high, and no page is wider
+   than the screen. A scroll box clips its children, but an absolutely positioned child (the sr-only labels) still
+   widened the page: the box is made the containing block, so it clips them too. Standalone links and the links
+   that fill a table cell get the 44 px height. The positions and stocks rows are tap areas of their own: their
+   link is measured by its row, so they keep their card layout. */
+@media (max-width: 640px) {
+  .table-wrap { position: relative; }
+  .segment a { min-height: 44px; }
+  main p > a:only-child, main p > strong > a:only-child { display: inline-flex; align-items: center; min-height: 44px; }
+  .table-wrap:not(.positions-wrap) > table:not(.stocks) td:has(> a) { padding-top: 0; padding-bottom: 0; }
+  .table-wrap:not(.positions-wrap) > table:not(.stocks) td > a { display: inline-flex; align-items: center;
+    min-height: 44px; }
+  details.all-values summary { box-sizing: border-box; min-height: 44px; padding-top: 12px; padding-bottom: 12px; }
+  /* The Plotly toolbar buttons of the price and weekly charts (charts.js is unchanged). Plotly injects its own
+     height rule for them with the selector .js-plotly-plot .plotly .modebar-btn, so this one is more specific. */
+  main .js-plotly-plot .plotly .modebar-btn { width: 44px; height: 44px; }
+  /* Settings market strip (it holds form fields, so it does not scroll sideways): each row stacks. Its column
+     headers stay for screen readers only; each field keeps its label, shown above the field. */
+  table.market-strip, table.market-strip tbody { display: block; width: 100%; }
+  table.market-strip tr:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+    white-space: nowrap; }
+  table.market-strip tr:not(:first-child) { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 8px;
+    padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  table.market-strip td { display: block; padding: 0; border: 0; min-width: 0; }
+  table.market-strip td:first-child { font-weight: 600; color: var(--ink); }
+  table.market-strip label.sr-only { position: static; display: block; width: auto; height: auto; margin-bottom: 4px;
+    overflow: visible; clip: auto; white-space: normal; font-size: 13px; color: var(--ink); }
+  table.market-strip input, table.market-strip select { width: 100%; }
+}

@@ -23,8 +23,9 @@ would otherwise repeat in every daily report.
 **It is decision support for your own account, not investment advice: it never trades, and
 confidence means strength of evidence, not a probability of gain.**
 
-Python 3.11+, `pip install -r requirements.txt` (anthropic, matplotlib, reportlab), plus
-`pdftotext`/`pdfinfo` (poppler-utils).
+Python 3.11+, `pip install -r requirements.txt` (anthropic, matplotlib, reportlab, weasyprint), plus
+`pdftotext`/`pdfinfo` (poppler-utils) and the system libraries WeasyPrint needs: `libpango-1.0-0`,
+`libpangoft2-1.0-0` and `libharfbuzz-subset0` on Debian/Ubuntu (see the WeasyPrint install guide for other systems).
 
 Deployment guides:
 - **[docs/HOMESERVER.md](docs/HOMESERVER.md):** on your own server, next to LiteLLM, n8n and Open
@@ -72,7 +73,7 @@ everything local; the reports are then rule-based only.
 ## Setup (home server, e.g. the Paperless LXC)
 
 ```bash
-apt install -y poppler-utils python3 python3-pip
+apt install -y poppler-utils libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 python3 python3-pip
 git clone https://github.com/ekallias/boersen_agent.git /opt/boersen-agent
 cd /opt/boersen-agent
 pip install -r requirements.txt
@@ -290,7 +291,8 @@ temporary folder; the browser server takes a free port from the OS, so workers d
 shared out by the seconds recorded in `tools/test_timings.json`; after a change in test time, refresh it with
 `python3 tools/run_tests.py full --jobs 1 --record-timings` and commit the file.
 
-The PDF tests need `pdfinfo` and `pdftotext` from poppler-utils (installed in the Dockerfile). The runner
+The PDF tests need `pdfinfo` and `pdftotext` from poppler-utils, and the WeasyPrint libraries (Pango, listed
+above), all of which are installed in the Dockerfile. The runner
 prints `ran`, `failures`, `errors`, `skipped` and the wall time, and exits 1 on any failure.
 
 ```bash

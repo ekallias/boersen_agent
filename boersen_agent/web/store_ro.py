@@ -233,11 +233,16 @@ class ReadOnlyStore:
         return {r["series"]: r["reason"] for r in self._rows("SELECT series, reason FROM price_status")}
 
     def first_price_date(self, series: str) -> str | None:
+        if not self.has_table("prices"):
+            return None
         r = self._one("SELECT MIN(date) AS d FROM prices WHERE series=?", (series,))
         return r["d"] if r else None
 
     def price_closes(self, series: str) -> list[tuple[str, float]]:
-        """Every stored close of a series as (date, close), oldest first (#160). Read-only."""
+        """Every stored close of a series as (date, close), oldest first (#160). Read-only. [] when the table is missing
+        (an older agent.db)."""
+        if not self.has_table("prices"):
+            return []
         return [(r["date"], r["close"]) for r in
                 self._rows("SELECT date, close FROM prices WHERE series=? AND close IS NOT NULL ORDER BY date",
                            (series,))]
@@ -263,7 +268,9 @@ class PriceFlags:
         """The stored price series of this stock (#160): 'provider:SYMBOL', else 'nosymbol:...'. isin may be any key:
         only an ISIN is used."""
         isin = isin if isin and is_isin(isin) else None
-        symbol, _ = stored_symbol(self.store.db, isin, name)
+        symbol = None
+        if self.store.has_table("symbols") and self.store.has_table("name_symbols"):  # an older agent.db may lack them
+            symbol, _ = stored_symbol(self.store.db, isin, name)
         return (f"{self.provider}:{symbol}" if symbol
                 else f"nosymbol:{isin or 'name:' + name_key(name or '')}")
 

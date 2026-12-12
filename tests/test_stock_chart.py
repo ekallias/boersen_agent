@@ -162,5 +162,32 @@ class StockChartTests(unittest.TestCase):
         self.assertEqual(digest(db_file(self.root)), before)
 
 
+class ChartLabelTests(unittest.TestCase):
+    def test_quotes_and_ampersands_in_the_label_are_escaped(self):
+        svg = pricechart.price_svg([10.0, 11.0], [], w=CHART_W, h=CHART_H, label='Say "Hi" & <Co>')
+        self.assertIn('aria-label="Say &quot;Hi&quot; &amp; &lt;Co&gt;"', svg)
+        self.assertNotIn('aria-label="Say "', svg)  # the quote no longer ends the attribute
+
+
+class OlderDatabaseTests(unittest.TestCase):
+    """An agent.db from before the symbols and prices tables: the stock page still renders, with no chart."""
+
+    def test_stock_page_renders_without_symbol_or_price_tables(self):
+        root = ws.make_root()
+        self.addCleanup(ws.cleanup, root)
+        seed_all(root)
+        db = sqlite3.connect(db_file(root))
+        with db:
+            for table in ("symbols", "name_symbols", "prices"):
+                db.execute(f"DROP TABLE IF EXISTS {table}")
+        db.close()
+        client = TestClient(ws.make_app(root))
+        client.post("/login", data={"password": ws.PASSWORD})
+        r = client.get(f"/stocks/{STOCK_ISIN}")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(NO_HISTORY_EN, r.text)
+        self.assertNotIn(CHART_MARK, r.text)
+
+
 if __name__ == "__main__":
     unittest.main()

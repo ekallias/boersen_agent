@@ -62,7 +62,7 @@ def _mmyy(date_str) -> str:
 
 
 def _esc(s: str) -> str:
-    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
 def price_svg(closes, stops, *, dates=None, today=None, colour=NAVY, w=230, h=54, label="",

@@ -58,9 +58,11 @@ class BrowserTestCase(unittest.TestCase):
         if hasattr(cls, "root"):
             ws.cleanup(cls.root)
 
-    def open_context(self, width=1280, height=800):
-        """A browser context whose requests are recorded; requests to any other host are blocked."""
-        context = self.browser.new_context(viewport={"width": width, "height": height})
+    def open_context(self, width=1280, height=800, touch=False):
+        """A browser context whose requests are recorded; requests to any other host are blocked.
+        touch=True makes it a touch phone: its main pointer is a finger (pointer: coarse)."""
+        context = self.browser.new_context(viewport={"width": width, "height": height},
+                                           has_touch=touch, is_mobile=touch)
         self.addCleanup(context.close)
         seen = {"errors": [], "external": [], "urls": []}
 

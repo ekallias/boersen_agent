@@ -68,14 +68,15 @@ td { text-align: left; padding: 7px 12px 7px 0; border-bottom: 1px solid var(--r
 /* Numbers (#74): right-aligned, header and cells alike, with tabular figures so the digits line up. */
 th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 
-/* Badges: SELL is the only solid one; amber for REDUCE, REVIEW, WATCH; green outline for BUY and ADD;
-   HOLD an outline in the rule colour with muted text. */
+/* Badges: SELL is the only solid one; amber for REDUCE, REVIEW, WATCH; solid green outline for BUY;
+   dashed green outline with green text for ADD (issue 138); HOLD an outline in the rule colour with muted text. */
 .badge { display: inline-block; box-sizing: border-box; min-width: 72px; padding: 2px 9px; border: 1px solid transparent;
   text-align: center; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
   line-height: 1.5; }
 .badge.SELL { background: var(--red); border-color: var(--red); color: #FFFFFF; }
 .badge.REDUCE, .badge.REVIEW, .badge.WATCH { background: transparent; border-color: var(--amber); color: var(--amber-ink); }
-.badge.BUY, .badge.ADD { background: transparent; border-color: var(--green); color: var(--green); }
+.badge.BUY { background: transparent; border-color: var(--green); color: var(--green); }
+.badge.ADD { background: transparent; border-color: var(--green); border-style: dashed; color: var(--green); }
 .badge.HOLD { background: transparent; border-color: var(--rule); color: var(--muted); }
 
 .error { color: var(--red); }

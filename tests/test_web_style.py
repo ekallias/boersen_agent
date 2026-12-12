@@ -157,6 +157,17 @@ class BadgeTests(StyleTestCase):
                 self.assertIn("border-color: var(--green)", rule)
                 # The text colour only: a bare "color:" declaration, not the "border-color:" above.
                 self.assertRegex(rule, r"(?<![\w-])color:\s*var\(--green\)")
+
+    def test_add_has_a_dashed_green_outline_and_buy_a_solid_one(self):
+        # Issue 138: ADD and BUY differ by outline style as well as by word; SELL stays the only filled badge.
+        css = self.css()
+        self.assertIn("border-style: dashed", rules_for(css, ".badge.ADD"))
+        self.assertNotIn("dashed", rules_for(css, ".badge.BUY"))
+        self.assertNotIn("dashed", rules_for(css, ".badge"))
+        self.assertNotIn("solid", rules_for(css, ".badge.ADD"))
+        for action in ["BUY", "ADD"]:
+            with self.subTest(action=action):
+                self.assertIn("background: transparent", rules_for(css, f".badge.{action}"))
         hold = rules_for(css, ".badge.HOLD")
         self.assertIn("border-color: var(--rule)", hold)
         self.assertIn("color: var(--muted)", hold)

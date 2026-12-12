@@ -374,9 +374,7 @@ def security_page(key: str, request: Request, store: ReadOnlyStore = Depends(_st
     data = api.security_payload(store, key)
     if data is None:
         return _missing(request, "security")
-    prices = _prices(request, store)
-    return _page(request, "security.html", data["call"]["name"], s=data, prices=prices,
-                 price_reason=prices.reason(data["call"]["name"], data["call"]["key"]))
+    return _page(request, "security.html", data["call"]["name"], s=data, prices=_prices(request, store))
 
 
 STOCKS_PAGE_SIZE = 50
@@ -434,6 +432,4 @@ def stock_page(key: str, request: Request, store: ReadOnlyStore = Depends(_store
     data = api.stock_payload(store, key)
     if data is None:
         return _missing(request, "stock in the latest issue")
-    prices = _prices(request, store)
-    return _page(request, "stock.html", data["name"], s=data, prices=prices,
-                 price_reason=prices.reason(data["name"], data["isin"] or data["key"]))
+    return _page(request, "stock.html", data["name"], s=data, prices=_prices(request, store))

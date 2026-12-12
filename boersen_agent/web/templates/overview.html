@@ -10,6 +10,25 @@
 {% include "_failed_run.html" %}
 {% if o.as_of %}<p class="muted">Updated {{ o.as_of | date_time }}</p>{% endif %}
 
+{% if o.market_strip %}
+<section class="market-strip" aria-label="{{ o.market_strip.title }}">
+  <p class="market-note muted">{{ o.market_strip.title }}, {{ o.market_strip.note }}</p>
+  {% if o.market_strip.unavailable %}
+  <p class="market-unavailable muted">Quotes unavailable right now.</p>
+  {% else %}
+  <ul class="market-cells">
+    {% for m in o.market_strip["items"] %}
+    <li class="market-cell{% if m.dir == 'up' %} up{% elif m.dir == 'down' %} down{% endif %}{% if loop.last and loop.index is odd %} odd-last{% endif %}">
+      <span class="market-label">{{ m.label }}</span>
+      <span class="market-value">{{ m.value }}</span>
+      <span class="market-chg">{{ m.chg }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}
+
 <div class="figures">
   <div class="fig fig-value">
     <div class="label">Portfolio value</div>

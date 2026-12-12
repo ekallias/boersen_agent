@@ -16,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
 from .. import trading_days
-from . import api, auth, formats, strategy_bars
+from . import api, auth, formats, market_strip, strategy_bars
 from .store_ro import ReadOnlyStore
 
 router = APIRouter()
@@ -115,9 +115,20 @@ def logout_submit():
 def overview_page(request: Request, store: ReadOnlyStore = Depends(_store)):
     if not _authed(request):
         return RedirectResponse("/login", status_code=303)
-    data = _overview_view(api.overview_payload(store, _reports(request)))
+    payload = api.overview_payload(store, _reports(request))
+    data = _overview_view(payload)
+    if payload["daily"] is not None:  # the strip needs a daily run; without one nothing is fetched (#146)
+        data["market_strip"] = _market_strip(request)
     return _page(request, "overview.html", "Overview", o=data, stale=_stale_notice(store),
                  failed=_failed_run_notice(store))
+
+
+def _market_strip(request: Request) -> dict:
+    """The Overview's market strip: fetched on this load from the provider, nothing stored (#146)."""
+    cfg = request.app.state.cfg
+    now = datetime.now(BERLIN)
+    return market_strip.overview_strip(cfg.market_items, market_strip.provider_closes(cfg),
+                                       cfg.report_language, now)
 
 
 # Chart geometry of the value history (viewBox units). Left margin holds the value labels.

@@ -240,6 +240,43 @@ class DesktopLayoutBrowserTests(BrowserTestCase):
                 self.assertEqual(outline, ["solid", "2px", "2px"], selector)
         context.close()
 
+    def test_market_strip_at_1280_px_is_a_table_with_side_by_side_fields_and_visible_headers(self):
+        """#140: after #132 stacked the Settings market strip on phones, at desktop width it stays a normal table:
+        one row per item, with its label, symbol and kind side by side, and the column headers shown."""
+        context, seen = self.open_context(DESKTOP_WIDTH, DESKTOP_HEIGHT)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(self.server.url + "/settings")
+        page.wait_for_load_state("networkidle")
+        strip = page.locator("table.market-strip")
+        self.assertEqual(strip.evaluate("e => getComputedStyle(e).display"), "table")
+        headers = strip.locator("tr").first.locator("th")
+        self.assertEqual(headers.count(), 4, "the header row should show #, Label, Symbol and Kind")
+        for i in range(headers.count()):
+            with self.subTest(header=i):
+                self.assertTrue(headers.nth(i).is_visible(), f"header {i} is not visible")
+        for n in range(1, 7):
+            with self.subTest(row=n):
+                row = strip.locator("tr").nth(n)
+                self.assertEqual(row.evaluate("e => getComputedStyle(e).display"), "table-row")
+                boxes = {}
+                for field in ("label", "symbol", "kind"):
+                    control = row.get_by_label(f"Market item {n} {field}")
+                    self.assertEqual(control.count(), 1, f"{field} is not in row {n}")
+                    boxes[field] = control.bounding_box()
+                    self.assertIsNotNone(boxes[field], f"{field} of row {n} is not shown")
+                label, symbol, kind = boxes["label"], boxes["symbol"], boxes["kind"]
+                self.assertLess(label["x"] + label["width"], symbol["x"], f"row {n}: symbol is not right of label")
+                self.assertLess(symbol["x"] + symbol["width"], kind["x"], f"row {n}: kind is not right of symbol")
+                centre = label["y"] + label["height"] / 2
+                tolerance = max(b["height"] for b in boxes.values()) / 2
+                for field, box in boxes.items():
+                    self.assertLessEqual(abs(box["y"] + box["height"] / 2 - centre), tolerance,
+                                         f"row {n}: {field} is not on the same line as the label")
+        self.assertEqual(seen["errors"], [])
+        context.close()
+
 
 class PhoneLayoutBrowserTests(BrowserTestCase):
     """At phone width (#64) no page is wider than the screen, Sign out is whole and on screen, charts fit,
@@ -684,21 +721,21 @@ class PriceAxisObservationBrowserTests(PriceAxisChecks, BrowserTestCase):
 
 
 TAP_MIN = 44
+# A link inside a sentence of running text (a paragraph or list item with other text beside it) is not exempt by
+# itself. A link that may stay under 44 px is named here by (page path, href), with its page and link in the issue
+# comment. The list is empty.
+TAP_EXEMPT_LINKS = []
 # Every link, button, input, select, summary and textarea that is shown, with its height. A link that is a whole
-# table row (positions, stocks) or a whole attention row is measured by that row. A link inside a sentence of running
-# text (a paragraph or list item with other text beside it) is exempt; the issue comment names any such link.
-SMALL_TARGETS_JS = """() => {
-  const inSentence = (e) => {
-    if (e.tagName !== 'A' || !e.parentElement || !['P', 'LI'].includes(e.parentElement.tagName)) return false;
-    return Array.from(e.parentElement.childNodes).some(n => n !== e && n.nodeType === 3 && n.textContent.trim() !== '');
-  };
+# table row (positions, stocks) or a whole attention row is measured by that row. The details blocks are opened first
+# (open_details), so the links inside a closed block are measured too. A link on TAP_EXEMPT_LINKS is skipped.
+SMALL_TARGETS_JS = """(exempt) => {
   const small = [];
   for (const e of document.querySelectorAll('a, button, input, select, summary, textarea')) {
     if (e.classList.contains('sr-only') || getComputedStyle(e).visibility === 'hidden') continue;
     const target = e.closest('table.positions tr, table.stocks tr, a.attn') || e;
     const r = target.getBoundingClientRect();
-    if (r.width === 0 && r.height === 0) continue;  // not shown (a closed details, a hidden field)
-    if (inSentence(e)) continue;
+    if (r.width === 0 && r.height === 0) continue;  // not shown (a hidden field)
+    if (e.tagName === 'A' && exempt.some(([path, href]) => path === location.pathname && href === e.getAttribute('href'))) continue;
     if (r.height < 44) {
       small.push({tag: e.tagName, name: (e.innerText || e.value || e.getAttribute('aria-label') || e.id || '').trim().slice(0, 40),
                   height: Math.round(r.height * 10) / 10});
@@ -708,15 +745,21 @@ SMALL_TARGETS_JS = """() => {
 }"""
 
 
+def open_details(page):
+    """Opens every details block on the page, so that what is inside a closed block is shown, sized and measured (#140)."""
+    page.evaluate("document.querySelectorAll('details').forEach(d => { d.open = true; })")
+
+
 class PhoneTapTargetBrowserTests(BrowserTestCase):
     """#132: at phone width no page, Settings included, is wider than the screen, and every link, button, input,
     select and summary is at least 44 px high. The Settings market strip holds form fields, so its rows stack
     and it has no inner scroll; a read-only table may scroll inside its own box."""
 
     def check_page(self, page, name):
+        open_details(page)
         width = page.evaluate("document.documentElement.scrollWidth")
         self.assertLessEqual(width, PHONE_WIDTH, f"{name}: the page is {width} px wide")
-        small = page.evaluate(SMALL_TARGETS_JS)
+        small = page.evaluate(SMALL_TARGETS_JS, TAP_EXEMPT_LINKS)
         self.assertEqual(small, [], f"{name}: tap targets under {TAP_MIN} px")
 
     def test_every_page_fits_the_phone_width_and_has_44_px_tap_targets(self):

@@ -110,8 +110,11 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .attention li { border-bottom: 1px solid var(--rule); }
 .attn { display: grid; grid-template-columns: 84px minmax(0, 1.3fr) minmax(0, 1.3fr) 170px minmax(0, 1.2fr);
   column-gap: 16px; row-gap: 4px; align-items: center; padding: 10px 4px 10px 0; color: var(--ink);
-  text-decoration: none; font-size: 14px; }
+  text-decoration: none; font-size: 14px; position: relative; }
 .attn:hover { background: var(--hover); }
+/* The name link covers the whole row (a stretched link), so a tap anywhere on the row opens the security page;
+   the price-data icon is above it (.price-flag, z-index 1) and stays tappable. */
+.attn-link::after { content: ""; position: absolute; inset: 0; }
 .attn-name { font-weight: 600; }
 .attn-price, .attn-dist { font-variant-numeric: tabular-nums; }
 .attn-conf { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
@@ -187,7 +190,6 @@ input:focus, select:focus, .input:focus { border-color: var(--link); }
 .price-flag summary::-webkit-details-marker { display: none; }
 .price-flag summary:focus-visible { outline: 2px solid var(--amber-ink); outline-offset: 2px; }
 .price-flag-reason { display: block; margin-top: 4px; font-size: 13px; color: var(--amber-ink); max-width: 36ch; }
-.price-flag-static { display: inline-flex; align-items: center; margin-left: 4px; padding: 2px; color: var(--amber-ink); vertical-align: middle; }
 .price-flag-icon { display: block; }
 .price-flag-line { margin: 4px 0 16px; font-size: 14px; color: var(--amber-ink); }
 .price-flag-line .price-flag { margin-left: 0; }

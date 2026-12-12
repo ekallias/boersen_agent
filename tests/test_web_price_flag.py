@@ -173,6 +173,18 @@ class FlagPageTests(unittest.TestCase):
     def test_overview(self):
         self.assert_all_cases(self.get("/"))
 
+    def test_overview_flag_is_a_summary_beside_the_name_link(self):
+        """#155 review B1: the overview row is a list row, not a link, so the flagged name keeps its link and the
+        icon is a <details> with the reason in its <summary>, outside the link."""
+        html = self.get("/")
+        a = BY_CASE["A"]
+        text = i18n.price_reason(EXPECTED["A"])
+        link = re.escape(f'<a class="attn-link" href="/securities/{a["isin"]}">{a["name"]}</a>')
+        summary = (r'<details class="price-flag"><summary title="' + re.escape(text) + r'">.*?<span class="sr-only">'
+                   + re.escape(f'{i18n._("Price data:")} {text}') + "</span></summary>")
+        self.assertRegex(html, link + summary)
+        self.assertNotRegex(html, r'<a class="attn-link"[^>]*>(?:(?!</a>).)*<details')  # the icon is not in the link
+
     def test_daily_page(self):
         self.assert_all_cases(self.get(f"/daily/{ws.DAILY_DATE}"))
 

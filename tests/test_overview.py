@@ -138,7 +138,7 @@ THIN = " "
 
 def row_of(html: str, name: str) -> str:
     """The HTML of one attention row (its <li>) by security name."""
-    return next(part for part in html.split("<li>") if f">{name}</span>" in part)
+    return next(part for part in html.split("<li>") if f">{name}</a>" in part)
 
 
 class OverviewPageTests(OverviewDataCase):
@@ -177,13 +177,13 @@ class OverviewPageTests(OverviewDataCase):
         self.seed_full()
         html = self.page()
         names = [name for name in ("Alpha", "Delta", "Epsilon", "Gamma", "Beta")]
-        positions = [html.index(f">{n}</span>") for n in names]
+        positions = [html.index(f">{n}</a>") for n in names]
         self.assertEqual(positions, sorted(positions))
 
     def test_each_attention_row_is_one_link_to_its_security(self):
         self.seed_full()
         html = self.page()
-        self.assertEqual(html.count('class="attn" href="/securities/'), len(CALLS))
+        self.assertEqual(html.count('class="attn-link" href="/securities/'), len(CALLS))
         self.assertIn('href="/securities/A"', row_of(html, "Alpha"))
 
     def test_row_shows_price_and_stop_or_no_live_price(self):

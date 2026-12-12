@@ -36,7 +36,7 @@ UNFLAGGED = {"D", "F"}
 # A name that follows the stock name in the HTML when the flag is right after it: the flag sits after the name's
 # link, its closing tags, or (on a heading) on its own line.
 FLAG_FOLLOWS = (r"(?:\s*</(?:a|strong|span|h1|h2)>)*\s*(?:<div class=\"price-flag-line\">\s*)?"
-                r"<(?:details class=\"price-flag\"|span class=\"price-flag-static\")")
+                r"<details class=\"price-flag\"")
 
 
 def today() -> date:

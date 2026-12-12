@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_badges.html" import badge %}
-{% from "_flag.html" import price_flag_static %}
+{% from "_flag.html" import price_flag %}
 {% block eyebrow %}{% if o.daily %}{{ o.daily.run_date | date_long }}{% else %}Börsen Agent{% endif %}{% endblock %}
 {% block content %}
 {% set daily = o.daily %}
@@ -78,14 +78,14 @@
 <ul class="attention">
   {% for a in o.attention %}
   <li>
-    <a class="attn" href="/securities/{{ a.key }}">
+    <div class="attn">
       <span class="attn-call">{{ badge(a.action) }}</span>
-      <span class="attn-name">{{ a.name }}{{ price_flag_static(prices.reason(a.name, a.key)) }}</span>
+      <span class="attn-name"><a class="attn-link" href="/securities/{{ a.key }}">{{ a.name }}</a>{{ price_flag(prices.reason(a.name, a.key)) }}</span>
       <span class="attn-price">{% if a.price is none %}{{ _("No live price") }}{% else %}{{ _("Price") }} {{ a.price | number(2) }} · {{ _("Stop") }} {{ a.stop | number(2) }}{% endif %}</span>
       <span class="attn-conf"><span class="conf-num">{{ a.confidence | number(0) }}</span><progress class="conf-bar" max="100" value="{{ a.confidence or 0 }}" aria-hidden="true"></progress></span>
       {% set zone = a.dist_to_stop_pct | stop_zone %}
       <span class="attn-dist{% if zone %} stop-{{ zone }}{% endif %}">{% if zone == "near" %}{{ _("Near") }} · {% elif zone == "caution" %}{{ _("Caution") }} · {% endif %}{{ a.dist_to_stop_pct | pct }}{% if a.dist_to_stop_pct is not none %} {{ _("to stop") }}{% endif %}</span>
-    </a>
+    </div>
   </li>
   {% endfor %}
 </ul>

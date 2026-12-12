@@ -43,6 +43,38 @@ class PriceFlagBrowserTests(BrowserTestCase):
         self.assertEqual(reason.inner_text().strip(), REASON)
         self.assertEqual(seen["errors"], [])
 
+    def test_tapping_the_icon_on_the_overview_shows_the_reason_and_stays_on_the_page(self):
+        """#155 review B1: an overview row is a list row. Its icon is a tap target and tapping it does not follow
+        the row's link."""
+        context, page, seen = self.open("/")
+        row = page.locator(".attn", has=page.locator("a.attn-link", has_text=STOCK["name"]))
+        reason = row.locator(".price-flag-reason")
+        self.assertEqual(row.locator("details.price-flag").count(), 1, "the flagged row has no icon")
+        self.assertFalse(reason.is_visible(), "the reason is shown before the icon is tapped")
+
+        summary = row.locator("details.price-flag > summary")
+        summary.scroll_into_view_if_needed()
+        icon = summary.bounding_box()
+        cdp = context.new_cdp_session(page)
+        tap(page, cdp, (icon["x"] + icon["width"] / 2, icon["y"] + icon["height"] / 2))
+
+        self.assertEqual(page.url, self.server.url + "/", "the tap followed the row's link instead of the icon")
+        self.assertTrue(reason.is_visible(), "the reason is not shown after the tap")
+        self.assertEqual(reason.inner_text().strip(), REASON)
+        self.assertEqual(seen["errors"], [])
+
+    def test_the_rest_of_an_overview_row_still_opens_the_security_page(self):
+        context, page, seen = self.open("/")
+        row = page.locator(".attn", has=page.locator("a.attn-link", has_text=STOCK["name"]))
+        # The name link covers the row (a stretched link), so a tap on the price text lands on that link.
+        price = row.locator(".attn-price")
+        price.scroll_into_view_if_needed()
+        box = price.bounding_box()
+        cdp = context.new_cdp_session(page)
+        tap(page, cdp, (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2))
+        page.wait_for_url("**/securities/**")
+        self.assertEqual(seen["errors"], [])
+
     def test_the_stock_page_shows_the_reason_line_without_a_tap(self):
         context, page, seen = self.open(f"/stocks/{STOCK['isin']}")
         line = page.locator("div.price-flag-line")

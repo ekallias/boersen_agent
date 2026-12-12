@@ -707,3 +707,29 @@ class UnknownStopDistance(unittest.TestCase):
         page = client.get("/daily/2026-11-05")
         self.assertEqual(page.status_code, 200)
         self.assertIn("Price charts", page.text)
+
+
+class MarketBackfillTests(AgentFixture):
+    """The full-history backfill (#154) starts at Market.start even when prices are stored; the daily refresh
+    stays forward-only (unchanged)."""
+
+    def test_backfill_starts_at_market_start_even_with_stored_prices(self):
+        write_csv(self.cfg.data_dir / "csv", "LONG", back_series(1000, lambda i: 50 + i * 0.01))
+        self.store.save_prices("csv:LONG", back_series(30, lambda i: 60.0), END.isoformat())
+        with mock.patch.object(self.market.provider, "history", wraps=self.market.provider.history) as h:
+            self.assertEqual(self.market.backfill("LONG"), "fetched")
+            self.assertEqual(self.market.backfill("LONG"), "complete")  # second time: no call
+        h.assert_called_once()
+        self.assertEqual(h.call_args[0], ("LONG", self.market.start))
+        first = self.store.prices("csv:LONG")[0][0]
+        self.assertLessEqual(first, (self.market.start + timedelta(days=10)).isoformat())
+
+    def test_daily_refresh_stays_forward_only(self):
+        # fetched yesterday (not today, which the same-day skip would hide)
+        self.store.save_prices("csv:BSP", back_series(30, lambda i: 60.0), (END - timedelta(days=1)).isoformat())
+        with mock.patch.object(self.market.provider, "history", wraps=self.market.provider.history) as h:
+            self.market.history("BSP")
+        h.assert_called_once()
+        start = h.call_args[0][1]
+        self.assertEqual(start, END - timedelta(days=10))  # from the last stored day, not from Market.start
+        self.assertNotEqual(start, self.market.start)

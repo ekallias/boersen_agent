@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from . import settings_override
+from .isin import is_valid_isin
 
 # Rule parameters. Values marked [U] are not stated in the newsletter and are best guesses;
 # calibrate them with tools/calibrate.py against the published dashboard states.
@@ -92,6 +93,7 @@ class Config:
     diversified_weight: float = 0.5         # share of funds' stock exposure counted in the stock quota
     fund_allocations: dict[str, dict[str, float]] = field(default_factory=dict)  # ISIN -> stock/bond/cash/other shares
     market_items: list[dict] = field(default_factory=lambda: [dict(i) for i in DEFAULT_MARKET_ITEMS])
+    market_stocks: list[dict] = field(default_factory=list)  # [[market.stocks]]: isin, symbol, name (#154)
     conclusion_page: int | None = 5         # newsletter page whose closing commentary is attached to issue reports (None: off)
     email_enabled: bool = False
     email_to: list[str] = field(default_factory=list)
@@ -166,6 +168,34 @@ def apply_web_settings(cfg: Config) -> Config:
     return with_settings(cfg, overrides)
 
 
+MARKET_STOCK_KEYS = {"isin", "symbol", "name"}
+
+
+def _market_stocks(raw) -> list[dict]:
+    """[[market.stocks]] isin / symbol / name (name optional): stocks that get the full history (#154)."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("market.stocks must be a list of tables with isin and symbol")
+    out = []
+    for i, row in enumerate(raw, start=1):
+        if not isinstance(row, dict):
+            raise ValueError(f"market.stocks entry {i} must be a table")
+        unknown = set(row) - MARKET_STOCK_KEYS
+        if unknown:
+            raise ValueError(f"unknown keys in [[market.stocks]] entry {i}: {sorted(unknown)}")
+        missing = {"isin", "symbol"} - set(row)
+        if missing:
+            raise ValueError(f"[[market.stocks]] entry {i}: missing {sorted(missing)}")
+        if not str(row["isin"]).strip() or not str(row["symbol"]).strip():
+            raise ValueError(f"[[market.stocks]] entry {i}: isin and symbol must not be empty")
+        if not is_valid_isin(str(row["isin"])):
+            raise ValueError(f"[[market.stocks]] entry {i}: not a valid ISIN: {str(row['isin']).strip()!r}")
+        out.append({"isin": str(row["isin"]).strip().upper(), "symbol": str(row["symbol"]).strip(),
+                    "name": str(row["name"]).strip() if row.get("name") else None})
+    return out
+
+
 FUND_PARTS = ("stock", "bond", "cash", "other")
 
 
@@ -192,7 +222,7 @@ def _fund_allocations(raw: dict) -> dict[str, dict[str, float]]:
 SECTION_KEYS: dict[str, set[str]] = {
     "paths": {"data_dir", "reports_dir", "keep_markdown"},
     "paperless": {"url", "url_env", "token_env", "correspondent", "upload_reports", "report_tags"},
-    "market": {"provider", "symbols", "token_env", "auto_lookup", "history_years"},
+    "market": {"provider", "symbols", "token_env", "auto_lookup", "history_years", "stocks"},
     "ai": {"enabled", "mode", "model", "model_daily", "model_issue", "effort_daily", "effort_issue",
            "max_tokens", "base_url", "server_fallbacks"},
     "report": {"language", "conclusion_page"},
@@ -265,6 +295,7 @@ def load(path: str | Path | None) -> Config:
         raise ValueError("strategy.targets must be non-negative and add up to 100")
     fund_allocations = _fund_allocations(raw.get("fund_allocations", {}))
     market_items = _market_items(raw.get("brief", {}).get("market_items"))
+    market_stocks = _market_stocks(mk.get("stocks"))
     em = raw.get("email", {})
     daily_format = str(em.get("daily_format", "pdf"))
     if daily_format not in ("pdf", "html"):
@@ -305,6 +336,7 @@ def load(path: str | Path | None) -> Config:
         diversified_weight=diversified_weight,
         fund_allocations=fund_allocations,
         market_items=market_items,
+        market_stocks=market_stocks,
         conclusion_page=(int(raw.get("report", {}).get("conclusion_page", 5)) or None),
         email_enabled=bool(em.get("enabled", False)),
         email_to=[str(x) for x in email_to],

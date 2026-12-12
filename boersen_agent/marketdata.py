@@ -20,6 +20,7 @@ from urllib import error, parse, request
 from .rules import Series
 
 USER_AGENT = "boersen-agent/0.1"  # FRED stalls on longer UA strings with parentheses
+NO_DATA = "provider returned no data"  # the reason the no-data list shows (#154)
 
 
 class DataError(RuntimeError):
@@ -289,7 +290,13 @@ class Market:
                 self._allocations[symbol] = None
         return self._allocations[symbol]
 
-    def _refresh(self, series: str, fetch) -> None:
+    def series_key(self, symbol: str) -> str:
+        return f"{self.provider.name}:{symbol}"
+
+    def _refresh(self, series: str, fetch, track: bool = False) -> None:
+        """Forward-only daily refresh of one series. track=True also records the outcome in price_status (#154)."""
+        if self.store.price_status_accepted(series):
+            return  # the owner accepted that this series has no data: never retried (#154)
         if not self.refresh and self.store.fetched_on(series) == self.today.isoformat():
             return  # already tried today (successfully or not)
         have = self.store.prices(series)
@@ -300,12 +307,51 @@ class Market:
             self.errors.append(str(e))
             # remember the failure for today, so the next run does not wait for the same timeout again
             self.store.save_prices(series, [], self.today.isoformat())
+            if track:
+                self.store.price_status_set(series, f"provider error: {e}", self.today.isoformat())
             return
         self.store.save_prices(series, pts, self.today.isoformat())
+        if track:
+            self._record_outcome(series)
+
+    def _record_outcome(self, series: str) -> None:
+        if self.store.prices(series):
+            self.store.price_status_clear(series)
+        else:
+            self.store.price_status_set(series, NO_DATA, self.today.isoformat())
+
+    def has_full_history(self, symbol: str) -> bool:
+        """Stored prices that start near Market.start and end within 10 days of today (#154)."""
+        have = self.store.prices(self.series_key(symbol))
+        # A provider's first day is the first trading day on or after the start, so a 10-day window stands in for
+        # "at or before the start" (the literal test refetches nearly every series on each run). (#154)
+        first_ok = (self.start + timedelta(days=10)).isoformat()
+        recent = (self.today - timedelta(days=10)).isoformat()
+        return bool(have) and have[0][0] <= first_ok and have[-1][0] >= recent
+
+    def backfill(self, symbol: str) -> str:
+        """One-time or automatic full history (#154): fetch from self.start even when the series has stored prices.
+        Returns 'accepted' | 'complete' (no call made) | 'fetched' | 'no data' | 'error'. Never raises."""
+        series = self.series_key(symbol)
+        if self.store.price_status_accepted(series):
+            return "accepted"
+        if self.has_full_history(symbol):
+            return "complete"
+        try:
+            pts = self.provider.history(symbol, self.start)
+        except Exception as e:  # noqa: BLE001 - one bad series must not stop the others (#154)
+            msg = str(e) or type(e).__name__
+            self.errors.append(f"backfill {symbol}: {msg}")
+            self.store.save_prices(series, [], self.today.isoformat())
+            self.store.price_status_set(series, f"provider error: {msg}", self.today.isoformat())
+            return "error"
+        self.store.save_prices(series, pts, self.today.isoformat())
+        self._record_outcome(series)
+        return "fetched" if pts else "no data"
 
     def history(self, symbol: str) -> Series:
-        key = f"{self.provider.name}:{symbol}"
-        self._refresh(key, lambda s: self.provider.history(symbol, s))
+        key = self.series_key(symbol)
+        self._refresh(key, lambda s: self.provider.history(symbol, s), track=True)
         return self.store.prices(key, self.start.isoformat())
 
     def rate(self, series: str) -> Series:

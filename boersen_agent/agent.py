@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
-from . import attachments, brief, brief_email, chart_data, charts, mailer, pdfreport, pricechart, report, weekly
+from . import attachments, backfill, brief, brief_email, chart_data, charts, mailer, pdfreport, pricechart, report, weekly
 from . import rules as R
 from .i18n import _, num
 from .names import nice_name
@@ -41,6 +41,8 @@ class Agent:
         self.now = now or datetime.now()
         self.today = self.now.date()
         self._lookups = 0
+        self._lookup_limit = LOOKUP_BUDGET
+        self._misses: set[str] = set()  # queries the provider had no match for, this run (#154 review)
         self.notes: list[str] = []
 
     # ------------------------------------------------------------------ ingestion
@@ -87,8 +89,14 @@ class Agent:
         return issue.key
 
     # ------------------------------------------------------------------ symbols
-    def _lookup(self, query: str):
-        if not self.cfg.auto_lookup or self._lookups >= LOOKUP_BUDGET:
+    def allow_lookups(self, extra: int) -> None:
+        """Raise this run's search allowance by `extra` searches (used by the history backfill, #154 review)."""
+        self._lookup_limit = max(self._lookup_limit, self._lookups + extra)
+
+    def _lookup(self, query: str, enabled: bool = True):
+        if not enabled or not self.cfg.auto_lookup or self._lookups >= self._lookup_limit:
+            return None
+        if query in self._misses:  # already searched this run without a hit: do not search again
             return None
         self._lookups += 1
         try:
@@ -96,14 +104,18 @@ class Agent:
         except DataError as e:
             self.market.errors.append(f"symbol lookup failed for {query}: {e}")
             return None
-        return hits[0] if hits else None
+        if not hits:
+            self._misses.add(query)
+            return None
+        return hits[0]
 
-    def symbol_for(self, isin: str | None, name: str | None) -> tuple[str | None, bool]:
+    def symbol_for(self, isin: str | None, name: str | None, lookup: bool = True) -> tuple[str | None, bool]:
+        """The stored symbol; with lookup=True a provider search may fill it in (#154: a dry run uses False)."""
         if isin:
             row = self.store.symbol_for_isin(isin)
             if row:
                 return row["symbol"], bool(row["verified"])
-            hit = self._lookup(isin)
+            hit = self._lookup(isin, lookup)
             if hit:
                 self.store.set_symbol(isin, hit.symbol, name or hit.name, hit.currency, "lookup", False)
                 return hit.symbol, False
@@ -116,7 +128,7 @@ class Agent:
             if same_class:
                 return row["symbol"], bool(row["verified"])
             if not isin:
-                hit = self._lookup(name)
+                hit = self._lookup(name, lookup)
                 if hit:
                     if row is None:
                         self.store.set_name_symbol(k, name, hit.symbol, "lookup", False)
@@ -210,10 +222,10 @@ class Agent:
         prev = self.store.previous_suggestions("daily", self.today.isoformat())
         return Context(iss, dash, mstate, sug, port, prev, self.notes + self.market.errors, rows)
 
-    def _resolve_holding(self, h):
+    def _resolve_holding(self, h, lookup: bool = True):
         if h.symbol:
             return h.symbol, True
-        return self.symbol_for(h.isin, h.name)
+        return self.symbol_for(h.isin, h.name, lookup)
 
     # ------------------------------------------------------------------ AI
     def _analyse(self, ctx, scope: str, changes=None, pdf: Path | None = None):
@@ -479,7 +491,9 @@ class Agent:
         return out
 
     def daily(self, precomputed=None) -> Path:
+        backfill.refresh_daily(self)  # every stock on the backfill list, once per day, before anything else prices (#154)
         ctx = self.context(with_candidates=False, newsletter_scope=False)
+        backfill.write_no_data(self)  # the no-data list, after this run's price tries (#154)
         day = self.today.isoformat()
         self.store.save_snapshot(day, ctx.portfolio["total_eur"],
                                  {"rows": ctx.portfolio["rows"], "equity_share": ctx.portfolio["equity_share"]})
@@ -614,6 +628,7 @@ class Agent:
         if self.paperless is not None:
             new = self.ingest()
             if new:
+                backfill.auto_backfill(self)  # full history for new newsletter stocks, before the report (#154)
                 out.append(self.biweekly(new[-1]))
         out.append(self.daily())
         return out

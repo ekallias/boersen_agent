@@ -87,6 +87,18 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 /* Overview (#75). Figures: a small line under each value; the incomplete value is text, in amber ink. */
 .fig .sub { font-size: 12px; line-height: 1.4; margin-top: 4px; }
 .fig .incomplete-value { font-size: 20px; color: var(--amber-ink); }
+
+/* Market strip (issue 146): one cell per market item, all in one row on a desktop; the cell text wraps inside its cell. */
+.market-strip { margin: 0 0 18px; }
+.market-strip .market-note { margin: 0 0 6px; }
+.market-cells { list-style: none; margin: 0; padding: 0; display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 0; }
+.market-cell { padding: 6px 14px; border-left: 1px solid var(--rule); min-width: 0; overflow-wrap: anywhere; }
+.market-cell:first-child { border-left: 0; padding-left: 0; }
+.market-label { display: block; font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.market-value { display: block; font-family: 'Fraunces', Georgia, serif; font-size: 20px; font-weight: 500; line-height: 1.2; color: var(--ink); font-variant-numeric: tabular-nums; }
+.market-chg { display: block; font-size: 12px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.market-cell:not(.up):not(.down) .market-chg { color: var(--muted); }
 .chip { display: inline-block; padding: 2px 9px; border: 1px solid var(--rule); font-size: 12px; color: var(--body); }
 .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 40px; align-items: start; }
 .columns .col { min-width: 0; }
@@ -239,6 +251,11 @@ table.strategy tbody th { font-size: 14px; font-weight: 400; letter-spacing: 0; 
   /* The sub line names a security (Largest weight, Nearest stop): a long name wraps and does not widen the page (issue 135). */
   .fig .sub { overflow-wrap: anywhere; }
   .fig .incomplete-value { font-size: 18px; }
+  /* Market strip (issue 146): two columns on a phone; a cell that is alone on its row keeps the full width. */
+  .market-cells { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 10px; }
+  .market-cell, .market-cell:first-child { padding: 6px 10px; border-left: 0; }
+  .market-cell.odd-last { grid-column: 1 / -1; }
+  .market-value { font-size: 18px; }
   .columns { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
   /* Attention rows stack into one column. */
   .attn { grid-template-columns: minmax(0, 1fr); row-gap: 3px; padding: 12px 0; }

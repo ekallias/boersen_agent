@@ -204,7 +204,7 @@ class TableTests(PositionsTableTestCase):
         caution = cell(row_of(text, "Beta AG"), "c-stop")
         plain = cell(row_of(text, "Gamma Fonds"), "c-stop")
         self.assertEqual(near, f'<span class="stop-near">Near · 3.0{THIN}%</span>')
-        self.assertEqual(caution, f'<span class="stop-caution">7.5{THIN}%</span>')
+        self.assertEqual(caution, f'<span class="stop-caution">Caution · 7.5{THIN}%</span>')
         self.assertEqual(plain, f"12.0{THIN}%")
         self.assertEqual(cell(row_of(text, "Delta Anleihe"), "c-stop"), DASH)
 

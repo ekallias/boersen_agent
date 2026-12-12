@@ -199,6 +199,7 @@ class OverviewPageTests(OverviewDataCase):
         self.assertIn('class="attn-dist stop-near"', row_of(html, "Alpha"))
         self.assertIn("Near · " + f.pct(3.0), row_of(html, "Alpha"))
         self.assertIn('class="attn-dist stop-caution"', row_of(html, "Gamma"))
+        self.assertIn("Caution · " + f.pct(7.5), row_of(html, "Gamma"))  # #136: the word beside the figure
         self.assertNotIn("stop-", row_of(html, "Beta"))  # above 10 %: no tone, no word
         self.assertNotIn("Near", row_of(html, "Beta"))
         self.assertNotIn("stop-", row_of(html, "Delta"))  # no distance: muted dash

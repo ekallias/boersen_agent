@@ -37,6 +37,7 @@ GIB_PER_WORKER = 1.0
 BROWSER_MODULES = frozenset({
     "tests.test_browser",
     "tests.test_chart_toolbar_browser",
+    "tests.test_chart_touch_browser",
     "tests.test_detail_pages_browser",
     "tests.test_overview_browser",
     "tests.test_positions_browser",

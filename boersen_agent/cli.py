@@ -131,7 +131,11 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return run_backup(backup_cfg, Path(args.dest), datetime.now())
     started = datetime.now()
-    cfg, store, agent = build(args)
+    try:
+        cfg, store, agent = build(args)
+    except (OSError, ValueError) as e:  # a bad config value (e.g. a mistyped ISIN) is an error line, not a traceback
+        print(f"error: {e}", file=sys.stderr)
+        return 1
     ok = False
     try:
         if args.cmd == "run":

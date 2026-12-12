@@ -117,6 +117,17 @@ class NoDataListTests(NoDataCliBase):
         self.assertIsNone(self.store.symbol_for_name(name_key("DE0005140001")))
         self.assertIsNone(self.store.symbol_for_isin("DE0005140001"))
 
+    def test_a_bad_isin_in_the_config_is_an_error_line_not_a_traceback(self):
+        bad = self.root / "bad.toml"
+        bad.write_text(self.config.read_text(encoding="utf-8")
+                       + '[[market.stocks]]\nisin = "DE0005140001"\nsymbol = "DBK.DE"\n', encoding="utf-8")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--config", str(bad), "history", "backfill"])
+        self.assertEqual(code, 1)
+        self.assertIn("error: [[market.stocks]] entry 1: not a valid ISIN", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
     def test_history_drop_removes_the_row_and_the_stock_from_the_list(self):
         self.cli("history", "backfill", "--apply")
         self.assertIn("Broken AG", self.file_text())

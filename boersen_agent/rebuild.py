@@ -30,8 +30,12 @@ class CachedMarket(Market):
         super().__init__(store, provider, history_years, today=day)
         self.last_points = last_points  # symbol -> (date, price): the last point the original run saw
 
-    def _refresh(self, series: str, fetch) -> None:
+    def _refresh(self, series: str, fetch, track: bool = False) -> None:
         pass
+
+    def backfill(self, symbol: str) -> str:
+        # #154: the full-history backfill fetches and writes; a rebuild must do neither, and nothing calls it here
+        raise RuntimeError("CachedMarket cannot backfill: a rebuild reads the price cache only")
 
     def quote(self, symbol: str):
         return None

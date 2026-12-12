@@ -446,5 +446,19 @@ class ApiContractTests(unittest.TestCase):
         self.assertIn("POST /settings/models", contract)
 
 
+class BackfillSettingsTests(SettingsWebBase):
+    """The history backfill (#154) is set in config.toml and by the CLI, never on the Settings page."""
+
+    def test_the_form_has_no_stock_list_or_history_field(self):
+        text = self.client.get("/settings").text
+        names = re.findall(r'\bname="([^"]*)"', text)
+        self.assertTrue(names)
+        for name in names:
+            for word in ("stock", "history", "watchlist", "backfill"):
+                self.assertNotIn(word, name.lower(), name)
+        self.assertNotIn("history_years", text)
+        self.assertNotIn("watchlist", text.lower())
+
+
 if __name__ == "__main__":
     unittest.main()

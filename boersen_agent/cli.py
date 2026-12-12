@@ -7,9 +7,11 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from . import backfill
 from . import config as C
 from .agent import Agent
 from .marketdata import Market, make_provider
+from .newsletter import name_key
 from .paperless import PaperlessClient
 from .portfolio import holdings, import_csv, record_trade
 from .rebuild import rebuild_issue_charts
@@ -93,6 +95,24 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--name")
     ss.add_parser("list", help="show mappings, unverified first")
 
+    p = sub.add_parser("history", help="full price history for the backfill list, and the no-data list (#154)")
+    hs = p.add_subparsers(dest="hcmd", required=True)
+    p = hs.add_parser("backfill", help="fetch the full history (from the start of history_years) for every stock on "
+                                       "the list; a dry run unless --apply")
+    p.add_argument("--apply", action="store_true", help="fetch and write (back up data/agent.db first)")
+    hs.add_parser("missing", help="print the no-data list (also rewrites no-price-data.md)")
+    p = hs.add_parser("drop", help="take a stock off the backfill list and off the no-data list")
+    p.add_argument("id", help="ISIN, or the name when the row has no ISIN")
+    p = hs.add_parser("accept", help="accept that a stock has no data: it is never retried")
+    p.add_argument("id", help="ISIN, or the name when the row has no ISIN")
+
+    wp = sub.add_parser("watchlist", help="stocks added by hand to the backfill list (#154)")
+    wsub = wp.add_subparsers(dest="wcmd", required=True)
+    p = wsub.add_parser("add", help="add a stock with its market symbol")
+    p.add_argument("isin")
+    p.add_argument("symbol")
+    p.add_argument("--name")
+
     p = sub.add_parser("backup", help="copy agent.db (read-only, SQLite backup) and the reports folder into a "
                                       "new dated folder; nothing is overwritten")
     p.add_argument("--dest", required=True, help="destination folder; a new YYYY-MM-DD_HHMMSS subfolder is created")
@@ -160,9 +180,35 @@ def main(argv: list[str] | None = None) -> int:
                 for h in holdings(store):
                     print(f"{h.name:<32} {h.quantity:>12.2f} @ {h.avg_price:>10.2f} {h.currency}  "
                           f"{h.symbol or ''} {h.isin or ''}")
+        elif args.cmd == "history":
+            if args.hcmd == "backfill":
+                if args.apply:
+                    res = backfill.apply(agent)
+                    c = res["counts"]
+                    print(f"backfill: fetched {c.get('fetched', 0)}, already complete {c.get('complete', 0)}, "
+                          f"no data {c.get('no data', 0)}, errors {c.get('error', 0)}, "
+                          f"no symbol {c.get('no symbol', 0)}, accepted {c.get('accepted', 0)}")
+                    print(f"no-data list: {res['path']}")
+                else:
+                    c = backfill.dry_run(agent)
+                    print(f"dry run: would fetch {c.get('would fetch', 0)}, already complete {c.get('complete', 0)}, "
+                          f"accepted {c.get('accepted', 0)}, no symbol {c.get('no symbol', 0)}. "
+                          "Nothing fetched or written; add --apply to fetch.")
+            elif args.hcmd == "missing":
+                print(backfill.write_no_data(agent).read_text(encoding="utf-8"))
+            elif args.hcmd == "drop":
+                print(f"dropped {backfill.drop(agent, args.id)}")
+            elif args.hcmd == "accept":
+                print(f"accepted {backfill.accept(agent, args.id)}")
+        elif args.cmd == "watchlist":
+            backfill.watchlist_add(store, args.isin, args.symbol, args.name, agent.today)
+            print("saved")
         elif args.cmd == "symbols":
             if args.scmd == "set":
-                store.set_symbol(args.isin, args.symbol, args.name, None, "user", True)
+                if backfill.is_isin(args.isin):
+                    store.set_symbol(args.isin, args.symbol, args.name, None, "user", True)
+                else:  # no ISIN (the newsletter's universe table has none): the name is the key (#154)
+                    store.set_name_symbol(name_key(args.isin), args.isin, args.symbol, "user", True)
                 print("saved")
             else:
                 for r in store.db.execute("SELECT * FROM symbols ORDER BY verified, isin"):

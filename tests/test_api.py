@@ -1,6 +1,7 @@
 """Web view behaviour: sign-in, session cookie, JSON endpoints, HTML pages, report files."""
 import os
 import re
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -10,7 +11,7 @@ from fastapi.testclient import TestClient
 from boersen_agent.store import Store
 from boersen_agent.web import auth
 from boersen_agent.web.app import create_app
-from boersen_agent.web.store_ro import database_ok
+from boersen_agent.web.store_ro import ReadOnlyStore, database_ok
 from tests import web_support as ws
 
 SECURE_FLAG = re.compile(r";\s*secure\b", re.IGNORECASE)
@@ -369,6 +370,32 @@ class CookieEnvTests(unittest.TestCase):
 
     def test_env_zero_has_no_secure_flag(self):
         self.assertFalse(SECURE_FLAG.search(self.login_cookie("0")))
+
+
+class ReadOnlyBackfillTablesTests(unittest.TestCase):
+    """The web view opens agent.db read-only; the history tables (#154) must refuse writes there."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        path = Path(self.tmp.name) / "agent.db"
+        Store(path).close()
+        self.ro = ReadOnlyStore.open(path)
+        self.addCleanup(self.ro.close)
+
+    def test_writes_to_the_new_tables_are_refused(self):
+        import sqlite3
+        writes = [
+            ("INSERT INTO watchlist (isin, symbol, name, added_on) VALUES (?,?,?,?)",
+             ("DE0005140008", "DBK.DE", "Deutsche Bank", "2026-11-05")),
+            ("INSERT INTO price_status (series, reason, checked, accepted) VALUES (?,?,?,?)",
+             ("csv:X", "provider error: x", "2026-11-05", 0)),
+            ("INSERT INTO history_drops (ident, dropped_on) VALUES (?,?)", ("DE0005140008", "2026-11-05")),
+        ]
+        for sql, args in writes:
+            with self.assertRaises(sqlite3.OperationalError, msg=sql):
+                self.ro.db.execute(sql, args)
+        self.assertEqual(self.ro.db.execute("SELECT COUNT(*) FROM watchlist").fetchone()[0], 0)
 
 
 if __name__ == "__main__":

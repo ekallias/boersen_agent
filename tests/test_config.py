@@ -42,5 +42,32 @@ class ConfigKeyTests(unittest.TestCase):
         self.assertEqual(c.email_daily_format, "html")
 
 
+class MarketStocksTests(unittest.TestCase):
+    """[[market.stocks]]: stocks that get the full history (#154)."""
+
+    BASE = MINIMAL + "[market]\nprovider = \"csv\"\n"
+
+    def test_entry_parses_and_the_isin_is_uppercased(self):
+        c = _load_text(self.BASE + '[[market.stocks]]\nisin = "de0005140008"\nsymbol = "DBK.DE"\n'
+                                   'name = "Deutsche Bank"\n')
+        self.assertEqual(c.market_stocks, [{"isin": "DE0005140008", "symbol": "DBK.DE", "name": "Deutsche Bank"}])
+
+    def test_name_is_optional(self):
+        c = _load_text(self.BASE + '[[market.stocks]]\nisin = "DE0005140008"\nsymbol = "DBK.DE"\n')
+        self.assertIsNone(c.market_stocks[0]["name"])
+
+    def test_missing_isin_is_named(self):
+        with self.assertRaisesRegex(ValueError, r"entry 1: missing \['isin'\]"):
+            _load_text(self.BASE + '[[market.stocks]]\nsymbol = "DBK.DE"\n')
+
+    def test_missing_symbol_is_named(self):
+        with self.assertRaisesRegex(ValueError, r"entry 1: missing \['symbol'\]"):
+            _load_text(self.BASE + '[[market.stocks]]\nisin = "DE0005140008"\n')
+
+    def test_unknown_key_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, r"unknown keys in \[\[market.stocks\]\] entry 1: \['exchange'\]"):
+            _load_text(self.BASE + '[[market.stocks]]\nisin = "DE0005140008"\nsymbol = "DBK.DE"\nexchange = "F"\n')
+
+
 if __name__ == "__main__":
     unittest.main()

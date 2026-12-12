@@ -42,6 +42,18 @@ CREATE TABLE IF NOT EXISTS prices (
     series TEXT, date TEXT, close REAL, PRIMARY KEY (series, date)
 );
 CREATE TABLE IF NOT EXISTS fetch_log (series TEXT PRIMARY KEY, fetched_on TEXT);
+CREATE TABLE IF NOT EXISTS price_status (                  -- why a series has no price data (#154)
+    series TEXT PRIMARY KEY,            -- 'yahoo:SYMBOL', or 'nosymbol:<ISIN or name key>'
+    reason TEXT NOT NULL,               -- 'no symbol set' | 'provider returned no data' | 'provider error: ...'
+    checked TEXT NOT NULL,              -- ISO date of the last try
+    accepted INTEGER NOT NULL DEFAULT 0 -- 1: the owner accepted it; never retried
+);
+CREATE TABLE IF NOT EXISTS watchlist (                     -- stocks added by hand: watchlist add (#154)
+    isin TEXT PRIMARY KEY, symbol TEXT NOT NULL, name TEXT, added_on TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS history_drops (                 -- history drop: ISIN, or 'name:<name key>' (#154)
+    ident TEXT PRIMARY KEY, dropped_on TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS quote_currency (series TEXT PRIMARY KEY, currency TEXT);  -- '' = unknown
 CREATE TABLE IF NOT EXISTS transactions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -208,6 +220,53 @@ class Store:
     def fetched_on(self, series: str) -> str | None:
         r = self.db.execute("SELECT fetched_on FROM fetch_log WHERE series=?", (series,)).fetchone()
         return r[0] if r else None
+
+    # ---------------------------------------------------------------- history backfill and no-data list (#154)
+    def price_status_rows(self) -> dict[str, dict]:
+        return {r["series"]: dict(r) for r in self.db.execute("SELECT * FROM price_status")}
+
+    def price_status_set(self, series: str, reason: str, checked: str) -> None:
+        """Record why a series has no price data. An accepted row keeps its accepted flag."""
+        with self._write():
+            self.db.execute(
+                "INSERT INTO price_status (series, reason, checked, accepted) VALUES (?,?,?,0) "
+                "ON CONFLICT(series) DO UPDATE SET reason=excluded.reason, checked=excluded.checked",
+                (series, reason, checked))
+
+    def price_status_clear(self, series: str) -> None:
+        with self._write():
+            self.db.execute("DELETE FROM price_status WHERE series=?", (series,))
+
+    def price_status_accept(self, series: str, reason: str, checked: str) -> None:
+        with self._write():
+            self.db.execute(
+                "INSERT INTO price_status (series, reason, checked, accepted) VALUES (?,?,?,1) "
+                "ON CONFLICT(series) DO UPDATE SET accepted=1",
+                (series, reason, checked))
+
+    def price_status_accepted(self, series: str) -> bool:
+        r = self.db.execute("SELECT accepted FROM price_status WHERE series=?", (series,)).fetchone()
+        return bool(r and r[0])
+
+    def price_status_prune(self, keep: set[str]) -> None:
+        """Drop the rows of series that are no longer on the backfill list or in the portfolio."""
+        stale = [r[0] for r in self.db.execute("SELECT series FROM price_status") if r[0] not in keep]
+        with self._write():
+            self.db.executemany("DELETE FROM price_status WHERE series=?", [(s,) for s in stale])
+
+    def watchlist_add(self, isin: str, symbol: str, name: str | None, added_on: str) -> None:
+        with self._write():
+            self.db.execute("INSERT OR REPLACE INTO watchlist VALUES (?,?,?,?)", (isin, symbol, name, added_on))
+
+    def watchlist(self) -> list[dict]:
+        return [dict(r) for r in self.db.execute("SELECT * FROM watchlist ORDER BY isin")]
+
+    def history_drops(self) -> set[str]:
+        return {r[0] for r in self.db.execute("SELECT ident FROM history_drops")}
+
+    def history_drop(self, ident: str, dropped_on: str) -> None:
+        with self._write():
+            self.db.execute("INSERT OR REPLACE INTO history_drops VALUES (?,?)", (ident, dropped_on))
 
     # ---------------------------------------------------------------- symbols
     def symbol_for_isin(self, isin: str):

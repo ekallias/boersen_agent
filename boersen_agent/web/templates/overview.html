@@ -18,7 +18,7 @@
   {% else %}
   <ul class="market-cells">
     {% for m in o.market_strip["items"] %}
-    <li class="market-cell{% if m.dir == 'up' %} up{% elif m.dir == 'down' %} down{% endif %}">
+    <li class="market-cell{% if m.dir == 'up' %} up{% elif m.dir == 'down' %} down{% endif %}{% if loop.last and loop.index is odd %} odd-last{% endif %}">
       <span class="market-label">{{ m.label }}</span>
       <span class="market-value">{{ m.value }}</span>
       <span class="market-chg">{{ m.chg }}</span>

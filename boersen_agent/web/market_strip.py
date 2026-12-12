@@ -5,12 +5,13 @@ market-data provider, then shows the value (last close) and the change (last clo
 way the daily brief does (brief.market_quotes). Nothing is written to agent.db: the provider's history() is an HTTP
 call only, and the web view opens the database read-only.
 
-Every fetch is bounded: one call per row, each waiting at most CALL_TIMEOUT_S, and the whole strip at most
-TOTAL_TIMEOUT_S. A call still running after that is abandoned; its result is dropped.
+Every fetch is bounded: one call per row, each cut at CALL_TIMEOUT_S from the start of its own call, and the whole
+strip at most TOTAL_TIMEOUT_S. A call still running after that is abandoned; its result is dropped.
 """
 from __future__ import annotations
 
 import concurrent.futures as futures
+import threading
 import time
 from datetime import date, datetime, timedelta
 from typing import Callable
@@ -37,19 +38,39 @@ def provider_closes(cfg) -> Fetch:
     return fetch
 
 
+class _Call:
+    """One symbol's fetch. Its time limit starts when its own call starts, not when the collecting loop reaches it."""
+
+    def __init__(self, pool: futures.ThreadPoolExecutor, fetch: Fetch, symbol: str):
+        self._started = threading.Event()
+        self._t0 = 0.0
+        self._job = pool.submit(self._run, fetch, symbol)
+
+    def _run(self, fetch: Fetch, symbol: str):
+        self._t0 = time.monotonic()
+        self._started.set()
+        return fetch(symbol)
+
+    def result(self, total_deadline: float):
+        if not self._started.wait(max(0.0, total_deadline - time.monotonic())):
+            raise TimeoutError("the call did not start in time")
+        limit = min(self._t0 + CALL_TIMEOUT_S, total_deadline)
+        return self._job.result(timeout=max(0.0, limit - time.monotonic()))
+
+
 def _fetch_rows(items: list[dict], fetch: Fetch) -> list[list[tuple[str, float]]]:
     """One fetch per row, in parallel, within the time limits. A row that fails or times out gets []."""
     results: list[list[tuple[str, float]]] = [[] for _ in items]
     if not items:
         return results
     deadline = time.monotonic() + TOTAL_TIMEOUT_S
+    # One worker per row, so every call starts at once and none waits behind another.
     pool = futures.ThreadPoolExecutor(max_workers=len(items))
     try:
-        pending = [pool.submit(fetch, row["symbol"]) for row in items]
-        for i, job in enumerate(pending):
-            wait = max(0.0, min(CALL_TIMEOUT_S, deadline - time.monotonic()))
+        calls = [_Call(pool, fetch, row["symbol"]) for row in items]
+        for i, call in enumerate(calls):
             try:
-                results[i] = sorted(job.result(timeout=wait))
+                results[i] = sorted(call.result(deadline))
             except Exception:  # noqa: BLE001 - a failed or late row shows a dash; the page must still load
                 results[i] = []
     finally:

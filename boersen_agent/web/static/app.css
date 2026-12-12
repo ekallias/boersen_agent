@@ -254,6 +254,7 @@ table.strategy tbody th { font-size: 14px; font-weight: 400; letter-spacing: 0; 
   /* Market strip (issue 146): two columns on a phone; a cell that is alone on its row keeps the full width. */
   .market-cells { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 10px; }
   .market-cell, .market-cell:first-child { padding: 6px 10px; border-left: 0; }
+  .market-cell.odd-last { grid-column: 1 / -1; }
   .market-value { font-size: 18px; }
   .columns { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
   /* Attention rows stack into one column. */

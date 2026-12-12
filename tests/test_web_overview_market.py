@@ -5,7 +5,7 @@ import dataclasses
 import hashlib
 import time
 import unittest
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from unittest import mock
 
 from fastapi.testclient import TestClient
@@ -161,6 +161,27 @@ class StripFetchTests(NoRealProviderCase):
         self.assertLess(elapsed, 1.5)
         self.assertEqual({c["label"]: c for c in s["items"]}["Index A"]["value"], "–")
 
+    def test_each_call_is_cut_at_its_own_limit_from_its_own_start(self):
+        # The first slow row is cut at 0.3 s. The second slow row takes 0.5 s, so it must be cut at its own 0.3 s
+        # too. Counting its limit from when the loop reached it would let it pass (up to 0.6 s).
+        items = [{"label": "Slow A", "symbol": "^SLA", "kind": "index"},
+                 {"label": "Slow B", "symbol": "^SLB", "kind": "index"},
+                 {"label": "Quick", "symbol": "^QCK", "kind": "index"}]
+
+        def fetch(symbol):
+            if symbol == "^SLA":
+                time.sleep(0.9)
+            elif symbol == "^SLB":
+                time.sleep(0.5)
+            return [("2026-12-10", 100.0), ("2026-12-11", 101.0)]
+        with mock.patch.object(market_strip, "CALL_TIMEOUT_S", 0.3), \
+                mock.patch.object(market_strip, "TOTAL_TIMEOUT_S", 1.0):
+            s = market_strip.overview_strip(items, fetch, "en", NOW)
+        cells = {c["label"]: c for c in s["items"]}
+        self.assertEqual(cells["Slow A"]["value"], "–")
+        self.assertEqual(cells["Slow B"]["value"], "–")
+        self.assertEqual(cells["Quick"]["value"], "101")
+
     def test_every_call_timing_out_stays_within_the_total_limit(self):
         def stuck(symbol):
             time.sleep(2.0)
@@ -243,6 +264,14 @@ class OverviewPageTests(NoRealProviderCase):
         self.assertIn('<span class="market-label">Gold</span>', html)
         self.assertNotIn('<span class="market-label">Index A</span>', html)
 
+    def test_only_an_odd_last_cell_is_marked_for_the_full_width_on_phones(self):
+        app, client = self.client()
+        self.assertEqual(client.get("/").text.count("odd-last"), 0)  # six rows: the last one has a partner
+        app.state.cfg = dataclasses.replace(app.state.cfg, market_items=[dict(i) for i in ITEMS[:5]])
+        r = client.get("/")
+        self.assertEqual(r.text.count("odd-last"), 1)
+        self.assertIn('class="market-cell up odd-last"', r.text)  # the fifth row, Yield (4.20 to 4.25), is the lone last cell
+
     def test_every_call_failing_renders_the_page_with_the_unavailable_line(self):
         _, client = self.client({row["symbol"]: TimeoutError("timed out") for row in ITEMS})
         r = client.get("/")
@@ -309,6 +338,45 @@ class FakeFetchTests(NoRealProviderCase):
         fetch, _ = fake_fetch(CLOSES)
         with self.assertRaises(AssertionError):
             fetch("NOT-IN-TABLE")
+
+
+class OfflineProviderPageTests(unittest.TestCase):
+    """The real Provider.history path (the offline CSV provider, generated files in a throwaway folder) on the
+    Overview. The network is patched to fail, so a Yahoo or EODHD call would show up as an error here."""
+
+    def setUp(self):
+        self.root = ws.make_root()
+        self.addCleanup(ws.cleanup, self.root)
+        ws.seed(self.root)
+        folder = self.root / "data" / "csv"
+        folder.mkdir(parents=True)
+        today = date.today()
+        for symbol, closes in {"^AAA": (5000.0, 5100.0), "^BBB": (20000.0, 19800.0)}.items():
+            rows = [f"{(today - timedelta(days=2 - i)).isoformat()},{c}" for i, c in enumerate(closes)]
+            (folder / (symbol.replace("^", "_") + ".csv")).write_text("date,close\n" + "\n".join(rows) + "\n")
+        network = mock.patch.object(marketdata, "http_get",
+                                    side_effect=AssertionError("a test must not reach the network"))
+        network.start()
+        self.addCleanup(network.stop)
+
+    def test_the_strip_shows_the_csv_closes_and_the_database_is_unchanged(self):
+        items = [{"label": "Index A", "symbol": "^AAA", "kind": "index"},
+                 {"label": "Index B", "symbol": "^BBB", "kind": "index"}]
+        app = ws.make_app(self.root)
+        app.state.cfg = dataclasses.replace(app.state.cfg, provider="csv", data_dir=self.root / "data",
+                                            market_items=items)
+        client = TestClient(app)
+        self.assertEqual(client.post("/api/login", json={"password": ws.PASSWORD}).status_code, 200)
+        db = self.root / "data" / "agent.db"
+        before = hashlib.sha256(db.read_bytes()).hexdigest()
+        r = client.get("/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('class="market-strip"', r.text)
+        self.assertIn("5 100", r.text)   # last close of ^AAA
+        self.assertIn("+2.00%", r.text)  # against the close before
+        self.assertIn("19 800", r.text)
+        self.assertIn("−1.00%", r.text)  # 19 800 against 20 000
+        self.assertEqual(hashlib.sha256(db.read_bytes()).hexdigest(), before)
 
 
 if __name__ == "__main__":

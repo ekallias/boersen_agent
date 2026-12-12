@@ -287,7 +287,7 @@ CURRENT_ITEM_JS = ("Array.from(document.querySelectorAll('header nav a[aria-curr
 CURRENT_ITEM = {
     "overview": ["Overview"], "positions": ["Positions"], "positions-whatif": ["Positions"],
     "stocks": ["Stocks"], "stock": ["Stocks"], "stock-long-name": ["Stocks"], "archive": ["Archive"],
-    "daily": [], "issue": [], "security": [],
+    "settings": ["Settings"], "daily": [], "issue": [], "security": [],
 }
 
 
@@ -681,6 +681,116 @@ class PriceAxisObservationBrowserTests(PriceAxisChecks, BrowserTestCase):
 
     def test_security_price_chart_without_dates_says_observation(self):
         self.check_price_axis_titles(f"/securities/{STOCK_ISIN}", "Observation")
+
+
+TAP_MIN = 44
+# Every link, button, input, select, summary and textarea that is shown, with its height. A link that is a whole
+# table row (positions, stocks) or a whole attention row is measured by that row. A link inside a sentence of running
+# text (a paragraph or list item with other text beside it) is exempt; the issue comment names any such link.
+SMALL_TARGETS_JS = """() => {
+  const inSentence = (e) => {
+    if (e.tagName !== 'A' || !e.parentElement || !['P', 'LI'].includes(e.parentElement.tagName)) return false;
+    return Array.from(e.parentElement.childNodes).some(n => n !== e && n.nodeType === 3 && n.textContent.trim() !== '');
+  };
+  const small = [];
+  for (const e of document.querySelectorAll('a, button, input, select, summary, textarea')) {
+    if (e.classList.contains('sr-only') || getComputedStyle(e).visibility === 'hidden') continue;
+    const target = e.closest('table.positions tr, table.stocks tr, a.attn') || e;
+    const r = target.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) continue;  // not shown (a closed details, a hidden field)
+    if (inSentence(e)) continue;
+    if (r.height < 44) {
+      small.push({tag: e.tagName, name: (e.innerText || e.value || e.getAttribute('aria-label') || e.id || '').trim().slice(0, 40),
+                  height: Math.round(r.height * 10) / 10});
+    }
+  }
+  return small;
+}"""
+
+
+class PhoneTapTargetBrowserTests(BrowserTestCase):
+    """#132: at phone width no page, Settings included, is wider than the screen, and every link, button, input,
+    select and summary is at least 44 px high. The Settings market strip holds form fields, so its rows stack
+    and it has no inner scroll; a read-only table may scroll inside its own box."""
+
+    def check_page(self, page, name):
+        width = page.evaluate("document.documentElement.scrollWidth")
+        self.assertLessEqual(width, PHONE_WIDTH, f"{name}: the page is {width} px wide")
+        small = page.evaluate(SMALL_TARGETS_JS)
+        self.assertEqual(small, [], f"{name}: tap targets under {TAP_MIN} px")
+
+    def test_every_page_fits_the_phone_width_and_has_44_px_tap_targets(self):
+        for name, path in [("sign-in", "/login")] + SIGNED_IN_PAGES:
+            with self.subTest(page=name):
+                context, seen = self.open_context(PHONE_WIDTH, PHONE_HEIGHT)
+                page = context.new_page()
+                self.watch(page, seen)
+                if name != "sign-in":
+                    self.sign_in(page)
+                page.goto(self.server.url + path)
+                page.wait_for_load_state("networkidle")
+                if page.locator(".chart").count():
+                    page.wait_for_selector(".chart .main-svg", timeout=20000)  # the chart toolbar is drawn with it
+                self.check_page(page, name)
+                context.close()
+
+    def test_settings_fits_the_phone_width_in_every_state(self):
+        context, seen = self.open_context(PHONE_WIDTH, PHONE_HEIGHT)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(self.server.url + "/settings")
+        page.wait_for_load_state("networkidle")
+        self.check_page(page, "settings: normal")
+        page.goto(self.server.url + "/settings?notice=saved")
+        page.wait_for_load_state("networkidle")
+        self.check_page(page, "settings: saved notice")
+        page.goto(self.server.url + "/settings")
+        page.wait_for_load_state("networkidle")
+        page.fill("#conclusion_page", "not a page")  # refused, so nothing is saved
+        page.get_by_role("button", name="Save settings").click()
+        page.wait_for_load_state("networkidle")
+        self.assertIn("Nothing was saved", page.inner_text(".notice.error"))
+        self.check_page(page, "settings: error list")
+        context.close()
+
+    def test_settings_with_the_ai_note_fits_the_phone_width(self):
+        import dataclasses
+        from boersen_agent.web import auth
+        from boersen_agent.web.app import create_app
+        # AI off in config.toml: the page shows the AI note under the model heading.
+        cfg = dataclasses.replace(ws.make_cfg(self.root), ai_enabled=False)
+        app = create_app(cfg, password_hash=auth.hash_password(ws.PASSWORD, n=2 ** 10), secret=ws.TEST_SECRET,
+                         cookie_secure=False)
+        with LiveServer(app) as server:
+            context, seen = self.open_context(PHONE_WIDTH, PHONE_HEIGHT)
+            page = context.new_page()
+            self.watch(page, seen)
+            page.goto(server.url + "/login")
+            page.fill("input[name=password]", ws.PASSWORD)
+            page.click("button[type=submit]")
+            page.wait_for_url(server.url + "/")
+            page.goto(server.url + "/settings")
+            page.wait_for_load_state("networkidle")
+            self.assertEqual(page.locator("p.notice[role=note]").count(), 1, "the AI note is not shown")
+            self.check_page(page, "settings: AI note")
+            context.close()
+
+    def test_market_strip_rows_stack_with_labels_and_no_inner_scroll(self):
+        context, seen = self.open_context(PHONE_WIDTH, PHONE_HEIGHT)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(self.server.url + "/settings")
+        page.wait_for_load_state("networkidle")
+        fits = page.evaluate("(() => { const w = document.querySelector('form.settings-form .table-wrap');"
+                             " return w.scrollWidth <= w.clientWidth; })()")
+        self.assertTrue(fits, "the market strip scrolls sideways inside its box")
+        for n in range(1, 7):
+            for field in ("label", "symbol", "kind"):
+                with self.subTest(row=n, field=field):
+                    self.assertEqual(page.get_by_label(f"Market item {n} {field}").count(), 1)
+        context.close()
 
 
 if __name__ == "__main__":

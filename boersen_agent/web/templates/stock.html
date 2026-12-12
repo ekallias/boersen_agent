@@ -7,6 +7,11 @@
 <p class="muted">{% if s.isin %}{{ s.isin }} · {% endif %}{{ _("Latest issue") }} {{ s.issue_key }} ({{ s.issue_date | date_short }})</p>
 {% if s.call %}<p><a href="/securities/{{ s.call.key | urlencode }}">{{ _("Call in the latest run:") }} {{ s.call.name }}</a></p>{% endif %}
 
+<h2>{{ _("Price history") }}</h2>
+{% if history %}
+<div class="card stock-chart">{{ history }}</div>
+{% else %}<p class="muted">{{ _("No price history stored") }}</p>{% endif %}
+
 <h2>{{ _("Dispo list") }}</h2>
 {% if s.dispo %}
 <div class="table-wrap"><table>

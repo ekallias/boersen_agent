@@ -101,6 +101,8 @@ DE = {
     "Weekly closes, last 12 months · dashed line = rolling 9-month stop":
         "Wochenschlusskurse, letzte 12 Monate · gestrichelt = laufender 9-Monats-Stopp",
     "No price history available": "Keine Kurshistorie verfügbar",
+    "Price history": "Kurshistorie",
+    "No price history stored": "Keine Kurshistorie gespeichert",
     "Weekly closes for": "Wochenschlusskurse für",
     "Strategy target · {n} positions in total": "Strategieziel · {n} Positionen insgesamt",
     "Fund composition unavailable for: ": "Fondszusammensetzung nicht verfügbar für: ",

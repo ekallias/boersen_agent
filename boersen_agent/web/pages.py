@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
-from .. import i18n, trading_days
+from .. import i18n, pricechart, trading_days
 from . import api, auth, formats, market_strip, strategy_bars
 from .store_ro import PriceFlags, ReadOnlyStore
 
@@ -432,4 +432,20 @@ def stock_page(key: str, request: Request, store: ReadOnlyStore = Depends(_store
     data = api.stock_payload(store, key)
     if data is None:
         return _missing(request, "stock in the latest issue")
-    return _page(request, "stock.html", data["name"], s=data, prices=_prices(request, store))
+    prices = _prices(request, store)
+    return _page(request, "stock.html", data["name"], s=data, prices=prices,
+                 history=_stock_chart(store, prices, data))
+
+
+STOCK_CHART_SIZE = (720, 240)  # width and height of the stock page's price-history chart (#160)
+
+
+def _stock_chart(store: ReadOnlyStore, prices: PriceFlags, s: dict) -> Markup | None:
+    """The stock page's price-history chart (#160): every stored close of the stock's series, oldest first, drawn on
+    the server by pricechart.price_svg. None with fewer than two closes: the page then says so in text. Read-only."""
+    rows = store.price_closes(prices.series(s["name"], s["isin"] or s["key"]))
+    if len(rows) < 2:
+        return None
+    w, h = STOCK_CHART_SIZE
+    svg = pricechart.price_svg([c for _d, c in rows], [], dates=[d for d, _c in rows], w=w, h=h, label=s["name"])
+    return Markup(svg)

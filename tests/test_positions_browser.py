@@ -23,6 +23,56 @@ ROW_BOX_JS = ("(name) => { const tr = Array.from(document.querySelectorAll('tabl
               " stop: box('c-stop'), weight: box('c-weight') }; }")
 
 
+# The strategy cards (#135): the Actual and Target figures of each bucket, as the text boxes of the figures.
+STRATEGY_BOX_JS = ("() => Array.from(document.querySelectorAll('table.strategy tbody tr')).map(tr => {"
+                   " const box = node => { const r = document.createRange(); r.selectNodeContents(node);"
+                   " const b = r.getBoundingClientRect();"
+                   " return { left: b.left, right: b.right, top: b.top, bottom: b.bottom }; };"
+                   " const actual = tr.querySelector('td.c-actual'); const target = tr.querySelector('td.c-target');"
+                   " return { label: box(actual.querySelector('.cell-label')), actual: box(actual.lastChild),"
+                   " target: box(target.lastChild) }; })")
+# The positions card whose name contains the given text (#135): the name's lines and the value's box.
+NAME_BOX_JS = ("(name) => { const tr = Array.from(document.querySelectorAll('table.positions tbody tr'))"
+               ".find(r => r.querySelector('td.c-security').textContent.includes(name));"
+               " const cell = tr.querySelector('td.c-security'); const first = cell.firstChild;"
+               " const r = document.createRange(); r.selectNodeContents(first);"
+               " const lines = Array.from(r.getClientRects());"
+               " const v = document.createRange(); v.selectNodeContents(tr.querySelector('td.c-value').firstChild);"
+               " const vb = v.getBoundingClientRect();"
+               " return { name: first.textContent.trim(), lines: lines.length,"
+               " nameLeft: Math.min(...lines.map(l => l.left)), nameRight: Math.max(...lines.map(l => l.right)),"
+               " nameTop: Math.min(...lines.map(l => l.top)), valueLeft: vb.left, valueTop: vb.top,"
+               " cellRight: cell.getBoundingClientRect().right }; }")
+
+
+class PositionsLongNameBrowserTests(BrowserTestCase):
+    """#135: the long generated name of one positions card (one word, no space to break at) at 390 px."""
+    LONG_NAME = "Donaudampfschifffahrtsgesellschaftskapitaensfonds"
+
+    @classmethod
+    def seed(cls, root):
+        rows = [dict(r, name=cls.LONG_NAME) if r["key"] == ps.ALPHA else r for r in ps.ROWS]
+        ps.seed_positions(root, rows=rows)
+
+    def test_phone_long_name_wraps_in_full_and_stays_left_of_the_value(self):
+        context, seen = self.open_context(PHONE_WIDTH, PHONE_HEIGHT)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(self.server.url + "/positions")
+        page.wait_for_load_state("networkidle")
+        box = page.evaluate(f"({NAME_BOX_JS})({json.dumps(self.LONG_NAME)})")
+        self.assertEqual(box["name"], self.LONG_NAME, "the name is shown in full, not cut off")
+        self.assertGreaterEqual(box["lines"], 2, "the long name wraps onto more lines")
+        self.assertLessEqual(box["nameRight"], box["valueLeft"], f"the name runs under the value: {box}")
+        self.assertLessEqual(box["nameRight"], box["cellRight"])
+        self.assertLessEqual(box["nameTop"], box["valueTop"] + 1, "the first line of the name sits beside the value")
+        scroll = page.evaluate("document.documentElement.scrollWidth")
+        self.assertLessEqual(scroll, PHONE_WIDTH, f"the positions page is {scroll} px wide")
+        self.assertEqual(seen["errors"], [])
+        page.close()
+
+
 class PositionsBrowserTests(BrowserTestCase):
     @classmethod
     def seed(cls, root):
@@ -130,6 +180,24 @@ class PositionsBrowserTests(BrowserTestCase):
         self.assertGreater(alpha["stop"][1], alpha["call"][1], "the stop line comes after the call line")
         self.assertNotEqual(alpha["security"][0], alpha["value"][0], "name and value sit in two columns")
 
+    def test_phone_strategy_figures_line_up_on_every_card(self):
+        """#135: on each strategy card the Actual figure ends at the same x as on the others, and so does the Target
+        figure. Each label stays beside its figure, and Actual stays left of Target."""
+        page, seen = self.open_positions(PHONE_WIDTH, PHONE_HEIGHT)
+        cards = page.evaluate(STRATEGY_BOX_JS)
+        self.assertEqual(len(cards), 5)
+        actual_right = [c["actual"]["right"] for c in cards]
+        target_right = [c["target"]["right"] for c in cards]
+        self.assertLessEqual(max(actual_right) - min(actual_right), 1.0, f"Actual edges differ: {actual_right}")
+        self.assertLessEqual(max(target_right) - min(target_right), 1.0, f"Target edges differ: {target_right}")
+        for card in cards:
+            self.assertLessEqual(card["label"]["right"], card["actual"]["left"] + 1.0, "the label overlaps its figure")
+            self.assertLess(card["label"]["top"], card["actual"]["bottom"], "the label is not beside its figure")
+            self.assertGreater(card["label"]["bottom"], card["actual"]["top"], "the label is not beside its figure")
+            self.assertLessEqual(card["actual"]["right"], card["target"]["left"], "Actual is not left of Target")
+        self.assertEqual(seen["errors"], [])
+        page.close()
+
     def test_phone_filter_links_take_the_full_width(self):
         page, seen = self.open_positions(PHONE_WIDTH, PHONE_HEIGHT)
         seg = page.evaluate("document.querySelector('nav.segment').getBoundingClientRect().width")
@@ -189,7 +257,7 @@ class PositionsBrowserTests(BrowserTestCase):
                 self.assertTrue(0 <= top < height, f"the what-if section starts at {top} px, not in view")
                 self.assertEqual(page.locator(".whatif-form input[aria-invalid='true']").count(), 3)
                 self.assertEqual(page.locator("#whatif-total-error").inner_text(),
-                                 "Shares must add up to 100 %. Now 95 %.")
+                                 "Shares must add up to 100.0 %. Now 95.0 %.")
                 scroll = page.evaluate("document.documentElement.scrollWidth")
                 self.assertLessEqual(scroll, width, f"the positions page is {scroll} px wide at {width}")
                 if width == PHONE_WIDTH:

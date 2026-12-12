@@ -235,6 +235,8 @@ table.strategy tbody th { font-size: 14px; font-weight: 400; letter-spacing: 0; 
   .fig, .fig:first-child { padding: 0; border-left: 0; }
   .fig-regime { display: none; }
   .fig .value { font-size: 22px; }
+  /* The sub line names a security (Largest weight, Nearest stop): a long name wraps and does not widen the page (issue 135). */
+  .fig .sub { overflow-wrap: anywhere; }
   .fig .incomplete-value { font-size: 18px; }
   .columns { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
   /* Attention rows stack into one column. */
@@ -253,7 +255,8 @@ table.strategy tbody th { font-size: 14px; font-weight: 400; letter-spacing: 0; 
   table.positions tr.sell { box-shadow: inset 3px 0 0 var(--red); padding-left: 12px; }
   table.positions tr.sell td:first-child { box-shadow: none; }  /* the card edge is the row's, not the cell's */
   table.positions td { display: block; padding: 0; border: 0; min-width: 0; }
-  table.positions .c-security { grid-column: 1; grid-row: 1; }
+  /* A long name wraps onto more lines (a name with no spaces breaks inside the word); it never runs under the value. */
+  table.positions .c-security { grid-column: 1; grid-row: 1; overflow-wrap: anywhere; }
   table.positions .c-value { grid-column: 2; grid-row: 1; justify-self: end; }
   table.positions .c-call { grid-column: 1; grid-row: 2; justify-self: start; }
   table.positions .c-pnl { grid-column: 2; grid-row: 2; justify-self: end; }
@@ -275,7 +278,10 @@ table.strategy tbody th { font-size: 14px; font-weight: 400; letter-spacing: 0; 
   table.strategy .c-bucket { grid-column: 1; grid-row: 1; justify-self: start; }
   table.strategy .c-status { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; }
   table.strategy .c-bar { grid-column: 1 / -1; grid-row: 2; width: auto; min-width: 0; }
-  table.strategy .c-actual { grid-column: 1; grid-row: 3; justify-self: start; text-align: left; }
+  /* Actual sits on the left, in a box of fixed width with its text right-aligned: its right edge is the same on
+     every card, whatever the Target figure beside it (issue 135). */
+  table.strategy .c-actual { grid-column: 1; grid-row: 3; justify-self: start; width: 8rem; text-align: right;
+    white-space: nowrap; }
   table.strategy .c-target { grid-column: 2; grid-row: 3; justify-self: end; text-align: right; }
   table.strategy .cell-label { display: inline; color: var(--muted); font-size: 12px; }
   button, .btn-primary, .btn-secondary, input, select, .input { height: 44px; }

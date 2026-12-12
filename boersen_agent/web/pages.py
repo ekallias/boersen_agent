@@ -294,7 +294,7 @@ def whatif_check(raw: dict[str, str]) -> tuple[dict[str, float] | None, dict[str
         return None, field_errors, None
     total = sum(values.values())
     if abs(total - 100) > api.WHATIF_TOTAL_TOLERANCE:
-        return None, {}, f"Shares must add up to 100 %. Now {round(total, 2):g} %."
+        return None, {}, f"Shares must add up to {formats.pct(100)}. Now {formats.pct(total)}."
     return values, {}, None
 
 

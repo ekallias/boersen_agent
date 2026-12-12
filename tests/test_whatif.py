@@ -113,7 +113,7 @@ class WhatIfFormTests(WhatIfTestCase):
 
     def test_a_total_of_95_names_the_total(self):
         html = self.page("stocks=50&bonds=30&cash=15")
-        self.assertIn("Shares must add up to 100 %. Now 95 %.", html)
+        self.assertIn("Shares must add up to 100.0 %. Now 95.0 %.", html)
         for name in ("stocks", "bonds", "cash"):
             tag = self.input_tag(html, name)
             self.assertIn('aria-invalid="true"', tag)
@@ -121,7 +121,15 @@ class WhatIfFormTests(WhatIfTestCase):
         self.assertIn('<p id="whatif-total-error" class="error whatif-total">', html)
 
     def test_a_total_of_105_names_the_total(self):
-        self.assertIn("Shares must add up to 100 %. Now 105 %.", self.page("stocks=50&bonds=30&cash=25"))
+        self.assertIn("Shares must add up to 100.0 %. Now 105.0 %.", self.page("stocks=50&bonds=30&cash=25"))
+
+    def test_a_total_just_outside_the_tolerance_shows_one_decimal(self):
+        # 100.06 is refused (the tolerance is 0.05 points) and rounds to 100.1, never to a false 100.0
+        self.assertIn("Shares must add up to 100.0 %. Now 100.1 %.", self.page("stocks=50&bonds=30&cash=20.06"))
+
+    def test_no_percent_on_the_page_has_a_plain_space_before_the_sign(self):
+        self.assertNotRegex(self.page("stocks=50&bonds=30&cash=15"), r"\d % ")
+        self.assertNotRegex(self.page(), r"\d %")
 
     def test_a_total_one_point_off_within_the_tolerance_is_valid(self):
         html = self.page("stocks=50&bonds=30&cash=20.04")

@@ -64,6 +64,10 @@ class MarketStocksTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"entry 1: missing \['symbol'\]"):
             _load_text(self.BASE + '[[market.stocks]]\nisin = "DE0005140008"\n')
 
+    def test_isin_with_a_wrong_check_digit_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, r"entry 1: not a valid ISIN: 'DE0005140001'"):
+            _load_text(self.BASE + '[[market.stocks]]\nisin = "DE0005140001"\nsymbol = "DBK.DE"\n')
+
     def test_unknown_key_is_rejected(self):
         with self.assertRaisesRegex(ValueError, r"unknown keys in \[\[market.stocks\]\] entry 1: \['exchange'\]"):
             _load_text(self.BASE + '[[market.stocks]]\nisin = "DE0005140008"\nsymbol = "DBK.DE"\nexchange = "F"\n')

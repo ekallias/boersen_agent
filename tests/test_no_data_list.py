@@ -108,6 +108,15 @@ class NoDataListTests(NoDataCliBase):
         self.assertTrue(self.store.prices("csv:NOSYM"))
         self.assertNotIn("Nosym AG", self.file_text())
 
+    def test_symbols_set_rejects_a_mistyped_isin_and_saves_nothing(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--config", str(self.config), "symbols", "set", "DE0005140001", "DBK.DE"])
+        self.assertEqual(code, 1)
+        self.assertIn("not a valid ISIN", err.getvalue())
+        self.assertIsNone(self.store.symbol_for_name(name_key("DE0005140001")))
+        self.assertIsNone(self.store.symbol_for_isin("DE0005140001"))
+
     def test_history_drop_removes_the_row_and_the_stock_from_the_list(self):
         self.cli("history", "backfill", "--apply")
         self.assertIn("Broken AG", self.file_text())

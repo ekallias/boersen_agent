@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from . import settings_override
+from .isin import is_valid_isin
 
 # Rule parameters. Values marked [U] are not stated in the newsletter and are best guesses;
 # calibrate them with tools/calibrate.py against the published dashboard states.
@@ -188,6 +189,8 @@ def _market_stocks(raw) -> list[dict]:
             raise ValueError(f"[[market.stocks]] entry {i}: missing {sorted(missing)}")
         if not str(row["isin"]).strip() or not str(row["symbol"]).strip():
             raise ValueError(f"[[market.stocks]] entry {i}: isin and symbol must not be empty")
+        if not is_valid_isin(str(row["isin"])):
+            raise ValueError(f"[[market.stocks]] entry {i}: not a valid ISIN: {str(row['isin']).strip()!r}")
         out.append({"isin": str(row["isin"]).strip().upper(), "symbol": str(row["symbol"]).strip(),
                     "name": str(row["name"]).strip() if row.get("name") else None})
     return out

@@ -10,6 +10,7 @@ from pathlib import Path
 from . import backfill
 from . import config as C
 from .agent import Agent
+from .isin import is_valid_isin, looks_like_isin
 from .marketdata import Market, make_provider
 from .newsletter import name_key
 from .paperless import PaperlessClient
@@ -100,10 +101,13 @@ def main(argv: list[str] | None = None) -> int:
     p = hs.add_parser("backfill", help="fetch the full history (from the start of history_years) for every stock on "
                                        "the list; a dry run unless --apply")
     p.add_argument("--apply", action="store_true", help="fetch and write (back up data/agent.db first)")
-    hs.add_parser("missing", help="print the no-data list (also rewrites no-price-data.md)")
-    p = hs.add_parser("drop", help="take a stock off the backfill list and off the no-data list")
+    hs.add_parser("missing", help="print the no-data list; also rewrites no-price-data.md and records the list "
+                                  "in data/agent.db (writes the database)")
+    p = hs.add_parser("drop", help="take a stock off the backfill list and off the no-data list "
+                                   "(writes data/agent.db)")
     p.add_argument("id", help="ISIN, or the name when the row has no ISIN")
-    p = hs.add_parser("accept", help="accept that a stock has no data: it is never retried")
+    p = hs.add_parser("accept", help="accept that a stock has no data: it is never retried "
+                                     "(writes data/agent.db)")
     p.add_argument("id", help="ISIN, or the name when the row has no ISIN")
 
     wp = sub.add_parser("watchlist", help="stocks added by hand to the backfill list (#154)")
@@ -205,6 +209,8 @@ def main(argv: list[str] | None = None) -> int:
             print("saved")
         elif args.cmd == "symbols":
             if args.scmd == "set":
+                if looks_like_isin(args.isin) and not is_valid_isin(args.isin):  # a mistyped ISIN is not a name (#154)
+                    raise ValueError(f"not a valid ISIN (check the 12 characters): {args.isin!r}")
                 if backfill.is_isin(args.isin):
                     store.set_symbol(args.isin, args.symbol, args.name, None, "user", True)
                 else:  # no ISIN (the newsletter's universe table has none): the name is the key (#154)

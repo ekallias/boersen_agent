@@ -18,6 +18,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+from .isin import is_valid_isin
 from .marketdata import NO_DATA
 from .newsletter import name_key
 from .portfolio import holdings
@@ -130,9 +131,16 @@ def dry_run(agent) -> dict:
     return dict(counts)
 
 
+def _allow_lookups(agent) -> None:
+    """The backfill gets its own search allowance (#154 review): a name without a stored symbol gets one search
+    (and a holding with an ISIN up to two), so the daily cap never leaves a name unsearched."""
+    agent.allow_lookups(2 * len(_candidates(agent, lookup=False)))
+
+
 def apply(agent) -> dict:
     """Fetch the full history for every stock on the backfill list, then rewrite the no-data file."""
     counts: Counter = Counter()
+    _allow_lookups(agent)
     for item in backfill_items(agent, lookup=True):
         if not item.symbol:
             counts["no symbol"] += 1  # recorded on the no-data list by write_no_data
@@ -145,6 +153,7 @@ def apply(agent) -> dict:
 def auto_backfill(agent) -> None:
     """Called by the daily run after it ingests a newer issue (criterion 11). Only stocks with no stored
     prices yet are fetched; a stock that already has prices is left to the normal forward-only refresh."""
+    _allow_lookups(agent)
     for item in backfill_items(agent, lookup=True):
         if not item.symbol or agent.store.prices(agent.market.series_key(item.symbol)):
             continue
@@ -177,8 +186,8 @@ def accept(agent, text: str) -> str:
 
 def watchlist_add(store, isin: str, symbol: str, name: str | None, today) -> None:
     isin = isin.strip().upper()
-    if not is_isin(isin):
-        raise ValueError(f"not an ISIN: {isin!r}")
+    if not is_valid_isin(isin):
+        raise ValueError(f"not a valid ISIN (check the 12 characters): {isin!r}")
     if not symbol.strip():
         raise ValueError("the symbol must not be empty")
     store.watchlist_add(isin, symbol.strip(), (name or "").strip() or None, today.isoformat())
@@ -235,7 +244,9 @@ def write_no_data(agent) -> Path:
     for item in items:
         series = _series(market, item)
         keep.add(series)
-        if not item.symbol and not store.price_status_accepted(series):
+        # A fund without a symbol is not recorded here: it shows only when a run asks for its price (funds are
+        # out of scope for the backfill, #154).
+        if not item.symbol and item.kind == "stock" and not store.price_status_accepted(series):
             store.price_status_set(series, NO_SYMBOL, today)
     store.price_status_prune(keep)
     path = agent.cfg.reports_dir / FILE_NAME

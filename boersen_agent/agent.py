@@ -41,6 +41,8 @@ class Agent:
         self.now = now or datetime.now()
         self.today = self.now.date()
         self._lookups = 0
+        self._lookup_limit = LOOKUP_BUDGET
+        self._misses: set[str] = set()  # queries the provider had no match for, this run (#154 review)
         self.notes: list[str] = []
 
     # ------------------------------------------------------------------ ingestion
@@ -87,8 +89,14 @@ class Agent:
         return issue.key
 
     # ------------------------------------------------------------------ symbols
+    def allow_lookups(self, extra: int) -> None:
+        """Raise this run's search allowance by `extra` searches (used by the history backfill, #154 review)."""
+        self._lookup_limit = max(self._lookup_limit, self._lookups + extra)
+
     def _lookup(self, query: str, enabled: bool = True):
-        if not enabled or not self.cfg.auto_lookup or self._lookups >= LOOKUP_BUDGET:
+        if not enabled or not self.cfg.auto_lookup or self._lookups >= self._lookup_limit:
+            return None
+        if query in self._misses:  # already searched this run without a hit: do not search again
             return None
         self._lookups += 1
         try:
@@ -96,7 +104,10 @@ class Agent:
         except DataError as e:
             self.market.errors.append(f"symbol lookup failed for {query}: {e}")
             return None
-        return hits[0] if hits else None
+        if not hits:
+            self._misses.add(query)
+            return None
+        return hits[0]
 
     def symbol_for(self, isin: str | None, name: str | None, lookup: bool = True) -> tuple[str | None, bool]:
         """The stored symbol; with lookup=True a provider search may fill it in (#154: a dry run uses False)."""

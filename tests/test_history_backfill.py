@@ -13,7 +13,7 @@ from unittest import mock
 from boersen_agent import agent as agent_mod
 from boersen_agent import backfill, cli, config, marketdata
 from boersen_agent.agent import Agent
-from boersen_agent.marketdata import CSVProvider, DataError, Market, Provider
+from boersen_agent.marketdata import CSVProvider, DataError, Market, Match, Provider
 from boersen_agent.newsletter import name_key
 from boersen_agent.store import Store
 from tests.helpers import write_csv
@@ -38,12 +38,19 @@ class FakeProvider(Provider):
     are not configured fall back to the CSV folder (when given) and otherwise return nothing. Counts calls."""
     name = "fake"
 
-    def __init__(self, series=None, errors=None, empty=(), csvdir=None):
+    def __init__(self, series=None, errors=None, empty=(), csvdir=None, hits=None):
         self.series = dict(series or {})
         self.errors = dict(errors or {})
         self.empty = set(empty)
         self.csv = CSVProvider(csvdir) if csvdir else None
+        self.hits = dict(hits or {})  # query -> symbol the provider knows for that name
         self.calls: list[tuple[str, str]] = []
+        self.searches: list[str] = []
+
+    def search(self, query):
+        self.searches.append(query)
+        symbol = self.hits.get(query)
+        return [Match(symbol, query, "FAKE", "EUR")] if symbol else []
 
     def history(self, symbol, start):
         self.calls.append((symbol, start.isoformat()))
@@ -228,6 +235,42 @@ class BackfillListTests(BackfillBase):
         self.set_universe(["Alpha AG", "Beta AG"], {"Alpha AG": "ALPHA"})
         backfill.drop(self.agent, "Beta AG")
         self.assertEqual([i.name for i in backfill.backfill_items(self.agent, lookup=False)], ["Alpha AG"])
+
+
+class LookupBudgetTests(BackfillBase):
+    """The backfill's own search allowance and the per-run miss cache (#154 review, round 1)."""
+
+    def test_a_name_the_provider_knows_on_the_30th_lookup_is_still_found(self):
+        # 30 unresolved names with distinct keys (name_key drops digits, so no numbers here): more than LOOKUP_BUDGET
+        names = [f"Werk {chr(97 + i // 26)}{chr(97 + i % 26)}x AG" for i in range(30)]
+        self.cfg.auto_lookup = True
+        self.provider.hits = {names[-1]: "LATE"}
+        self.provider.series["LATE"] = series_between(date(2023, 1, 1), END)
+        self.set_universe(names)
+        result = backfill.apply(self.agent)
+        self.assertEqual(len(self.provider.searches), 30)  # every name searched once
+        self.assertEqual(result["counts"], {"fetched": 1, "no symbol": 29})
+        self.assertEqual(self.store.symbol_for_name(name_key(names[-1]))["symbol"], "LATE")
+        self.assertTrue(self.store.prices("fake:LATE"))
+
+    def test_a_name_without_a_match_is_searched_once_per_run(self):
+        self.cfg.auto_lookup = True
+        self.set_universe(["Omega AG"])
+        backfill.apply(self.agent)
+        backfill.apply(self.agent)
+        self.assertEqual(self.provider.searches, ["Omega AG"])
+
+    def test_a_fund_without_a_symbol_is_not_recorded_or_listed_by_apply(self):
+        self.add_holding("LU0288759672", None, "BS Best", asset="fund")
+        backfill.apply(self.agent)
+        self.assertEqual(self.store.price_status_rows(), {})
+        text = (self.cfg.reports_dir / backfill.FILE_NAME).read_text(encoding="utf-8")
+        self.assertNotIn("BS Best", text)
+
+    def test_watchlist_rejects_an_isin_with_a_wrong_check_digit(self):
+        with self.assertRaisesRegex(ValueError, "not a valid ISIN"):
+            backfill.watchlist_add(self.store, "DE0005140001", "DBK.DE", "Deutsche Bank", END)
+        self.assertEqual(self.count("watchlist"), 0)
 
 
 class FakeEnvironmentRun(AgentFixture):

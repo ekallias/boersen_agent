@@ -112,3 +112,47 @@ class OverviewBrowserTests(BrowserTestCase):
             page.screenshot(path=str(folder / f"overview-{width}.png"), full_page=True)
             self.assertTrue((folder / f"overview-{width}.png").stat().st_size > 0)
             page.close()
+
+
+# #136: the word beside the stop distance on the attention rows, at the edges of the bands (generated data only).
+BAND_CALLS = [("A", "Alpha", "SELL", 70, overview_support.live(10.5, 9.5, 4.9)),
+              ("B", "Beta", "REVIEW", 55, overview_support.live(30.0, 27.0, 5.0)),
+              ("C", "Gamma", "BUY", 60, overview_support.live(50.0, 45.0, 10.0)),
+              ("D", "Delta", "REDUCE", 50, overview_support.live(100.0, 90.0, 10.01))]
+ATTN_DIST_JS = ("Array.from(document.querySelectorAll('a.attn')).map(a => { const d = a.querySelector('.attn-dist');"
+                " return { name: a.querySelector('.attn-name').textContent.trim(), text: d.textContent.trim(),"
+                " cls: d.className, color: getComputedStyle(d).color }; })")
+
+
+class OverviewStopWordBrowserTests(BrowserTestCase):
+    @classmethod
+    def seed(cls, root):
+        overview_support.save_snapshots(root, [(overview_support.DAY3, 1150.0, False)])
+        overview_support.save_daily(root, BAND_CALLS)
+
+    def test_the_word_and_colour_follow_the_bands_at_each_edge(self):
+        context, seen = self.open_context(DESKTOP_WIDTH, DESKTOP_HEIGHT)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(self.server.url + "/")
+        page.wait_for_load_state("networkidle")
+        rows = page.evaluate(ATTN_DIST_JS)
+        expected = {"Alpha": ("Near", "attn-dist stop-near", RED, "4.9"),
+                    "Beta": ("Caution", "attn-dist stop-caution", AMBER_INK, "5.0"),
+                    "Gamma": ("Caution", "attn-dist stop-caution", AMBER_INK, "10.0"),
+                    "Delta": (None, "attn-dist", None, "10.0")}
+        for name, (word, cls, color, figure) in expected.items():
+            with self.subTest(row=name):
+                row = next(r for r in rows if r["name"] == name)
+                self.assertIn(figure, row["text"])
+                self.assertEqual(row["cls"], cls)
+                if color is not None:  # a row with no tone keeps the row's ink colour
+                    self.assertEqual(row["color"], color)
+                if word:
+                    self.assertTrue(row["text"].startswith(word + " · "), row["text"])
+                else:
+                    self.assertNotIn("Near", row["text"])
+                    self.assertNotIn("Caution", row["text"])
+        self.assertEqual(seen["errors"], [])
+        page.close()

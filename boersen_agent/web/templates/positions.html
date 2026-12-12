@@ -60,7 +60,7 @@
     <td class="num c-weight" data-label="Weight">{% if r.weight_pct is not none %}<span class="weight-num">{{ r.weight_pct | pct }}</span> <progress class="weight-bar" max="100" value="{{ r.weight_pct }}">{{ r.weight_pct | pct }}</progress>{% else %}{{ r.weight_pct | pct }}{% endif %}</td>
     <td class="num c-pnl{% if r.pnl_pct is not none and r.pnl_pct > 0 %} up{% elif r.pnl_pct is not none and r.pnl_pct < 0 %} down{% endif %}">{{ r.pnl_pct | signed_pct }}</td>
     <td class="c-call">{% if r.action %}{{ badge(r.action) }}{% else %}<span class="muted">No call</span>{% endif %}</td>
-    <td class="num c-stop" data-label="Stop distance">{% set zone = r.dist_to_stop_pct | stop_zone %}{% if zone == "near" %}<span class="stop-near">Near · {{ r.dist_to_stop_pct | pct }}</span>{% elif zone == "caution" %}<span class="stop-caution">{{ r.dist_to_stop_pct | pct }}</span>{% else %}{{ r.dist_to_stop_pct | pct }}{% endif %}</td>
+    <td class="num c-stop" data-label="Stop distance">{% set zone = r.dist_to_stop_pct | stop_zone %}{% if zone == "near" %}<span class="stop-near">Near · {{ r.dist_to_stop_pct | pct }}</span>{% elif zone == "caution" %}<span class="stop-caution">Caution · {{ r.dist_to_stop_pct | pct }}</span>{% else %}{{ r.dist_to_stop_pct | pct }}{% endif %}</td>
   </tr>
   {% endfor %}
   </tbody>

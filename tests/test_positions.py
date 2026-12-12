@@ -171,7 +171,7 @@ class DistanceToStopTests(PositionsTestCase):
         self.save_live({"LU0000000002": {"stop": 45.5, "dist_to_stop_pct": 9.89}})
         row = self.rows()["Testfonds"]
         self.assertEqual((row["stop"], row["dist_to_stop_pct"]), (45.5, 9.89))
-        self.assertEqual(self.page_to_stop("Testfonds"), "9.9\u2009%")  # caution band
+        self.assertEqual(self.page_to_stop("Testfonds"), "Caution \u00b7 9.9\u2009%")  # caution band (#136)
 
     def test_distance_of_exactly_zero_is_not_unknown(self):
         self.seed_snapshot()

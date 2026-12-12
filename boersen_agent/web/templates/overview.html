@@ -64,7 +64,7 @@
       <span class="attn-price">{% if a.price is none %}No live price{% else %}Price {{ a.price | number(2) }} · Stop {{ a.stop | number(2) }}{% endif %}</span>
       <span class="attn-conf"><span class="conf-num">{{ a.confidence | number(0) }}</span><progress class="conf-bar" max="100" value="{{ a.confidence or 0 }}" aria-hidden="true"></progress></span>
       {% set zone = a.dist_to_stop_pct | stop_zone %}
-      <span class="attn-dist{% if zone %} stop-{{ zone }}{% endif %}">{% if zone == "near" %}Near · {% endif %}{{ a.dist_to_stop_pct | pct }}{% if a.dist_to_stop_pct is not none %} to stop{% endif %}</span>
+      <span class="attn-dist{% if zone %} stop-{{ zone }}{% endif %}">{% if zone == "near" %}Near · {% elif zone == "caution" %}Caution · {% endif %}{{ a.dist_to_stop_pct | pct }}{% if a.dist_to_stop_pct is not none %} to stop{% endif %}</span>
     </a>
   </li>
   {% endfor %}

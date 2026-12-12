@@ -299,6 +299,14 @@ table.strategy tbody th { font-size: 14px; font-weight: 400; letter-spacing: 0; 
 table.stocks tr { position: relative; }
 table.stocks td.c-name a::after { content: ""; position: absolute; inset: 0; }
 table.stocks tbody tr:hover td, table.stocks tr:has(a:focus-visible) td { background: var(--hover); }
+
+/* Hover (issue 136): a data row tints as a whole on positions, daily, issue, archive and trades. The header row has no
+   data cell, so it stays plain; so do the Settings rows, which are not marked data-rows. A link in the page content
+   tints too. Buttons, filter tabs and attention rows have the same tint already. A whole-row link stays clear, so the
+   row's tint is the only one. Focus styles are unchanged. */
+table.positions tbody tr:hover, table.data-rows tr:has(> td):hover { background: var(--hover); }
+main a:hover { background: var(--hover); }
+table.positions td a:hover, table.stocks td a:hover { background: transparent; }
 table.stocks td.c-isin { white-space: nowrap; }
 .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 16px 0; font-size: 14px; }
 .pager-range { color: var(--muted); font-size: 13px; margin-right: 8px; font-variant-numeric: tabular-nums; }

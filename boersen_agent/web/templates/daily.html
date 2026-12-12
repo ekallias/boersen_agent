@@ -16,7 +16,7 @@
 
 <h2>Action cards</h2>
 {% if d.calls %}
-<div class="table-wrap"><table>
+<div class="table-wrap"><table class="data-rows">
   <tr><th>Security</th><th>Call</th><th>Rules said</th><th class="num">Confidence</th><th>Rationale</th></tr>
   {% for c in d.calls %}
   <tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{{ badge(c.action) }}</td><td>{{ c.rule_action | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}{% if c.override_reason %} <span class="muted">({{ c.override_reason }})</span>{% endif %}</td></tr>
@@ -29,7 +29,7 @@
 {{ price_charts(d.calls, true, linkable) }}
 
 <h2>Market regime</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap"><table class="data-rows">
   <tr><th>Component</th><th>Computed</th><th>Newsletter</th><th>Source</th><th>Diverges</th></tr>
   {% for r in d.regime %}
   <tr><td>{{ r.label | plain }}</td><td>{{ r.now | signal }}</td><td>{{ r.newsletter | signal }}</td><td>{{ r.source_label | plain }}</td><td>{{ "Yes" if r.diverges else "No" }}</td></tr>

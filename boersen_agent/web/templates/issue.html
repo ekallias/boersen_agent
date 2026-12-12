@@ -20,7 +20,7 @@
 
 <h2>Your positions</h2>
 {% if i.position_calls %}
-<div class="table-wrap"><table>
+<div class="table-wrap"><table class="data-rows">
   <tr><th>Security</th><th>Call</th><th>Rules said</th><th class="num">Confidence</th><th>Rationale</th></tr>
   {% for c in i.position_calls %}<tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">rules only</span>{% endif %}</td><td>{{ c.rule_action | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
@@ -28,7 +28,7 @@
 
 <h2>Newsletter picks</h2>
 {% if i.newsletter_picks %}
-<div class="table-wrap"><table>
+<div class="table-wrap"><table class="data-rows">
   <tr><th>Security</th><th>Newsletter</th><th>{{ 'Call' if i.rules_only else 'AI call' }}</th><th>Verdict</th><th class="num">Confidence</th><th>Rationale</th></tr>
   {% for c in i.newsletter_picks %}<tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{% if c.newsletter_rec %}{{ badge(c.newsletter_rec) }}{% else %}{{ none | plain }}{% endif %}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">rules only</span>{% endif %}</td><td>{{ c.verdict | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
@@ -36,7 +36,7 @@
 
 <h2>New ideas</h2>
 {% if i.new_ideas %}
-<div class="table-wrap"><table>
+<div class="table-wrap"><table class="data-rows">
   <tr><th>Security</th><th>Call</th><th class="num">Confidence</th><th>Rationale</th></tr>
   {% for c in i.new_ideas %}<tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">rules only</span>{% endif %}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>

@@ -49,11 +49,12 @@ CALLS = [(ALPHA, "Alpha AG", "SELL", 70, {"price": 10.5, "stop": 9.0, "dist_to_s
          (EPSILON, "Epsilon AG", "BUY", 60, None)]
 
 
-def seed_positions(root, rows=None, total=None, live=True) -> None:
-    """The latest snapshot with ROWS (or the given rows), a daily run with the CALLS, and a stored total.
-    total None means an incomplete snapshot, as the daily job stores it while a holding has no price.
+def seed_positions(root, rows=None, total=None, live=True, calls=None) -> None:
+    """The latest snapshot with ROWS (or the given rows), a daily run with the CALLS (or the given calls), and a
+    stored total. total None means an incomplete snapshot, as the daily job stores it while a holding has no price.
     live False stores no stop price or distance for any call."""
     rows = ROWS if rows is None else rows
+    calls = CALLS if calls is None else calls
     if total is None:
         total = None if any(r.get("value_eur") is None for r in rows) else PRICED_TOTAL
     store = Store(root / "data" / "agent.db")
@@ -62,13 +63,13 @@ def seed_positions(root, rows=None, total=None, live=True) -> None:
             "market_view": MARKET_VIEW, "risks": [], "questions_for_user": [],
             "position_calls": [{"key": k, "name": n, "action": a, "confidence": c, "rationale": "Test",
                                 "rule_action": a, "rule_agreement": "agrees", "override_reason": ""}
-                               for k, n, a, c, _ in CALLS]}
+                               for k, n, a, c, _ in calls]}
     store.save_analysis(ws.DAILY_DATE, "daily", SimpleNamespace(model="test-model", data=data, usage={}),
                         f"{ws.DAILY_DATE}T08:00:00+01:00")
     store.save_suggestions(ws.DAILY_DATE, "daily", [
         {"key": k, "name": n, "action": a, "confidence": c, "isin": None, "symbol": None,
          "live": lv if live else None}
-        for k, n, a, c, lv in CALLS])
+        for k, n, a, c, lv in calls])
     store.close()
 
 

@@ -302,3 +302,49 @@ class PositionsBrowserTests(BrowserTestCase):
             page.screenshot(path=str(target), full_page=True)
             self.assertTrue(target.stat().st_size > 0)
             page.close()
+
+
+# #136: the word beside each stop distance at the edges of the bands. 4.9 % is red and says Near; 5 % and 10 % are
+# amber and say Caution; 10.01 % has no word and no colour. Generated data only.
+BAND_CALLS = [
+    (ps.ALPHA, "Alpha AG", "SELL", 70, {"price": 10.5, "stop": 9.5, "dist_to_stop_pct": 4.9}),
+    (ps.BETA, "Beta AG", "HOLD", 55, {"price": 30.0, "stop": 27.0, "dist_to_stop_pct": 5.0}),
+    (ps.GAMMA, "Gamma Fonds", "REVIEW", 55, {"price": 50.0, "stop": 45.0, "dist_to_stop_pct": 10.0}),
+    (ps.DELTA, "Delta Anleihe", "HOLD", 50, {"price": 100.0, "stop": 90.0, "dist_to_stop_pct": 10.01}),
+]
+STOP_CELLS_JS = ("Array.from(document.querySelectorAll('table.positions tbody tr')).map(tr => {"
+                 " const cell = tr.querySelector('td.c-stop'); const span = cell.querySelector('span');"
+                 " return { name: tr.querySelector('td.c-security').textContent, text: cell.textContent.trim(),"
+                 " cls: span ? span.className : '', color: span ? getComputedStyle(span).color : '' }; })")
+
+
+class PositionsStopWordBrowserTests(BrowserTestCase):
+    @classmethod
+    def seed(cls, root):
+        ps.seed_positions(root, calls=BAND_CALLS)
+
+    def test_the_word_and_colour_follow_the_bands_at_each_edge(self):
+        context, seen = self.open_context(DESKTOP_WIDTH, DESKTOP_HEIGHT)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(self.server.url + "/positions")
+        page.wait_for_load_state("networkidle")
+        cells = page.evaluate(STOP_CELLS_JS)
+        expected = {"Alpha AG": ("Near", "stop-near", RED, "4.9"),
+                    "Beta AG": ("Caution", "stop-caution", AMBER_INK, "5.0"),
+                    "Gamma Fonds": ("Caution", "stop-caution", AMBER_INK, "10.0"),
+                    "Delta Anleihe": (None, "", "", "10.0")}
+        for name, (word, cls, color, figure) in expected.items():
+            with self.subTest(row=name):
+                cell = next(c for c in cells if name in c["name"])
+                self.assertIn(figure, cell["text"])
+                self.assertEqual(cell["cls"], cls)
+                self.assertEqual(cell["color"], color)
+                if word:
+                    self.assertTrue(cell["text"].startswith(word + " · "), cell["text"])
+                else:
+                    self.assertNotIn("Near", cell["text"])
+                    self.assertNotIn("Caution", cell["text"])
+        self.assertEqual(seen["errors"], [])
+        page.close()

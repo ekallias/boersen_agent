@@ -12,7 +12,7 @@ and reports update after the next daily run; reports already made do not change.
 
 <h2>Holdings now</h2>
 {% if held %}
-<div class="table-wrap"><table>
+<div class="table-wrap"><table class="data-rows">
   <tr><th>Security</th><th>Quantity</th><th>Average price</th><th>Currency</th></tr>
   {% for h in held %}
   <tr><td>{{ h.name }}<br><span class="muted">{{ h.isin or "" }} {{ h.symbol or "" }}</span></td>
@@ -25,7 +25,7 @@ and reports update after the next daily run; reports already made do not change.
 
 <h2>Recorded buys</h2>
 {% if buys %}
-<div class="table-wrap"><table>
+<div class="table-wrap"><table class="data-rows">
   <tr><th>Date</th><th>Security</th><th>Quantity</th><th>Price</th><th>Fee</th><th>Currency</th><th></th></tr>
   {% for b in buys %}
   <tr>

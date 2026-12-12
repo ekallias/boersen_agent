@@ -101,7 +101,7 @@
       xaxis: { title: { text: xs.title }, automargin: true, gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED },
       yaxis: { title: { text: "Price" }, automargin: true, gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED },
       legend: { orientation: "h", x: 0, xanchor: "left", y: 1.02, yanchor: "bottom", font: { color: BODY } }
-    }, { responsive: true, displaylogo: false });
+    }, { responsive: true, displaylogo: false, showSendToCloud: false });
   }
 
   // ---- The weekly report's charts of an issue (issue #66). The data is the stored chart input, unchanged; the
@@ -228,7 +228,7 @@
     try { data = JSON.parse(el.getAttribute("data-chart")); } catch (e) { data = null; }
     if (!build || !data) { unavailable(el); return; }
     var chart = build(data);
-    plot(el, chart.traces, chart.layout, { responsive: true, displaylogo: false });
+    plot(el, chart.traces, chart.layout, { responsive: true, displaylogo: false, showSendToCloud: false });
   }
 
   document.querySelectorAll("div.chart[data-series]").forEach(safely(draw));

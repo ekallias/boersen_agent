@@ -506,6 +506,7 @@ DE.update(DE_WEB)
 # keys are the English text as written in the code; placeholders stay the same in both languages.
 DE_MORE = {
     "(no reason given)": "(kein Grund angegeben)",
+    "Price data:": "Preisdaten:",  # the price-data flag (#155)
     "AI is off ([ai] enabled = false in config.toml), so the model choice has no effect.":
         "KI ist aus ([ai] enabled = false in config.toml), daher hat die Modellwahl keine Wirkung.",
     "All": "Alle",
@@ -711,6 +712,27 @@ def reason(text: str) -> str:
     for pat, rep in _COMPILED:
         out = pat.sub(rep, out)
     return out
+
+
+# The price-data flag of the web view (#155): the three #154 reasons and the history reason, in German.
+PRICE_REASONS_DE = {
+    "no symbol set": "kein Symbol hinterlegt",
+    "provider returned no data": "Anbieter lieferte keine Daten",
+    "history does not reach back to the requested start": "Historie reicht nicht bis zum gewünschten Start",
+}
+
+
+def price_reason(text: str | None) -> str:
+    """A price-data reason in the report language. 'provider error: <message>' keeps its message."""
+    if not text:
+        return ""
+    if LANG != "de":
+        return text
+    if text in PRICE_REASONS_DE:
+        return PRICE_REASONS_DE[text]
+    if text.startswith("provider error: "):
+        return "Anbieterfehler: " + text[len("provider error: "):]
+    return text
 
 
 # ------------------------------------------------------------------ numbers and dates

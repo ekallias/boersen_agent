@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block eyebrow %}{{ _("Stock") }} · {{ _("Newsletter") }}{% endblock %}
+{% from "_flag.html" import price_line %}
 {% block content %}
 <h1>{{ s.name }}</h1>
+{{ price_line(price_reason) }}
 <p class="muted">{% if s.isin %}{{ s.isin }} · {% endif %}{{ _("Latest issue") }} {{ s.issue_key }} ({{ s.issue_date | date_short }})</p>
 {% if s.call %}<p><a href="/securities/{{ s.call.key | urlencode }}">{{ _("Call in the latest run:") }} {{ s.call.name }}</a></p>{% endif %}
 

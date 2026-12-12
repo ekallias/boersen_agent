@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_badges.html" import badge %}
+{% from "_flag.html" import price_flag_static %}
 {% block eyebrow %}{% if o.daily %}{{ o.daily.run_date | date_long }}{% else %}Börsen Agent{% endif %}{% endblock %}
 {% block content %}
 {% set daily = o.daily %}
@@ -79,7 +80,7 @@
   <li>
     <a class="attn" href="/securities/{{ a.key }}">
       <span class="attn-call">{{ badge(a.action) }}</span>
-      <span class="attn-name">{{ a.name }}</span>
+      <span class="attn-name">{{ a.name }}{{ price_flag_static(prices.reason(a.name, a.key)) }}</span>
       <span class="attn-price">{% if a.price is none %}{{ _("No live price") }}{% else %}{{ _("Price") }} {{ a.price | number(2) }} · {{ _("Stop") }} {{ a.stop | number(2) }}{% endif %}</span>
       <span class="attn-conf"><span class="conf-num">{{ a.confidence | number(0) }}</span><progress class="conf-bar" max="100" value="{{ a.confidence or 0 }}" aria-hidden="true"></progress></span>
       {% set zone = a.dist_to_stop_pct | stop_zone %}

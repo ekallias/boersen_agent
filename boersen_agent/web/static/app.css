@@ -179,6 +179,21 @@ input:focus, select:focus, .input:focus { border-color: var(--link); }
 .notice.error { border-left-color: var(--red); color: var(--red); }
 .notice.ok { border-left-color: var(--green); color: var(--green); }
 
+/* Price-data flag (issue 155): an amber warning icon beside a stock whose price history is unreliable. The icon is a
+   details block (a tap shows the reason without JavaScript); the static form is for a row that is itself a link.
+   The z-index keeps the icon above a stretched name link (table.stocks td.c-name a::after), so it stays tappable. */
+.price-flag { display: inline-block; vertical-align: middle; margin-left: 4px; position: relative; z-index: 1; }
+.price-flag summary { display: inline-flex; align-items: center; padding: 2px; color: var(--amber-ink); cursor: pointer; list-style: none; }
+.price-flag summary::-webkit-details-marker { display: none; }
+.price-flag summary:focus-visible { outline: 2px solid var(--amber-ink); outline-offset: 2px; }
+.price-flag-reason { display: block; margin-top: 4px; font-size: 13px; color: var(--amber-ink); max-width: 36ch; }
+.price-flag-static { display: inline-flex; align-items: center; margin-left: 4px; padding: 2px; color: var(--amber-ink); vertical-align: middle; }
+.price-flag-icon { display: block; }
+.price-flag-line { margin: 4px 0 16px; font-size: 14px; color: var(--amber-ink); }
+.price-flag-line .price-flag { margin-left: 0; }
+.price-flag-line > span { margin-left: 2px; }
+.chart-title { margin: 0 0 12px; }
+
 /* Empty state: dashed box, a title and one line. */
 .empty { margin: 20px 0; padding: 24px; border: 1px dashed var(--rule); text-align: center; color: var(--muted); }
 .empty .title { margin: 0 0 6px; font-family: 'Fraunces', Georgia, serif; font-size: 18px; color: var(--ink); }
@@ -367,7 +382,9 @@ table.stocks td.c-isin { white-space: nowrap; }
 @media (max-width: 640px) {
   .table-wrap { position: relative; }
   .segment a { min-height: 44px; }
-  main p > a:only-child, main p > strong > a:only-child { display: inline-flex; align-items: center; min-height: 44px; }
+  main p > a:only-child, main p > strong > a:only-child, main .chart-title > strong > a:only-child
+    { display: inline-flex; align-items: center; min-height: 44px; }
+  .price-flag summary { min-width: 44px; min-height: 44px; justify-content: center; box-sizing: border-box; }
   .table-wrap:not(.positions-wrap) > table:not(.stocks) td:has(> a) { padding-top: 0; padding-bottom: 0; }
   .table-wrap:not(.positions-wrap) > table:not(.stocks) td > a { display: inline-flex; align-items: center;
     min-height: 44px; }

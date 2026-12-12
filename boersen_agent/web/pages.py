@@ -18,13 +18,14 @@ from markupsafe import Markup
 
 from .. import i18n, trading_days
 from . import api, auth, formats, market_strip, strategy_bars
-from .store_ro import ReadOnlyStore
+from .store_ro import PriceFlags, ReadOnlyStore
 
 router = APIRouter()
 STATIC_DIR = Path(__file__).parent / "static"
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 formats.install(templates.env)  # {{ value | money }}, | date_short, | pct, ... (issue #74)
 templates.env.filters["reason"] = i18n.reason  # a stored rule reason, in the report language (German: REASONS_DE)
+templates.env.filters["price_reason"] = i18n.price_reason  # the price-data flag text (#155)
 templates.env.globals["_"] = i18n._  # {{ _("Overview") }}: the German text when the setting is de
 templates.env.globals["action_name"] = i18n.action  # SELL -> VERKAUFEN; the code itself stays in the data
 templates.env.globals["html_lang"] = lambda: i18n.LANG  # <html lang="de"> for the page
@@ -78,6 +79,12 @@ def _store(request: Request):
 
 def _reports(request: Request) -> Path:
     return Path(request.app.state.cfg.reports_dir)
+
+
+def _prices(request: Request, store: ReadOnlyStore) -> PriceFlags:
+    """The price-data flags of this request (#155): read-only, from the stored data, with today's Market.start."""
+    cfg = request.app.state.cfg
+    return PriceFlags(store, cfg.provider, cfg.history_years, _today())
 
 
 # The sign-in page's wording (#80). The JSON API keeps its own messages (api.do_login).
@@ -148,7 +155,7 @@ def overview_page(request: Request, store: ReadOnlyStore = Depends(_store)):
     if payload["daily"] is not None:  # the strip needs a daily run; without one nothing is fetched (#146)
         data["market_strip"] = _market_strip(request)
     return _page(request, "overview.html", i18n._("Overview"), o=data, stale=_stale_notice(store),
-                 failed=_failed_run_notice(store))
+                 failed=_failed_run_notice(store), prices=_prices(request, store))
 
 
 def _market_strip(request: Request) -> dict:
@@ -235,7 +242,7 @@ def daily_page(run_date: str, request: Request, store: ReadOnlyStore = Depends(_
     if data is None:
         return _missing(request, "daily brief for that date")
     return _page(request, "daily.html", f"{i18n._('Daily brief')} {formats.date_short(run_date)}", d=data,
-                 linkable=store.security_keys())
+                 linkable=store.security_keys(), prices=_prices(request, store))
 
 
 @router.get("/issues/{issue_key}", response_class=HTMLResponse)
@@ -247,7 +254,7 @@ def issue_page(issue_key: str, request: Request, store: ReadOnlyStore = Depends(
         return _missing(request, "newsletter issue")
     return _page(request, "issue.html", f"{i18n._('Issue')} {issue_key}", i=data,
                  cards=api.issue_chart_cards(data["charts"]),
-                 linkable=store.security_keys())
+                 linkable=store.security_keys(), prices=_prices(request, store))
 
 
 @router.get("/archive", response_class=HTMLResponse)
@@ -352,7 +359,7 @@ def positions_page(request: Request, asset: str | None = None, store: ReadOnlySt
            "stale": _stale_notice(store), "failed": _failed_run_notice(store), "linkable": store.security_keys(),
            "bars": strategy_bars.rows(data["strategy"]), "whatif": None, "whatif_errors": {},
            "whatif_total_error": None, "inputs": raw,
-           "diversified_weight": request.app.state.cfg.diversified_weight}
+           "diversified_weight": request.app.state.cfg.diversified_weight, "prices": _prices(request, store)}
     if submitted:
         values, ctx["whatif_errors"], ctx["whatif_total_error"] = whatif_check(raw)
         if values is not None:
@@ -367,7 +374,9 @@ def security_page(key: str, request: Request, store: ReadOnlyStore = Depends(_st
     data = api.security_payload(store, key)
     if data is None:
         return _missing(request, "security")
-    return _page(request, "security.html", data["call"]["name"], s=data)
+    prices = _prices(request, store)
+    return _page(request, "security.html", data["call"]["name"], s=data, prices=prices,
+                 price_reason=prices.reason(data["call"]["name"], data["call"]["key"]))
 
 
 STOCKS_PAGE_SIZE = 50
@@ -414,7 +423,8 @@ def stocks_page(request: Request, q: str | None = None, list_name: str | None = 
     data = api.stocks_payload(store, q, list_name)
     paging = _stocks_paging(len(data["items"]), page, data["q"], data["list"])
     shown = data["items"][paging["start"]:paging["end"]]
-    return _page(request, "stocks.html", i18n._("Stocks"), s=data, shown=shown, paging=paging)
+    return _page(request, "stocks.html", i18n._("Stocks"), s=data, shown=shown, paging=paging,
+                 prices=_prices(request, store))
 
 
 @router.get("/stocks/{key}", response_class=HTMLResponse)
@@ -424,4 +434,6 @@ def stock_page(key: str, request: Request, store: ReadOnlyStore = Depends(_store
     data = api.stock_payload(store, key)
     if data is None:
         return _missing(request, "stock in the latest issue")
-    return _page(request, "stock.html", data["name"], s=data)
+    prices = _prices(request, store)
+    return _page(request, "stock.html", data["name"], s=data, prices=prices,
+                 price_reason=prices.reason(data["name"], data["isin"] or data["key"]))

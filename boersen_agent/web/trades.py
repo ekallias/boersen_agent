@@ -185,8 +185,14 @@ def trades_page(request: Request, notice: str | None = None):
                   key=lambda r: (r["date"], r["id"]), reverse=True)
     held = [h for h in holdings_from(rows) if not h.is_cash]
     notice_text = NOTICES.get(notice or "")
-    return pages._page(request, "trades.html", i18n._("Trades"), buys=buys, held=held,
-                       notice=i18n._(notice_text) if notice_text else None)
+    # The price-data flags (#155) read the stored data through a read-only connection, kept open until rendered.
+    store = ReadOnlyStore.open(request.app.state.cfg.db_path)
+    try:
+        return pages._page(request, "trades.html", i18n._("Trades"), buys=buys, held=held,
+                           notice=i18n._(notice_text) if notice_text else None,
+                           prices=pages._prices(request, store))
+    finally:
+        store.close()
 
 
 @router.get("/trades/record", response_class=HTMLResponse)

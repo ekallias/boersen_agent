@@ -19,14 +19,14 @@
 <div class="table-wrap"><table class="data-rows">
   <tr><th>{{ _("Security") }}</th><th>{{ _("Call") }}</th><th>{{ _("Rules said") }}</th><th class="num">{{ _("Confidence") }}</th><th>{{ _("Rationale") }}</th></tr>
   {% for c in d.calls %}
-  <tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{{ badge(c.action) }}</td><td>{{ c.rule_action | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}{% if c.override_reason %} <span class="muted">({{ c.override_reason }})</span>{% endif %}</td></tr>
+  <tr><td>{{ name_link(c.key, c.name, linkable, prices.reason(c.name, c.key)) }}</td><td>{{ badge(c.action) }}</td><td>{{ c.rule_action | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}{% if c.override_reason %} <span class="muted">({{ c.override_reason }})</span>{% endif %}</td></tr>
   {% endfor %}
 </table></div>
 {% else %}
 <div class="empty"><p class="title">{{ _("No action cards") }}</p><p>{{ _("This brief has no action cards.") }}</p></div>
 {% endif %}
 
-{{ price_charts(d.calls, true, linkable) }}
+{{ price_charts(d.calls, true, linkable, prices) }}
 
 <h2>{{ _("Market regime") }}</h2>
 <div class="table-wrap"><table class="data-rows">

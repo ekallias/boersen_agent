@@ -34,9 +34,23 @@
     el.appendChild(p);
   }
 
+  // A touch screen (its main pointer is a finger, pointer: coarse, #147). Over a chart there the page must swipe
+  // and pinch, so the chart takes no drag (no zoom box, no range change) and shows no toolbar. Hover and tap values
+  // stay. A mouse keeps the drag zoom, the double-click reset and the toolbar.
+  var TOUCH = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+
+  function touchOnly(layout, config) {
+    layout.dragmode = false;
+    Object.keys(layout).forEach(function (key) {
+      if (/^[xy]axis/.test(key) && layout[key]) { layout[key].fixedrange = true; }
+    });
+    config.displayModeBar = false;
+  }
+
   // Draws into the box: the loading text goes, Plotly fills the box. A failed draw becomes "Chart unavailable.".
   function plot(el, traces, layout, config) {
     el.textContent = "";
+    if (TOUCH) { touchOnly(layout, config); }
     try {
       var done = Plotly.newPlot(el, traces, layout, config);
       if (done && done.catch) { done.catch(function () { unavailable(el); }); }

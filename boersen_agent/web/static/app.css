@@ -194,6 +194,14 @@ input:focus, select:focus, .input:focus { border-color: var(--link); }
 .price-flag-line { margin: 4px 0 16px; font-size: 14px; color: var(--amber-ink); }
 .price-flag-line .price-flag { margin-left: 0; }
 .price-flag-line > span { margin-left: 2px; }
+
+/* The stock page's price-history chart (#160). On a desktop the SVG (720 px drawn) fits its card. On a phone it keeps
+   its drawn size, so its axis labels stay readable, and the chart box scrolls sideways itself: the page does not. */
+.stock-chart svg { display: block; max-width: 100%; height: auto; }
+@media (max-width: 640px) {
+  .stock-chart { overflow-x: auto; }
+  .stock-chart svg { max-width: none; }
+}
 .chart-title { margin: 0 0 12px; }
 
 /* Empty state: dashed box, a title and one line. */

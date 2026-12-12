@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 from markupsafe import Markup
 
+from boersen_agent import i18n
 from boersen_agent.store import Store
 from boersen_agent.web import formats as f
 from boersen_agent.web import pages
@@ -194,6 +195,37 @@ class DateHelperTests(unittest.TestCase):
                          "Snapshot 5 Nov 2026; calls from 1 Oct 2026.")
         self.assertEqual(f.dates_in_text("No date here"), "No date here")
         self.assertEqual(f.dates_in_text(None), MISSING)
+
+
+class GermanFormatTests(unittest.TestCase):
+    """The German report language (issue #148): German separators and month and weekday names; English is unchanged."""
+
+    def setUp(self):
+        i18n.set_lang("de")
+        self.addCleanup(i18n.set_lang, "en")
+
+    def test_numbers_and_money_use_a_German_decimal_comma_and_thousands_dot(self):
+        self.assertEqual(f.number(1234.5), "1.234,50")
+        self.assertEqual(f.number(999.999), "1.000,00")
+        self.assertEqual(f.money(1234.5), "1.234,50 EUR")
+        self.assertEqual(f.money(0), "0,00 EUR")
+
+    def test_percent_has_a_comma_and_a_plain_space_before_the_percent_sign(self):
+        self.assertEqual(f.pct(35.9), "35,9 %")
+        self.assertEqual(f.signed_pct(1.2), "+1,2 %")
+        self.assertEqual(f.signed_pct(-0.3), "\u2212" + "0,3 %")  # the true minus sign stays
+
+    def test_dates_are_day_month_year_with_German_month_and_weekday_names(self):
+        self.assertEqual(f.date_short("2026-12-10"), "10.12.2026")
+        self.assertEqual(f.date_short(date(2026, 5, 29)), "29.05.2026")
+        self.assertEqual(f.date_time("2026-12-10T11:23:00+01:00"), "10.12.2026, 11:23")
+        self.assertEqual(f.date_long("2026-12-10"), "Donnerstag, 10. Dezember 2026")
+
+    def test_the_same_helpers_in_English_keep_their_formats(self):
+        i18n.set_lang("en")
+        self.assertEqual(f.money(1234.5), "1,234.50 EUR")
+        self.assertEqual(f.date_short("2026-12-10"), "10 Dec 2026")
+        self.assertEqual(f.date_time("2026-12-10T11:23:00+01:00"), "10 Dec 2026, 11:23")
 
 
 class LabelHelperTests(unittest.TestCase):

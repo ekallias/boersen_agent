@@ -4,6 +4,8 @@ the target. The status is a sentence a screen reader can read ("On target", "3.5
 Only presentation: the shares and targets come from api.positions_payload and are not changed here. All bars share
 one scale from 0 to the larger of SCALE_FLOOR_PCT and the highest actual or target value, so no bar overflows.
 """
+from boersen_agent import i18n
+from boersen_agent.web import formats
 from boersen_agent.web.formats import label
 
 TOLERANCE_PTS = 1.0     # "On target" when the actual share is within this many percentage points of the target
@@ -19,14 +21,14 @@ def scale_max(actual: dict, target: dict) -> float:
 def status(actual, target) -> str:
     """The status in words. A bucket without a target says so; a missing share cannot be compared."""
     if target is None:
-        return "No target"
+        return i18n._("No target")
     if actual is None:
         return "–"
     diff = round(float(actual) - float(target), 6)
     if abs(diff) <= TOLERANCE_PTS:
-        return "On target"
-    pts = f"{abs(diff):.1f} pts"
-    return f"{pts} over target" if diff > 0 else f"{pts} under target"
+        return i18n._("On target")
+    pts = i18n._("{n} pts").format(n=formats.number(abs(diff), 1))
+    return i18n._("{pts} over target").format(pts=pts) if diff > 0 else i18n._("{pts} under target").format(pts=pts)
 
 
 def position(value, top: float):

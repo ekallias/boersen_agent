@@ -1,4 +1,5 @@
-"""HTML pages of the web view (desktop first, English). They render the same payloads as the JSON API."""
+"""HTML pages of the web view (desktop first; English or German by the report language setting). They render the
+same payloads as the JSON API."""
 from __future__ import annotations
 
 import hashlib
@@ -15,7 +16,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
-from .. import trading_days
+from .. import i18n, trading_days
 from . import api, auth, formats, market_strip, strategy_bars
 from .store_ro import ReadOnlyStore
 
@@ -23,6 +24,10 @@ router = APIRouter()
 STATIC_DIR = Path(__file__).parent / "static"
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 formats.install(templates.env)  # {{ value | money }}, | date_short, | pct, ... (issue #74)
+templates.env.filters["reason"] = i18n.reason  # a stored rule reason, in the report language (German: REASONS_DE)
+templates.env.globals["_"] = i18n._  # {{ _("Overview") }}: the German text when the setting is de
+templates.env.globals["action_name"] = i18n.action  # SELL -> VERKAUFEN; the code itself stays in the data
+templates.env.globals["html_lang"] = lambda: i18n.LANG  # <html lang="de"> for the page
 BERLIN = ZoneInfo("Europe/Berlin")
 
 
@@ -79,10 +84,33 @@ def _reports(request: Request) -> Path:
 LOGIN_WRONG_PASSWORD = "That password did not work. Try again."
 
 
+# Chart words used by static/charts.js: the page passes them as window.BA_I18N (keyed by the English text), so the
+# script shows the report language; an English page maps every word to itself.
+CHART_TEXT = (
+    "Chart unavailable.", "Close", "Stop", "Today", "10 W avg", "39 W avg", "Date", "Observation", "Price", "Issue",
+    "positive votes", "Positive votes", "positive:negative", "positive above", "Issue date", "Zinsstruktur value",
+    "warning below 0", "KUV (price / sales, log)", "relative strength (price ÷ 15-month median × 100)", "stock list",
+    "newsletter", "computed", "top ", " by RS",
+)
+
+
+def js_strings() -> dict[str, str]:
+    return {text: i18n._(text) for text in CHART_TEXT}
+
+
+templates.env.globals["js_strings"] = js_strings
+
+
+def _missing(request: Request, what: str) -> HTMLResponse:
+    """The 404 page: 'No <what> here.' in the report language."""
+    message = i18n._("No {what} here.").format(what=i18n._(what))
+    return _page(request, "missing.html", i18n._("Not found"), 404, message=message)
+
+
 @router.get("/login", response_class=HTMLResponse)
 def login_form(request: Request):
     signed_out = request.query_params.get("signed_out") == "1"
-    return templates.TemplateResponse(request, "login.html", {"title": "Sign in", "authenticated": False,
+    return templates.TemplateResponse(request, "login.html", {"title": i18n._("Sign in"), "authenticated": False,
                                                               "error": None, "invalid": False,
                                                               "signed_out": signed_out})
 
@@ -95,8 +123,8 @@ def login_submit(request: Request, password: str = Form(...)):
     except api.ApiError as e:
         wrong = e.code == "unauthorized"
         return templates.TemplateResponse(request, "login.html",
-                                          {"title": "Sign in", "authenticated": False,
-                                           "error": LOGIN_WRONG_PASSWORD if wrong else e.message,
+                                          {"title": i18n._("Sign in"), "authenticated": False,
+                                           "error": i18n._(LOGIN_WRONG_PASSWORD) if wrong else i18n._(e.message),
                                            "invalid": wrong, "signed_out": False},
                                           status_code=e.status)
     response = RedirectResponse("/", status_code=303)
@@ -119,7 +147,7 @@ def overview_page(request: Request, store: ReadOnlyStore = Depends(_store)):
     data = _overview_view(payload)
     if payload["daily"] is not None:  # the strip needs a daily run; without one nothing is fetched (#146)
         data["market_strip"] = _market_strip(request)
-    return _page(request, "overview.html", "Overview", o=data, stale=_stale_notice(store),
+    return _page(request, "overview.html", i18n._("Overview"), o=data, stale=_stale_notice(store),
                  failed=_failed_run_notice(store))
 
 
@@ -180,8 +208,9 @@ def _history_svg(points: list[dict]) -> Markup | None:
         segments.append(" ".join(current))
     first, last = points[0]["date"], points[-1]["date"]
     parts = [
-        f'<svg class="history" viewBox="0 0 {_CHART_W} {_CHART_H}" role="img" aria-label="Line chart of the stored '
-        f'portfolio values, {escape(formats.date_short(first))} to {escape(formats.date_short(last))}">',
+        f'<svg class="history" viewBox="0 0 {_CHART_W} {_CHART_H}" role="img" aria-label="'
+        + escape(i18n._("Line chart of the stored portfolio values, {from} to {to}").format(
+            **{"from": formats.date_short(first), "to": formats.date_short(last)})) + '">',
         f'<line class="axis" x1="{_CHART_L}" y1="{y(hi_v):.1f}" x2="{_CHART_W - _CHART_R}" y2="{y(hi_v):.1f}"/>',
         f'<line class="axis" x1="{_CHART_L}" y1="{y(lo_v):.1f}" x2="{_CHART_W - _CHART_R}" y2="{y(lo_v):.1f}"/>',
         f'<text class="tick" x="{_CHART_L - 8}" y="{y(hi_v) + 4:.1f}" text-anchor="end">'
@@ -204,8 +233,8 @@ def daily_page(run_date: str, request: Request, store: ReadOnlyStore = Depends(_
         return RedirectResponse("/login", status_code=303)
     data = api.daily_payload(store, _reports(request), run_date)
     if data is None:
-        return _page(request, "missing.html", "Not found", 404, what="daily brief for that date")
-    return _page(request, "daily.html", f"Daily brief {formats.date_short(run_date)}", d=data,
+        return _missing(request, "daily brief for that date")
+    return _page(request, "daily.html", f"{i18n._('Daily brief')} {formats.date_short(run_date)}", d=data,
                  linkable=store.security_keys())
 
 
@@ -215,8 +244,9 @@ def issue_page(issue_key: str, request: Request, store: ReadOnlyStore = Depends(
         return RedirectResponse("/login", status_code=303)
     data = api.issue_payload(store, _reports(request), issue_key)
     if data is None:
-        return _page(request, "missing.html", "Not found", 404, what="newsletter issue")
-    return _page(request, "issue.html", f"Issue {issue_key}", i=data, cards=api.issue_chart_cards(data["charts"]),
+        return _missing(request, "newsletter issue")
+    return _page(request, "issue.html", f"{i18n._('Issue')} {issue_key}", i=data,
+                 cards=api.issue_chart_cards(data["charts"]),
                  linkable=store.security_keys())
 
 
@@ -225,7 +255,7 @@ def archive_page(request: Request):
     if not _authed(request):
         return RedirectResponse("/login", status_code=303)
     data = api.archive_payload(_reports(request), 500)
-    return _page(request, "archive.html", "Archive", a=data)
+    return _page(request, "archive.html", i18n._("Archive"), a=data)
 
 
 @lru_cache(maxsize=1)
@@ -269,19 +299,19 @@ def font_file(name: str):
 
 
 # The segmented filter on the Positions page (#76): one link per asset class, with its count over the whole portfolio.
-POSITION_FILTERS = (("stock", "Stocks"), ("fund", "Funds"), ("bond", "Bonds"), ("cash", "Cash"))
+POSITION_FILTERS = (("stock", "Stocks"), ("fund", "Funds"), ("bond", "Bonds"), ("cash", "Cash"))  # English keys
 
 
 def _positions_filters(counts: dict, chosen: str | None) -> list[dict]:
     """All first, then the four classes; the chosen one is selected. Empty classes stay as links (muted)."""
-    filters = [{"asset": None, "label": "All", "count": counts["all"], "selected": chosen is None}]
+    filters = [{"asset": None, "label": i18n._("All"), "count": counts["all"], "selected": chosen is None}]
     for asset, label in POSITION_FILTERS:
-        filters.append({"asset": asset, "label": label, "count": counts[asset], "selected": chosen == asset})
+        filters.append({"asset": asset, "label": i18n._(label), "count": counts[asset], "selected": chosen == asset})
     return filters
 
 
 WHATIF_FIELDS = ("stocks", "bonds", "cash")
-WHATIF_NOT_A_NUMBER = "Enter numbers for all three."
+WHATIF_NOT_A_NUMBER = "Enter numbers for all three."  # translated where shown (i18n._)
 WHATIF_NEGATIVE = "Targets cannot be negative."
 
 
@@ -296,16 +326,17 @@ def whatif_check(raw: dict[str, str]) -> tuple[dict[str, float] | None, dict[str
         except ValueError:
             number = math.nan
         if not math.isfinite(number):
-            field_errors[name] = WHATIF_NOT_A_NUMBER
+            field_errors[name] = i18n._(WHATIF_NOT_A_NUMBER)
         elif number < 0:
-            field_errors[name] = WHATIF_NEGATIVE
+            field_errors[name] = i18n._(WHATIF_NEGATIVE)
         else:
             values[name] = number
     if field_errors:
         return None, field_errors, None
     total = sum(values.values())
     if abs(total - 100) > api.WHATIF_TOTAL_TOLERANCE:
-        return None, {}, f"Shares must add up to {formats.pct(100)}. Now {formats.pct(total)}."
+        message = i18n._("Shares must add up to {total}. Now {now}.")
+        return None, {}, message.format(total=formats.pct(100), now=formats.pct(total))
     return values, {}, None
 
 
@@ -326,7 +357,7 @@ def positions_page(request: Request, asset: str | None = None, store: ReadOnlySt
         values, ctx["whatif_errors"], ctx["whatif_total_error"] = whatif_check(raw)
         if values is not None:
             ctx["whatif"] = api.whatif_payload(store, values["stocks"], values["bonds"], values["cash"])
-    return _page(request, "positions.html", "Positions", **ctx)
+    return _page(request, "positions.html", i18n._("Positions"), **ctx)
 
 
 @router.get("/securities/{key}", response_class=HTMLResponse)
@@ -335,7 +366,7 @@ def security_page(key: str, request: Request, store: ReadOnlyStore = Depends(_st
         return RedirectResponse("/login", status_code=303)
     data = api.security_payload(store, key)
     if data is None:
-        return _page(request, "missing.html", "Not found", 404, what="security")
+        return _missing(request, "security")
     return _page(request, "security.html", data["call"]["name"], s=data)
 
 
@@ -383,7 +414,7 @@ def stocks_page(request: Request, q: str | None = None, list_name: str | None = 
     data = api.stocks_payload(store, q, list_name)
     paging = _stocks_paging(len(data["items"]), page, data["q"], data["list"])
     shown = data["items"][paging["start"]:paging["end"]]
-    return _page(request, "stocks.html", "Stocks", s=data, shown=shown, paging=paging)
+    return _page(request, "stocks.html", i18n._("Stocks"), s=data, shown=shown, paging=paging)
 
 
 @router.get("/stocks/{key}", response_class=HTMLResponse)
@@ -392,5 +423,5 @@ def stock_page(key: str, request: Request, store: ReadOnlyStore = Depends(_store
         return RedirectResponse("/login", status_code=303)
     data = api.stock_payload(store, key)
     if data is None:
-        return _page(request, "missing.html", "Not found", 404, what="stock in the latest issue")
+        return _missing(request, "stock in the latest issue")
     return _page(request, "stock.html", data["name"], s=data)

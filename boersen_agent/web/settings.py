@@ -10,7 +10,7 @@ import logging
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from .. import config, settings_override as so
+from .. import config, i18n, settings_override as so
 from . import auth, pages
 
 log = logging.getLogger(__name__)
@@ -25,8 +25,8 @@ NOTICES = {
                     "analysis text. Saving starts no run and makes no AI call.",
 }
 MODEL_FIELDS = {"ai.model_daily": "model_daily", "ai.model_issue": "model_issue"}
-LANGUAGE_NAMES = {"en": "English", "de": "German (Deutsch)"}
-FORMAT_NAMES = {"pdf": "PDF attachment", "html": "HTML in the e-mail body"}
+LANGUAGE_NAMES = {"en": "English", "de": "Deutsch"}  # the names stay in their own language, in both UIs
+FORMAT_NAMES = {"pdf": "PDF attachment", "html": "HTML in the e-mail body"}  # English keys, translated where shown
 LABELS = {"report.language": "Report language", "brief.market_items": "Market strip (daily brief)",
           "email.daily_format": "Daily brief e-mail format", "report.conclusion_page": "Conclusion page",
           **so.MODEL_LABELS}
@@ -37,9 +37,9 @@ def _shown(key: str, value) -> str:
     if key == "report.language":
         return LANGUAGE_NAMES.get(value, str(value))
     if key == "email.daily_format":
-        return FORMAT_NAMES.get(value, str(value))
+        return i18n._(FORMAT_NAMES[value]) if value in FORMAT_NAMES else str(value)
     if key == "report.conclusion_page":
-        return "off" if value is None else f"page {value}"
+        return i18n._("off") if value is None else i18n._("page {n}").format(n=value)
     if key in so.MODEL_KEYS:
         return str(value)
     return "; ".join(f"{i['label']} ({i['symbol']}, {i['kind']})" for i in value)
@@ -72,9 +72,9 @@ def _model_options(cfg, key: str) -> list[str]:
 
 def _ai_note(cfg) -> str | None:
     if not cfg.ai_enabled:
-        return "AI is off ([ai] enabled = false in config.toml), so the model choice has no effect."
+        return i18n._("AI is off ([ai] enabled = false in config.toml), so the model choice has no effect.")
     if cfg.ai_mode == "handoff":
-        return "Hand-off mode: the model choice has no effect; the analysis is written in the Claude session."
+        return i18n._("Hand-off mode: the model choice has no effect; the analysis is written in the Claude session.")
     return None
 
 
@@ -103,13 +103,14 @@ def _view(cfg, form: dict | None) -> dict:
     settings = []
     for key in so.KEYS:
         source = cfg.settings_source.get(key, "config.toml")
-        settings.append({"key": key, "label": LABELS[key], "shown": _shown(key, current_effective(cfg, key)),
+        settings.append({"key": key, "label": i18n._(LABELS[key]), "shown": _shown(key, current_effective(cfg, key)),
                          "source": source, "base": _shown(key, _config_value(cfg, base, key)),
                          "reset": source == "web view"})
-    models = [{"field": MODEL_FIELDS[key], "label": LABELS[key], "selected": current_effective(cfg, key),
+    models = [{"field": MODEL_FIELDS[key], "label": i18n._(LABELS[key]), "selected": current_effective(cfg, key),
                "options": _model_options(cfg, key)} for key in so.MODEL_KEYS]
     return {"inputs": inputs, "rows": rows, "settings": settings, "models": models, "ai_note": _ai_note(cfg),
-            "languages": list(LANGUAGE_NAMES.items()), "formats": list(FORMAT_NAMES.items()),
+            "languages": list(LANGUAGE_NAMES.items()),
+            "formats": [(code, i18n._(name)) for code, name in FORMAT_NAMES.items()],
             "kinds": sorted(config.MARKET_KINDS)}
 
 
@@ -120,11 +121,15 @@ def current_effective(cfg, key: str):
             "ai.model_issue": cfg.ai_model_issue or cfg.ai_model}[key]
 
 
+def _notice(name: str | None) -> str | None:
+    return i18n._(NOTICES[name]) if name in NOTICES else None
+
+
 def _settings_page(request: Request, cfg, form: dict | None = None, errors: list[str] | None = None,
                    notice: str | None = None, status: int = 200) -> HTMLResponse:
     token = request.app.state.sessions.csrf_token(request.cookies.get(auth.COOKIE))
-    return pages._page(request, "settings.html", "Settings", status_code=status,
-                       s=_view(cfg, form), errors=errors or [], notice=NOTICES.get(notice or ""), csrf=token)
+    return pages._page(request, "settings.html", i18n._("Settings"), status_code=status,
+                       s=_view(cfg, form), errors=errors or [], notice=_notice(notice), csrf=token)
 
 
 def _csrf_ok(request: Request, given: str | None) -> bool:
@@ -166,7 +171,7 @@ async def settings_save(request: Request):
     fields = {k: v for k, v in form.items() if isinstance(v, str)}
     cfg = request.app.state.cfg
     if not _csrf_ok(request, fields.get("csrf")):
-        return _settings_page(request, cfg, errors=[CSRF_MESSAGE], status=400)
+        return _settings_page(request, cfg, errors=[i18n._(CSRF_MESSAGE)], status=400)
     values, errors = _parse(fields)
     if errors:
         return _settings_page(request, cfg, form=fields, errors=errors, status=400)
@@ -182,7 +187,7 @@ async def settings_save(request: Request):
     except OSError as e:
         log.warning("web settings file could not be written (%s); nothing was changed", type(e).__name__)
         return _settings_page(request, cfg, form=fields,
-                              errors=["The settings file could not be written. Nothing was changed."], status=500)
+                              errors=[i18n._("The settings file could not be written. Nothing was changed.")], status=500)
     request.app.state.cfg = config.with_settings(cfg, overrides)
     log.info("web settings saved: %s", ", ".join(sorted(overrides)) or "none (config.toml applies)")
     return RedirectResponse("/settings?notice=saved", status_code=303)
@@ -196,10 +201,10 @@ async def settings_reset(request: Request):
     fields = {k: v for k, v in form.items() if isinstance(v, str)}
     cfg = request.app.state.cfg
     if not _csrf_ok(request, fields.get("csrf")):
-        return _settings_page(request, cfg, errors=[CSRF_MESSAGE], status=400)
+        return _settings_page(request, cfg, errors=[i18n._(CSRF_MESSAGE)], status=400)
     key = fields.get("setting", "")
     if key not in so.KEYS:
-        return _settings_page(request, cfg, errors=["Unknown setting: nothing was changed."], status=400)
+        return _settings_page(request, cfg, errors=[i18n._("Unknown setting: nothing was changed.")], status=400)
     path = so.path_for(cfg.data_dir)
     try:
         current = so.read(path) if path.exists() else {}
@@ -209,7 +214,7 @@ async def settings_reset(request: Request):
         return _settings_page(request, cfg, errors=[f"{e.label}: {e.reason}."], status=500)
     except OSError as e:
         log.warning("web settings file could not be written (%s); nothing was changed", type(e).__name__)
-        return _settings_page(request, cfg, errors=["The settings file could not be written. Nothing was changed."],
+        return _settings_page(request, cfg, errors=[i18n._("The settings file could not be written. Nothing was changed.")],
                               status=500)
     request.app.state.cfg = config.with_settings(cfg, current)
     log.info("web setting reset: %s", key)
@@ -226,7 +231,7 @@ async def models_save(request: Request):
     fields = {k: v for k, v in form.items() if isinstance(v, str)}
     cfg = request.app.state.cfg
     if not _csrf_ok(request, fields.get("csrf")):
-        return _settings_page(request, cfg, errors=[CSRF_MESSAGE], status=400)
+        return _settings_page(request, cfg, errors=[i18n._(CSRF_MESSAGE)], status=400)
     chosen: dict[str, str] = {}
     errors: list[str] = []
     for key in so.MODEL_KEYS:
@@ -234,7 +239,7 @@ async def models_save(request: Request):
         if value in _model_options(cfg, key):
             chosen[key] = value
         else:
-            errors.append(f"{LABELS[key]}: choose one of the models in the list.")
+            errors.append(f"{i18n._(LABELS[key])}: {i18n._('choose one of the models in the list.')}")
     if errors:
         return _settings_page(request, cfg, errors=errors, status=400)
     path = so.path_for(cfg.data_dir)
@@ -251,7 +256,7 @@ async def models_save(request: Request):
         return _settings_page(request, cfg, errors=[f"{e.label}: {e.reason}."], status=500)
     except OSError as e:
         log.warning("web settings file could not be written (%s); nothing was changed", type(e).__name__)
-        return _settings_page(request, cfg, errors=["The settings file could not be written. Nothing was changed."],
+        return _settings_page(request, cfg, errors=[i18n._("The settings file could not be written. Nothing was changed.")],
                               status=500)
     request.app.state.cfg = config.with_settings(cfg, stored)
     log.info("web model choice saved: %s", ", ".join(sorted(chosen)))

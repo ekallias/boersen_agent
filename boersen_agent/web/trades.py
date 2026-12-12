@@ -16,7 +16,7 @@ from datetime import datetime
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from .. import trades
+from .. import i18n, trades
 from ..portfolio import holdings_from
 from ..store import Store
 from . import auth, pages
@@ -96,18 +96,20 @@ def _message(e: Exception) -> str:
     """The reason, with its field's label when the rule names a field."""
     field = getattr(e, "field", "")
     reason = getattr(e, "reason", None) or str(e)
-    return f"{LABELS[field]}: {reason}" if field in LABELS else reason
+    return f"{i18n._(LABELS[field])}: {reason}" if field in LABELS else reason
 
 
 def _correction_token_page(request: Request, token: str, data: dict):
     """A correction token sent to the record save: refused, and the token stays usable for its own Save (#110)."""
     _pending(request).restore(token, data)
-    return pages._page(request, "trade_error.html", "Trades", status_code=400, message=CORRECTION_TOKEN_MESSAGE)
+    return pages._page(request, "trade_error.html", i18n._("Trades"), status_code=400,
+                       message=i18n._(CORRECTION_TOKEN_MESSAGE))
 
 
 def _busy_page(request: Request, status: int = 409):
     """A read or write hit a database that another program holds. Nothing was changed."""
-    return pages._page(request, "trade_error.html", "Trades", status_code=status, message=BUSY_MESSAGE)
+    return pages._page(request, "trade_error.html", i18n._("Trades"), status_code=status,
+                       message=i18n._(BUSY_MESSAGE))
 
 
 def _read_rows(request: Request) -> list[dict]:
@@ -137,13 +139,13 @@ def _form_page(request: Request, *, mode: str, fields: dict, errors: list[str], 
             rows = _read_rows(request)
         except sqlite3.Error:
             return _busy_page(request)
-    options = [{"value": "new", "label": "New security"}] + [
+    options = [{"value": "new", "label": i18n._("New security")}] + [
         {"value": h.key, "label": f"{h.name} ({h.isin or h.symbol}, {h.currency})"} for h in _held(rows).values()]
-    title = "Correct a buy" if mode == "edit" else "Record a trade"
+    title = i18n._("Correct a buy") if mode == "edit" else i18n._("Record a trade")
     action = f"/trades/edit/{edit_id}/review" if mode == "edit" else "/trades/record/review"
     return pages._page(request, "trade_form.html", title, status_code=status, mode=mode, fields=fields,
-                       errors=errors, options=options, action=action, edit_id=edit_id, version=version,
-                       csrf=_csrf_token(request), today=_today().isoformat())
+                       errors=[i18n._(e) for e in errors], options=options, action=action, edit_id=edit_id,
+                       version=version, csrf=_csrf_token(request), today=_today().isoformat())
 
 
 def _review_page(request: Request, *, data: dict, token: str, errors: list[str] | None = None, status: int = 200):
@@ -156,9 +158,10 @@ def _review_page(request: Request, *, data: dict, token: str, errors: list[str] 
     lines = {"quantity": v["quantity"], "price": v["price"], "fee": v["fee"], "currency": v["currency"],
              "date": v["date"], "total": total, "name": v.get("name") or "", "isin": v.get("isin") or "",
              "symbol": v.get("symbol") or ""}
-    return pages._page(request, "trade_review.html", "Check the trade", status_code=status, mode=mode, kind=kind,
-                       lines=lines, old=data.get("old"), preview=data.get("preview", {}), token=token,
-                       errors=errors or [], action=action, edit_id=edit_id, csrf=_csrf_token(request))
+    return pages._page(request, "trade_review.html", i18n._("Check the trade"), status_code=status, mode=mode,
+                       kind=kind, lines=lines, old=data.get("old"), preview=data.get("preview", {}), token=token,
+                       errors=[i18n._(e) for e in errors or []], action=action, edit_id=edit_id,
+                       csrf=_csrf_token(request))
 
 
 def _store_problem(request: Request, data: dict, token: str, error: Exception):
@@ -181,7 +184,9 @@ def trades_page(request: Request, notice: str | None = None):
     buys = sorted((r for r in rows if r["kind"] == "buy"),
                   key=lambda r: (r["date"], r["id"]), reverse=True)
     held = [h for h in holdings_from(rows) if not h.is_cash]
-    return pages._page(request, "trades.html", "Trades", buys=buys, held=held, notice=NOTICES.get(notice or ""))
+    notice_text = NOTICES.get(notice or "")
+    return pages._page(request, "trades.html", i18n._("Trades"), buys=buys, held=held,
+                       notice=i18n._(notice_text) if notice_text else None)
 
 
 @router.get("/trades/record", response_class=HTMLResponse)
@@ -288,7 +293,8 @@ async def edit_review(request: Request, edit_id: int):
     if version != trades.version(row):
         return _form_page(request, mode="edit", fields=fields, rows=rows, edit_id=edit_id,
                           version=trades.version(row), status=400,
-                          errors=["This trade changed or was removed after the form was opened. Nothing was saved."])
+                          errors=[i18n._("This trade changed or was removed after the form was opened. "
+                                         "Nothing was saved.")])
     values, errors = trades.parse(fields, "buy", _today(), {}, edit=True)
     if not errors:
         errors = trades.problems(rows, values, "buy", edit_id)

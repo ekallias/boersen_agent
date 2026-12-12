@@ -36,7 +36,7 @@ class BrowserTestCase(unittest.TestCase):
         try:
             cls.root = ws.make_root()
             cls.seed(cls.root)
-            cls.server = LiveServer(ws.make_app(cls.root))
+            cls.server = LiveServer(cls.make_app(cls.root))
             cls.server.__enter__()
         except BaseException:  # setUpClass failed: release the browser and the folder before reporting it
             cls.tearDownClass()
@@ -46,6 +46,11 @@ class BrowserTestCase(unittest.TestCase):
     def seed(cls, root):
         """The data the server shows; a test class with other data overrides this."""
         seed_all(root)
+
+    @classmethod
+    def make_app(cls, root):
+        """The app the server runs; a test class with another report language overrides this."""
+        return ws.make_app(root)
 
     @classmethod
     def tearDownClass(cls):

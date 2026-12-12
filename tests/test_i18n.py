@@ -35,6 +35,27 @@ class GermanTests(unittest.TestCase):
     def tearDown(self):
         i18n.set_lang("en")
 
+    def test_approved_glossary_terms_are_german(self):
+        # The ticket's glossary (issue #148), as approved by the owner. Each English term maps to exactly this German.
+        glossary = {
+            "Overview": "Übersicht", "Positions": "Positionen", "Stocks": "Aktien", "Stock": "Wertpapier",
+            "Issue": "Ausgabe", "Daily brief": "Tagesbrief", "Archive": "Archiv", "Settings": "Einstellungen",
+            "Sign in": "Anmelden", "Sign out": "Abmelden", "Trades": "Transaktionen", "Not found": "Nicht gefunden",
+            "Positive": "Positiv", "Negative": "Negativ", "Neutral": "Neutral",
+        }
+        i18n.set_lang("de")
+        for english, german in glossary.items():
+            with self.subTest(term=english):
+                self.assertEqual(i18n._(english), german)
+
+    def test_action_codes_are_german_and_the_code_itself_stays_in_the_data(self):
+        i18n.set_lang("de")
+        self.assertEqual(i18n.action("SELL"), "VERKAUFEN")
+        self.assertEqual(i18n.action("HOLD"), "HALTEN")
+        self.assertEqual(i18n.action("BUY"), "KAUFEN")
+        i18n.set_lang("en")
+        self.assertEqual(i18n.action("SELL"), "SELL")
+
     def test_every_reason_pattern_is_translated(self):
         i18n.set_lang("de")
         for s in SAMPLES:

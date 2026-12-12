@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block eyebrow %}Trades{% endblock %}
+{% block eyebrow %}{{ _("Trades") }}{% endblock %}
 {% block content %}
-<h1>Trades</h1>
+<h1>{{ _("Trades") }}</h1>
 <div class="notice error" role="alert">
   <p>{{ message }}</p>
 </div>
-<p><a href="/trades">Back to trades</a></p>
+<p><a href="/trades">{{ _("Back to trades") }}</a></p>
 {% endblock %}

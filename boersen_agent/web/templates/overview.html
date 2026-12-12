@@ -5,16 +5,16 @@
 {% set daily = o.daily %}
 {% set summary = o.value_history_summary %}
 {% set actions = ["SELL", "REDUCE", "REVIEW", "BUY"] %}
-<h1>Overview</h1>
+<h1>{{ _("Overview") }}</h1>
 {% include "_stale.html" %}
 {% include "_failed_run.html" %}
-{% if o.as_of %}<p class="muted">Updated {{ o.as_of | date_time }}</p>{% endif %}
+{% if o.as_of %}<p class="muted">{{ _("Updated") }} {{ o.as_of | date_time }}</p>{% endif %}
 
 {% if o.market_strip %}
 <section class="market-strip" aria-label="{{ o.market_strip.title }}">
   <p class="market-note muted">{{ o.market_strip.title }}, {{ o.market_strip.note }}</p>
   {% if o.market_strip.unavailable %}
-  <p class="market-unavailable muted">Quotes unavailable right now.</p>
+  <p class="market-unavailable muted">{{ _("Quotes unavailable right now.") }}</p>
   {% else %}
   <ul class="market-cells">
     {% for m in o.market_strip["items"] %}
@@ -31,48 +31,48 @@
 
 <div class="figures">
   <div class="fig fig-value">
-    <div class="label">Portfolio value</div>
+    <div class="label">{{ _("Portfolio value") }}</div>
     {% if o.incomplete %}
-      <div class="value incomplete-value">incomplete</div>
-      <div class="sub muted">The latest snapshot has a holding with no price.</div>
+      <div class="value incomplete-value">{{ _("incomplete") }}</div>
+      <div class="sub muted">{{ _("The latest snapshot has a holding with no price.") }}</div>
     {% else %}
       <div class="value">{{ o.total_eur | money_rounded }}</div>
       {% if o.change %}
-      <div class="sub {% if o.change.amount_eur > 0 %}up{% elif o.change.amount_eur < 0 %}down{% endif %}">{{ o.change.amount_eur | signed_money_rounded }}{% if o.change.pct is not none %} ({{ o.change.pct | signed_pct }}){% endif %} since {{ o.change.since | date_short }}</div>
+      <div class="sub {% if o.change.amount_eur > 0 %}up{% elif o.change.amount_eur < 0 %}down{% endif %}">{{ o.change.amount_eur | signed_money_rounded }}{% if o.change.pct is not none %} ({{ o.change.pct | signed_pct }}){% endif %} {{ _("since") }} {{ o.change.since | date_short }}</div>
       {% endif %}
     {% endif %}
   </div>
   <div class="fig fig-needs">
-    <div class="label">Needs action</div>
+    <div class="label">{{ _("Needs action") }}</div>
     <div class="value">{{ o.needs_action.count }}</div>
-    <div class="sub muted">{% for a in actions %}{{ o.needs_action.by_action[a] }} {{ a | lower }}{% if not loop.last %} · {% endif %}{% endfor %}</div>
+    <div class="sub muted">{% for a in actions %}{{ o.needs_action.by_action[a] }} {{ action_name(a) | lower }}{% if not loop.last %} · {% endif %}{% endfor %}</div>
   </div>
   <div class="fig fig-view">
-    <div class="label">Market view</div>
+    <div class="label">{{ _("Market view") }}</div>
     {% if daily %}
       <div class="value">{{ daily.market_view.stance | label }}</div>
-      <div class="sub muted">Confidence {{ daily.market_view.confidence | number(0) }}</div>
+      <div class="sub muted">{{ _("Confidence") }} {{ daily.market_view.confidence | number(0) }}</div>
     {% else %}
       <div class="value">{{ none | plain }}</div>
     {% endif %}
   </div>
   {% if o.regime_summary.total %}
   <div class="fig fig-regime">
-    <div class="label">Market regime</div>
-    <div class="value">{{ o.regime_summary.positive }} of {{ o.regime_summary.total }} positive</div>
-    <div class="sub muted">{% if o.regime_summary.differing %}{{ o.regime_summary.differing }} {% if o.regime_summary.differing == 1 %}differs{% else %}differ{% endif %} from the newsletter{% else %}None differ from the newsletter{% endif %}</div>
+    <div class="label">{{ _("Market regime") }}</div>
+    <div class="value">{{ _("{n} of {total} positive").format(n=o.regime_summary.positive, total=o.regime_summary.total) }}</div>
+    <div class="sub muted">{% if o.regime_summary.differing == 1 %}{{ _("{n} differs from the newsletter").format(n=o.regime_summary.differing) }}{% elif o.regime_summary.differing %}{{ _("{n} differ from the newsletter").format(n=o.regime_summary.differing) }}{% else %}{{ _("None differ from the newsletter") }}{% endif %}</div>
   </div>
   {% endif %}
 </div>
 
 {% if o.questions_for_user %}
 <section class="questions" aria-labelledby="questions-title">
-  <h2 id="questions-title">Questions for you</h2>
+  <h2 id="questions-title">{{ _("Questions for you") }}</h2>
   <ul>{% for q in o.questions_for_user %}<li>{{ q }}</li>{% endfor %}</ul>
 </section>
 {% endif %}
 
-<h2>Needs attention</h2>
+<h2>{{ _("Needs attention") }}</h2>
 {% if o.attention %}
 <ul class="attention">
   {% for a in o.attention %}
@@ -80,85 +80,85 @@
     <a class="attn" href="/securities/{{ a.key }}">
       <span class="attn-call">{{ badge(a.action) }}</span>
       <span class="attn-name">{{ a.name }}</span>
-      <span class="attn-price">{% if a.price is none %}No live price{% else %}Price {{ a.price | number(2) }} · Stop {{ a.stop | number(2) }}{% endif %}</span>
+      <span class="attn-price">{% if a.price is none %}{{ _("No live price") }}{% else %}{{ _("Price") }} {{ a.price | number(2) }} · {{ _("Stop") }} {{ a.stop | number(2) }}{% endif %}</span>
       <span class="attn-conf"><span class="conf-num">{{ a.confidence | number(0) }}</span><progress class="conf-bar" max="100" value="{{ a.confidence or 0 }}" aria-hidden="true"></progress></span>
       {% set zone = a.dist_to_stop_pct | stop_zone %}
-      <span class="attn-dist{% if zone %} stop-{{ zone }}{% endif %}">{% if zone == "near" %}Near · {% elif zone == "caution" %}Caution · {% endif %}{{ a.dist_to_stop_pct | pct }}{% if a.dist_to_stop_pct is not none %} to stop{% endif %}</span>
+      <span class="attn-dist{% if zone %} stop-{{ zone }}{% endif %}">{% if zone == "near" %}{{ _("Near") }} · {% elif zone == "caution" %}{{ _("Caution") }} · {% endif %}{{ a.dist_to_stop_pct | pct }}{% if a.dist_to_stop_pct is not none %} {{ _("to stop") }}{% endif %}</span>
     </a>
   </li>
   {% endfor %}
 </ul>
 {% elif daily %}
 <div class="empty">
-  <p class="title">Nothing needs action today</p>
-  <p>The latest brief has no sell, reduce, review or buy call.</p>
+  <p class="title">{{ _("Nothing needs action today") }}</p>
+  <p>{{ _("The latest brief has no sell, reduce, review or buy call.") }}</p>
 </div>
 {% else %}
 <div class="empty">
-  <p class="title">No run yet</p>
-  <p>Attention appears after the first daily brief.</p>
+  <p class="title">{{ _("No run yet") }}</p>
+  <p>{{ _("Attention appears after the first daily brief.") }}</p>
 </div>
 {% endif %}
 
 <div class="columns">
   <div class="col">
-    <h2>Daily brief</h2>
+    <h2>{{ _("Daily brief") }}</h2>
     {% if daily %}
       <p><strong>{{ daily.headline }}</strong></p>
       <p>{{ daily.summary }}</p>
       <p><span class="chip">{{ daily.market_view.stance | label }} · confidence {{ daily.market_view.confidence | number(0) }}</span></p>
-      <p><a href="/daily/{{ daily.run_date }}">Read the full brief</a></p>
+      <p><a href="/daily/{{ daily.run_date }}">{{ _("Read the full brief") }}</a></p>
     {% else %}
-      <p class="muted">No run yet.</p>
+      <p class="muted">{{ _("No run yet.") }}</p>
     {% endif %}
 
-    <h2>Newsletter issue</h2>
+    <h2>{{ _("Newsletter issue") }}</h2>
     {% if o.issue %}
-      <p>Issue {{ o.issue.issue_key }} ({{ o.issue.issue_date | date_short }}){% if o.issue.headline %}: {{ o.issue.headline }}{% endif %}</p>
-      <p><a href="/issues/{{ o.issue.issue_key }}">Open issue {{ o.issue.issue_key }}</a></p>
+      <p>{{ _("Issue") }} {{ o.issue.issue_key }} ({{ o.issue.issue_date | date_short }}){% if o.issue.headline %}: {{ o.issue.headline }}{% endif %}</p>
+      <p><a href="/issues/{{ o.issue.issue_key }}">{{ _("Open issue") }} {{ o.issue.issue_key }}</a></p>
     {% else %}
-      <p class="muted">No newsletter issue ingested yet.</p>
+      <p class="muted">{{ _("No newsletter issue ingested yet.") }}</p>
     {% endif %}
   </div>
 
   <div class="col">
-    <h2>Value history</h2>
+    <h2>{{ _("Value history") }}</h2>
     {% if summary %}
       {% if o.history_svg %}
-        <p class="history-label">All stored snapshots, {{ summary.first_date | date_short }} to {{ summary.last_date | date_short }}.
-          {% if summary.change %}Change from {{ summary.change.from | date_short }} to {{ summary.change.to | date_short }}: {{ summary.change.amount_eur | signed_money_rounded }}{% if summary.change.pct is not none %} ({{ summary.change.pct | signed_pct }}){% endif %}. {% endif %}
-          Low point {{ summary.low.total_eur | money_rounded }} on {{ summary.low.date | date_short }}.</p>
+        <p class="history-label">{{ _("All stored snapshots, {from} to {to}.").format(**{"from": summary.first_date | date_short, "to": summary.last_date | date_short}) }}
+          {% if summary.change %}{{ _("Change from {from} to {to}:").format(**{"from": summary.change.from | date_short, "to": summary.change.to | date_short}) }} {{ summary.change.amount_eur | signed_money_rounded }}{% if summary.change.pct is not none %} ({{ summary.change.pct | signed_pct }}){% endif %}. {% endif %}
+          {{ _("Low point") }} {{ summary.low.total_eur | money_rounded }} {{ _("on") }} {{ summary.low.date | date_short }}.</p>
         {{ o.history_svg }}
       {% else %}
-        <p class="muted">Fewer than two known values, so there is no chart yet.</p>
+        <p class="muted">{{ _("Fewer than two known values, so there is no chart yet.") }}</p>
       {% endif %}
       <details class="all-values">
-        <summary>Show all {{ o.value_history | length }} values</summary>
+        <summary>{{ _("Show all {n} values").format(n=o.value_history | length) }}</summary>
         <div class="table-wrap"><table>
-          <tr><th>Date</th><th class="num">Total</th></tr>
+          <tr><th>{{ _("Date") }}</th><th class="num">{{ _("Total") }}</th></tr>
           {% for p in o.value_history %}
           <tr><td>{{ p.date | date_short }}</td><td class="num">{{ p.total_eur | money }}</td></tr>
           {% endfor %}
         </table></div>
       </details>
     {% else %}
-      <p class="muted">No snapshots yet.</p>
+      <p class="muted">{{ _("No snapshots yet.") }}</p>
     {% endif %}
 
-    <h2>Market regime</h2>
+    <h2>{{ _("Market regime") }}</h2>
     {% if o.regime %}
     <ul class="regime">
       {% for r in o.regime %}
       <li>
         <span class="sign" aria-hidden="true">{% if r.now == 1 %}+{% elif r.now == -1 %}−{% else %}?{% endif %}</span>
         <span class="regime-name">{{ r.label | plain }}</span>
-        <span class="regime-state">{% if r.now == 1 %}Positive{% elif r.now == -1 %}Negative{% elif r.now == 0 %}Neutral{% else %}No reading{% endif %}</span>
-        <span class="muted">Newsletter: {{ r.newsletter | signal }}{% if r.diverges %}, differs{% endif %}</span>
+        <span class="regime-state">{% if r.now == 1 %}{{ _("Positive") }}{% elif r.now == -1 %}{{ _("Negative") }}{% elif r.now == 0 %}{{ _("Neutral") }}{% else %}{{ _("No reading") }}{% endif %}</span>
+        <span class="muted">{{ _("Newsletter") }}: {{ r.newsletter | signal }}{% if r.diverges %}, {{ _("differs") }}{% endif %}</span>
       </li>
       {% endfor %}
     </ul>
     {% else %}
-    <p class="muted">No regime data yet.</p>
+    <p class="muted">{{ _("No regime data yet.") }}</p>
     {% endif %}
   </div>
 </div>

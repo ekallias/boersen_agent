@@ -1,8 +1,9 @@
 """One set of display formats for the HTML pages of the web view (issue #74).
 
-English everywhere in the web view. Stored times show as stored (no time-zone change). A missing value shows a
-muted en dash; zero shows as zero. The JSON API and the report, brief, PDF and e-mail do not use this module
-(they keep i18n.num).
+Follows the report language setting (report.language, read per request): English as in the examples below, and
+German (1.234,56 EUR, 35,9 %, 10.12.2026, Donnerstag, 10. Dezember 2026) when the setting is de. Stored times show
+as stored (no time-zone change). A missing value shows a muted en dash; zero shows as zero. The JSON API and the
+report, brief, PDF and e-mail do not use this module (they keep i18n.num).
 
     money          1,234.56 EUR          money_rounded   1,235 EUR (figure strips only)
     pct            35.9 %                signed_pct      +1.2 %, −0.3 %, 0.0 % (zero has no sign)
@@ -19,6 +20,8 @@ from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from markupsafe import Markup
 
+from .. import i18n
+
 MINUS = "−"        # true minus sign, not a hyphen
 THIN_SPACE = " "   # thin space between the number and %
 MISSING_HTML = Markup('<span class="muted">–</span>')   # en dash, muted
@@ -26,6 +29,9 @@ MISSING_HTML = Markup('<span class="muted">–</span>')   # en dash, muted
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December")
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+MONTHS_DE = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
+             "November", "Dezember")
+WEEKDAYS_DE = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 SIGNALS = {1: "Positive", -1: "Negative", 0: "Neutral"}
 ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 
@@ -51,7 +57,14 @@ def _text(d: Decimal, nd: int) -> str:
     if d == 0:
         d = abs(d)  # no minus sign on zero, also not on -0.00 after rounding
     body = f"{abs(d):,.{nd}f}"
+    if i18n.is_de():  # German: 1.234,56 (the comma is the decimal mark, the dot groups thousands)
+        body = body.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
     return MINUS + body if d < 0 else body
+
+
+def _thin() -> str:
+    """The gap before % : a thin space in English, a plain space in German (as in the reports)."""
+    return " " if i18n.is_de() else THIN_SPACE
 
 
 # ---------------------------------------------------------------- numbers, money, percent
@@ -80,7 +93,7 @@ def pct(value, nd: int = 1):
     """35.85 -> 35.9 %. The % sign follows a thin space."""
     if _absent(value):
         return MISSING_HTML
-    return f"{_text(_quantized(value, nd), nd)}{THIN_SPACE}%"
+    return f"{_text(_quantized(value, nd), nd)}{_thin()}%"
 
 
 def signed_pct(value, nd: int = 1):
@@ -88,7 +101,7 @@ def signed_pct(value, nd: int = 1):
     if _absent(value):
         return MISSING_HTML
     d = _quantized(value, nd)
-    return f"{'+' if d > 0 else ''}{_text(d, nd)}{THIN_SPACE}%"
+    return f"{'+' if d > 0 else ''}{_text(d, nd)}{_thin()}%"
 
 
 def signed_money_rounded(value):
@@ -146,17 +159,19 @@ def _date_only(value) -> bool:
 
 
 def date_short(value):
-    """2026-12-10 -> 10 Dec 2026."""
+    """2026-12-10 -> 10 Dec 2026 (German: 10.12.2026)."""
     if _absent(value):
         return MISSING_HTML
     parsed = _as_datetime(value)
     if parsed is None:
         return str(value)
+    if i18n.is_de():
+        return f"{parsed.day:02d}.{parsed.month:02d}.{parsed.year}"
     return f"{parsed.day} {MONTHS[parsed.month - 1][:3]} {parsed.year}"
 
 
 def date_time(value):
-    """2026-12-10T11:23:00+01:00 -> 10 Dec 2026, 11:23 (the stored time, as stored)."""
+    """2026-12-10T11:23:00+01:00 -> 10 Dec 2026, 11:23 (German: 10.12.2026, 11:23; the stored time, as stored)."""
     if _absent(value):
         return MISSING_HTML
     if _date_only(value):
@@ -164,16 +179,18 @@ def date_time(value):
     parsed = _as_datetime(value)
     if parsed is None:
         return str(value)
-    return f"{parsed.day} {MONTHS[parsed.month - 1][:3]} {parsed.year}, {parsed:%H:%M}"
+    return f"{date_short(parsed)}, {parsed:%H:%M}"
 
 
 def date_long(value):
-    """2026-12-10 -> Thursday, 10 December 2026."""
+    """2026-12-10 -> Thursday, 10 December 2026 (German: Donnerstag, 10. Dezember 2026)."""
     if _absent(value):
         return MISSING_HTML
     parsed = _as_datetime(value)
     if parsed is None:
         return str(value)
+    if i18n.is_de():
+        return f"{WEEKDAYS_DE[parsed.weekday()]}, {parsed.day}. {MONTHS_DE[parsed.month - 1]} {parsed.year}"
     return f"{WEEKDAYS[parsed.weekday()]}, {parsed.day} {MONTHS[parsed.month - 1]} {parsed.year}"
 
 
@@ -195,14 +212,16 @@ def label(value):
     if _absent(value):
         return MISSING_HTML
     text = str(value).replace("_", " ").strip()
-    return text[:1].upper() + text[1:]
+    text = text[:1].upper() + text[1:]
+    return i18n._(text)
 
 
 def signal(value):
     """The market signal of a regime row: +1 Positive, -1 Negative, 0 Neutral, None missing."""
     if value is None:
         return MISSING_HTML
-    return SIGNALS.get(int(value), str(value))
+    code = int(value)
+    return i18n._(SIGNALS[code]) if code in SIGNALS else str(value)
 
 
 def plain(value):

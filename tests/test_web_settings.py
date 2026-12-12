@@ -11,7 +11,7 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from boersen_agent import agent as agent_mod, config, settings_override as so
+from boersen_agent import agent as agent_mod, config, i18n, settings_override as so
 from boersen_agent.web import auth
 from boersen_agent.web.app import create_app
 from tests import web_support as ws
@@ -53,6 +53,7 @@ class SettingsWebBase(unittest.TestCase):
                               secret=ws.TEST_SECRET, cookie_secure=False)
         self.client = TestClient(self.app)
         self.client.post("/login", data={"password": ws.PASSWORD})
+        self.addCleanup(i18n.set_lang, "en")  # a German save leaves the process language set to de
         self.file = self.root / "data" / so.FILE_NAME
         self.logs: list[str] = []
         self.handler = _Capture(self.logs)
@@ -183,9 +184,10 @@ class SaveTests(SettingsWebBase):
         self.assertEqual(self.app.state.cfg.report_language, "de")
         self.assertIsNone(self.app.state.cfg.conclusion_page)
         page = self.client.get("/settings?notice=saved").text
-        self.assertIn("web view", page)
-        self.assertIn("next daily or weekly run", page)
-        self.assertIn("Reports already made do not change", page)
+        self.assertNotIn("stays in English", page)  # the web view now follows the report language
+        self.assertIn('<html lang="de"', page)
+        self.assertIn("Gespeichert. Die neuen Werte gelten ab dem nächsten Tages- oder Wochenlauf", page)
+        self.assertIn("Bereits erstellte Berichte ändern sich nicht", page)
 
     def test_config_toml_is_not_created_or_changed(self):
         self.post("/settings", valid_form(language="de"))
@@ -421,11 +423,12 @@ class NoOtherValuesTests(SettingsWebBase):
                       "max_tokens", "effort", "server_fallbacks", "SENTINEL-AI-GATEWAY"):
             self.assertNotIn(other, text)
 
-    def test_the_web_view_stays_in_english_after_a_german_save(self):
+    def test_the_web_view_follows_a_german_save(self):
         self.post("/settings", valid_form(language="de"))
         page = self.client.get("/settings").text
-        self.assertIn('<html lang="en"', page)  # the tag may carry the no-js class (#82)
-        self.assertIn("Save settings", page)
+        self.assertIn('<html lang="de"', page)  # the tag may carry the no-js class (#82)
+        self.assertIn(i18n.DE["Save settings"], page)
+        self.assertNotIn("Save settings", page)
 
 
 class ApiContractTests(unittest.TestCase):

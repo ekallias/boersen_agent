@@ -382,15 +382,16 @@ def issue_chart_cards(charts: dict) -> list[dict]:
     cards = []
     votes = [r for r in charts.get("gesamt") or [] if r.get("score")]
     if len(votes) >= 2:
-        cards.append({"kind": "gesamt", "title": "Gesamtsystem per issue", "data": votes})
+        cards.append({"kind": "gesamt", "title": i18n._("Gesamtsystem per issue"), "data": votes})
     zins = charts.get("zins") or []
     published = [r for r in zins if r.get("published") is not None]
     computed = [r for r in zins if r.get("computed") is not None]
     if len(published) >= 2 or len(computed) >= 2:
-        cards.append({"kind": "zins", "title": "Zinsstruktur: printed in the newsletter vs. computed", "data": zins})
+        cards.append({"kind": "zins", "title": i18n._("Zinsstruktur: printed in the newsletter vs. computed"),
+                      "data": zins})
     scatter = charts.get("scatter")
     if scatter and len([u for u in scatter.get("universe") or [] if u.get("rs") and u.get("kuv")]) >= 20:
-        cards.append({"kind": "scatter", "title": "Stock list: relative strength vs. KUV", "data": scatter})
+        cards.append({"kind": "scatter", "title": i18n._("Stock list: relative strength vs. KUV"), "data": scatter})
     return cards
 
 

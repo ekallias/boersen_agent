@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from . import config as _config  # module import: config.py imports this module too
+from . import i18n
 
 FILE_NAME = "web-settings.toml"
 KEYS = ("report.language", "brief.market_items", "email.daily_format", "report.conclusion_page",
@@ -45,8 +46,15 @@ MAX_SYMBOL = 30
 OFF = "off"  # stored form of "conclusion_page = off"
 
 
+def _t(text: str, **values) -> str:
+    """The message in the report language (i18n), with its values filled in. English stays as written here."""
+    text = i18n._(text)
+    return text.format(**values) if values else text
+
+
 class SettingsError(ValueError):
-    """A value or a key that does not check out. `label` is the field as the web form names it."""
+    """A value or a key that does not check out. `label` is the field as the web form names it.
+    Both are already in the report language when the error is raised (the web view's language, per request)."""
 
     def __init__(self, key: str, reason: str, label: str | None = None):
         self.key = key
@@ -78,7 +86,7 @@ def normalise(key: str, value: Any, *, skip_blank: bool = False):
         return _market_items(key, value, skip_blank=skip_blank)
     if key in MODEL_KEYS:
         return _model(key, value)
-    raise SettingsError(key, "unknown setting")
+    raise SettingsError(key, _t("unknown setting"))
 
 
 def _model(key: str, value: Any) -> str:
@@ -86,7 +94,8 @@ def _model(key: str, value: Any) -> str:
     the web view's list, so a later edit of config.toml cannot stop a run. The value is never echoed."""
     text = value.strip() if isinstance(value, str) else ""
     if not text or len(text) > MAX_MODEL or _has_control(text):
-        raise SettingsError(key, f"must be a model name of 1 to {MAX_MODEL} characters", MODEL_LABELS[key])
+        raise SettingsError(key, _t("must be a model name of 1 to {max} characters", max=MAX_MODEL),
+                            _t(MODEL_LABELS[key]))
     return text
 
 
@@ -98,14 +107,15 @@ def _shown(value: Any) -> str:
 def _choice(key: str, value: Any, choices: tuple, label: str) -> str:
     text = value.strip().lower() if isinstance(value, str) else None
     if text not in choices:
-        raise SettingsError(key, f"must be {' or '.join(choices)}, not {_shown(value)}", label)
+        raise SettingsError(key, _t("must be {choices}, not {value}", choices=" or ".join(choices),
+                                    value=_shown(value)), _t(label))
     return text
 
 
 def _conclusion_page(key: str, value: Any):
-    label = "Conclusion page"
+    label = _t("Conclusion page")
     if isinstance(value, bool):
-        raise SettingsError(key, "must be a page number from 1, or \"off\"", label)
+        raise SettingsError(key, _t('must be a page number from 1, or "off"'), label)
     if isinstance(value, int) and value >= 1:
         return value
     if isinstance(value, str):
@@ -114,37 +124,40 @@ def _conclusion_page(key: str, value: Any):
             return OFF
         if text.isascii() and text.isdigit() and int(text) >= 1:
             return int(text)
-    raise SettingsError(key, f"must be a whole page number from 1, or \"off\", not {_shown(value)}", label)
+    raise SettingsError(key, _t('must be a whole page number from 1, or "off", not {value}', value=_shown(value)),
+                        label)
 
 
 def _market_items(key: str, rows: Any, *, skip_blank: bool) -> list[dict]:
     if not isinstance(rows, list):
-        raise SettingsError(key, "must be a list of items with label, symbol and kind", "Market items")
+        raise SettingsError(key, _t("must be a list of items with label, symbol and kind"), _t("Market items"))
     items: list[dict] = []
     for n, row in enumerate(rows, 1):
-        where = f"Market item {n}"
+        where = _t("Market item {n}", n=n)
         if not isinstance(row, dict):
-            raise SettingsError(key, f"item {n} must have label, symbol and kind", where)
+            raise SettingsError(key, _t("item {n} must have label, symbol and kind", n=n), where)
         unknown = set(row) - {"label", "symbol", "kind"}
         if unknown:
-            raise SettingsError(key, f"item {n} has unknown keys {sorted(unknown)}", where)
+            raise SettingsError(key, _t("item {n} has unknown keys {keys}", n=n, keys=sorted(unknown)), where)
         parts = {p: "" if row.get(p) is None else str(row.get(p)).strip() for p in ("label", "symbol", "kind")}
         # A browser always submits a kind (the select's first option by default), so a row is blank
         # when its label and symbol are empty, whatever its kind says.
         if skip_blank and not parts["label"] and not parts["symbol"]:
             continue
         if not parts["label"] or len(parts["label"]) > MAX_LABEL or _has_control(parts["label"]):
-            raise SettingsError(key, f"item {n}: label must be 1 to {MAX_LABEL} characters", f"{where} label")
+            raise SettingsError(key, _t("item {n}: label must be 1 to {max} characters", n=n, max=MAX_LABEL),
+                                _t("Market item {n} label", n=n))
         if (not parts["symbol"] or len(parts["symbol"]) > MAX_SYMBOL or _has_control(parts["symbol"])
                 or any(ch.isspace() for ch in parts["symbol"])):
-            raise SettingsError(key, f"item {n}: symbol must be 1 to {MAX_SYMBOL} characters, no spaces",
-                                f"{where} symbol")
+            raise SettingsError(key, _t("item {n}: symbol must be 1 to {max} characters, no spaces", n=n,
+                                        max=MAX_SYMBOL), _t("Market item {n} symbol", n=n))
         if parts["kind"] not in _config.MARKET_KINDS:
-            raise SettingsError(key, f"item {n}: kind must be one of {', '.join(sorted(_config.MARKET_KINDS))}",
-                                f"{where} kind")
+            raise SettingsError(key, _t("item {n}: kind must be one of {kinds}", n=n,
+                                        kinds=", ".join(sorted(_config.MARKET_KINDS))), _t("Market item {n} kind", n=n))
         items.append(parts)
     if not 1 <= len(items) <= MAX_MARKET_ITEMS:
-        raise SettingsError(key, f"needs 1 to {MAX_MARKET_ITEMS} items, not {len(items)}", "Market items")
+        raise SettingsError(key, _t("needs 1 to {max} items, not {count}", max=MAX_MARKET_ITEMS, count=len(items)),
+                            _t("Market items"))
     return items
 
 
@@ -157,21 +170,23 @@ def read(path: Path) -> dict[str, Any]:
     try:
         raw = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
-        raise SettingsError(FILE_NAME, f"is not valid TOML ({e})") from e
+        raise SettingsError(FILE_NAME, _t("is not valid TOML ({error})", error=e)) from e
     out: dict[str, Any] = {}
     for section, table in raw.items():
         if section not in SECTIONS:
-            raise SettingsError(f"{section}", f"unknown key in {FILE_NAME}: [{section}]")
+            raise SettingsError(f"{section}", _t("unknown key in {file}: [{section}]", file=FILE_NAME,
+                                                  section=section))
         if not isinstance(table, dict):
-            raise SettingsError(section, f"[{section}] must be a table")
+            raise SettingsError(section, _t("[{section}] must be a table", section=section))
         for name, value in table.items():
             key = f"{section}.{name}"
             if key not in KEYS:
-                raise SettingsError(key, f"unknown key in {FILE_NAME}")
+                raise SettingsError(key, _t("unknown key in {file}", file=FILE_NAME))
             try:
                 out[key] = normalise(key, value)
             except SettingsError as e:
-                raise SettingsError(key, f"invalid value in {FILE_NAME}: {e.reason}") from e
+                raise SettingsError(key, _t("invalid value in {file}: {reason}", file=FILE_NAME,
+                                            reason=e.reason)) from e
     return out
 
 

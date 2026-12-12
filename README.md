@@ -183,7 +183,7 @@ python3 -m boersen_agent backup --dest DIR   # copy agent.db and reports into a 
 ## Web view
 
 A web view of the same data: overview, daily brief, issue report, archive, positions, securities and stocks. Most
-pages are read-only. It is for the LAN only, with one owner account, and its pages are in English. The web view
+pages are read-only. It is for the LAN only, with one owner account, and its pages follow the report language (English or German). The web view
 never changes `config.toml` or the rules. Two exceptions. The signed-in **Settings** page changes four
 settings (report language, the market strip of the daily brief, the daily e-mail format, the conclusion page) and
 the AI model of the daily brief and of the weekly report (each one chosen from a drop-down list). They are saved to

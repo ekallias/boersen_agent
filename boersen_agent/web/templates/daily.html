@@ -1,41 +1,41 @@
 {% extends "base.html" %}
 {% from "_badges.html" import badge %}
-{% block eyebrow %}Daily brief{% endblock %}
+{% block eyebrow %}{{ _("Daily brief") }}{% endblock %}
 {% from "_charts.html" import price_charts %}
 {% from "_links.html" import name_link %}
 {% block content %}
 <h1>{{ d.run_date | date_long }}</h1>
-<p class="muted">Model {{ d.model }} · created {{ d.created_at | date_time }}</p>
+<p class="muted">{{ _("Model") }} {{ d.model }} · {{ _("created") }} {{ d.created_at | date_time }}</p>
 <div class="card">
   <p><strong>{{ d.analysis.headline }}</strong></p>
   <p>{{ d.analysis.summary }}</p>
-  <p class="muted">Market view: {{ d.analysis.market_view.stance | label }} (confidence {{ d.analysis.market_view.confidence | number(0) }}). {{ d.analysis.market_view.reasoning }}</p>
-  {% if d.analysis.risks %}<h2>Risks</h2><ul>{% for r in d.analysis.risks %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
-  {% if d.analysis.questions_for_user %}<h2>Questions for you</h2><ul>{% for q in d.analysis.questions_for_user %}<li>{{ q }}</li>{% endfor %}</ul>{% endif %}
+  <p class="muted">{{ _("Market view") }}: {{ d.analysis.market_view.stance | label }} ({{ _("confidence") }} {{ d.analysis.market_view.confidence | number(0) }}). {{ d.analysis.market_view.reasoning }}</p>
+  {% if d.analysis.risks %}<h2>{{ _("Risks") }}</h2><ul>{% for r in d.analysis.risks %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+  {% if d.analysis.questions_for_user %}<h2>{{ _("Questions for you") }}</h2><ul>{% for q in d.analysis.questions_for_user %}<li>{{ q }}</li>{% endfor %}</ul>{% endif %}
 </div>
 
-<h2>Action cards</h2>
+<h2>{{ _("Action cards") }}</h2>
 {% if d.calls %}
 <div class="table-wrap"><table class="data-rows">
-  <tr><th>Security</th><th>Call</th><th>Rules said</th><th class="num">Confidence</th><th>Rationale</th></tr>
+  <tr><th>{{ _("Security") }}</th><th>{{ _("Call") }}</th><th>{{ _("Rules said") }}</th><th class="num">{{ _("Confidence") }}</th><th>{{ _("Rationale") }}</th></tr>
   {% for c in d.calls %}
   <tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{{ badge(c.action) }}</td><td>{{ c.rule_action | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}{% if c.override_reason %} <span class="muted">({{ c.override_reason }})</span>{% endif %}</td></tr>
   {% endfor %}
 </table></div>
 {% else %}
-<div class="empty"><p class="title">No action cards</p><p>This brief has no action cards.</p></div>
+<div class="empty"><p class="title">{{ _("No action cards") }}</p><p>{{ _("This brief has no action cards.") }}</p></div>
 {% endif %}
 
 {{ price_charts(d.calls, true, linkable) }}
 
-<h2>Market regime</h2>
+<h2>{{ _("Market regime") }}</h2>
 <div class="table-wrap"><table class="data-rows">
-  <tr><th>Component</th><th>Computed</th><th>Newsletter</th><th>Source</th><th>Diverges</th></tr>
+  <tr><th>{{ _("Component") }}</th><th>{{ _("Computed") }}</th><th>{{ _("Newsletter") }}</th><th>{{ _("Source") }}</th><th>{{ _("Diverges") }}</th></tr>
   {% for r in d.regime %}
-  <tr><td>{{ r.label | plain }}</td><td>{{ r.now | signal }}</td><td>{{ r.newsletter | signal }}</td><td>{{ r.source_label | plain }}</td><td>{{ "Yes" if r.diverges else "No" }}</td></tr>
+  <tr><td>{{ r.label | plain }}</td><td>{{ r.now | signal }}</td><td>{{ r.newsletter | signal }}</td><td>{{ r.source_label | plain }}</td><td>{{ _("Yes") if r.diverges else _("No") }}</td></tr>
   {% endfor %}
 </table></div>
 
-<h2>Files</h2>
-{% for f in d.files %}<a class="button" href="{{ f.url }}">{{ f.kind | upper }}</a>{% else %}<div class="empty"><p class="title">No report files</p><p>No report files for this date.</p></div>{% endfor %}
+<h2>{{ _("Files") }}</h2>
+{% for f in d.files %}<a class="button" href="{{ f.url }}">{{ f.kind | upper }}</a>{% else %}<div class="empty"><p class="title">{{ _("No report files") }}</p><p>{{ _("No report files for this date.") }}</p></div>{% endfor %}
 {% endblock %}

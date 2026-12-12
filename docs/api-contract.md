@@ -149,7 +149,9 @@ characters; it need not be in the list (a model that a later `config.toml` no lo
 - No API key, server address or other `[ai]` value is shown, returned, stored in the web view or logged.
 - The file is read at start-up and by each run. A file that does not check out makes loading fail with a message
   naming the file and the key (`web-settings.toml`, `report.language`, ...).
-- The web view stays in English whatever the report language.
+- The web view follows the report language (`report.language`): its pages, Settings page, charts and number and date
+  formats are in German when it is `de`, and in English otherwise. The language is read on each request, so a saved
+  change applies without a restart. The JSON API keys, codes and error messages stay in English whatever the language.
 
 ## Trades (#69): the only writes to the portfolio
 

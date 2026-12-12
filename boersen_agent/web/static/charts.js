@@ -6,12 +6,31 @@
 (function () {
   "use strict";
 
+  // The page's words in the report language (window.BA_I18N, set in the page head, keyed by the English text).
+  // A word the page does not list is shown as written, so English needs no list.
+  function t(text) {
+    var words = window.BA_I18N || {};
+    return Object.prototype.hasOwnProperty.call(words, text) ? words[text] : text;
+  }
+
+  // German pages (window.BA_LANG, set in the page head): a decimal comma, and day.month.year on date axes, as the
+  // reports print them (#148). English keeps Plotly's own formats.
+  var GERMAN = window.BA_LANG === "de";
+  function localiseLayout(layout) {
+    if (GERMAN) { layout.separators = ",."; }  // decimal comma, dot for thousands
+    return layout;
+  }
+  function localiseDateAxis(isDate, axis) {
+    if (isDate && GERMAN) { axis.tickformat = "%d.%m.%Y"; axis.hoverformat = "%d.%m.%Y"; }
+    return axis;
+  }
+
   // A chart box that cannot be drawn says so; the caption beside it (price, stop) stays readable (#82).
   function unavailable(el) {
     el.textContent = "";
     var p = document.createElement("p");
     p.className = "chart-state";
-    p.textContent = "Chart unavailable.";
+    p.textContent = t("Chart unavailable.");
     el.appendChild(p);
   }
 
@@ -54,8 +73,8 @@
     var n = (series.closes || []).length;
     var dates = series.dates || [];
     var complete = dates.length === n && dates.every(function (d) { return !!d; });
-    if (complete) { return { x: dates, title: "Date" }; }
-    return { x: Array.from({ length: n }, function (_, i) { return i + 1; }), title: "Observation" };
+    if (complete) { return { x: dates, title: t("Date"), isDate: true }; }
+    return { x: Array.from({ length: n }, function (_, i) { return i + 1; }), title: t("Observation") };
   }
 
   function draw(el) {
@@ -63,13 +82,13 @@
     if (!s || !s.closes || !s.closes.length) { unavailable(el); return; }
     var xs = xAxis(s);
     var traces = [{
-      x: xs.x, y: s.closes, mode: "lines", name: "Close", line: { color: NAVY, width: 2 },
-      hovertemplate: "%{y:.2f}<extra>Close</extra>"
+      x: xs.x, y: s.closes, mode: "lines", name: t("Close"), line: { color: NAVY, width: 2 },
+      hovertemplate: "%{y:.2f}<extra>" + t("Close") + "</extra>"
     }];
     if (s.stops && s.stops.length === s.closes.length) {
       traces.push({
-        x: xs.x, y: s.stops, mode: "lines", name: "Stop", line: { color: STOP_GREY, width: 1.5, dash: "dash" },
-        hovertemplate: "%{y:.2f}<extra>Stop</extra>"
+        x: xs.x, y: s.stops, mode: "lines", name: t("Stop"), line: { color: STOP_GREY, width: 1.5, dash: "dash" },
+        hovertemplate: "%{y:.2f}<extra>" + t("Stop") + "</extra>"
       });
     }
     if (s.averages) {
@@ -78,30 +97,31 @@
         if (!values || values.length !== s.closes.length) { return; }
         if (values.every(function (v) { return v === null; })) { return; }  // no value yet: no line, no legend entry
         traces.push({
-          x: xs.x, y: values, mode: "lines", name: line.name, connectgaps: false,
+          x: xs.x, y: values, mode: "lines", name: t(line.name), connectgaps: false,
           line: { color: line.colour, width: 1.4, dash: line.dash },
-          hovertemplate: "%{y:.2f}<extra>" + line.name + "</extra>"
+          hovertemplate: "%{y:.2f}<extra>" + t(line.name) + "</extra>"
         });
       });
     }
     if (typeof s.today === "number") {
       traces.push({
-        x: [xs.x[xs.x.length - 1]], y: [s.today], mode: "markers", name: "Today",
-        marker: { color: PAPER, size: 10, line: { color: NAVY, width: 2 } }, hovertemplate: "%{y:.2f}<extra>Today</extra>"
+        x: [xs.x[xs.x.length - 1]], y: [s.today], mode: "markers", name: t("Today"),
+        marker: { color: PAPER, size: 10, line: { color: NAVY, width: 2 } },
+        hovertemplate: "%{y:.2f}<extra>" + t("Today") + "</extra>"
       });
     }
     // The legend sits above the plot (anchored at its bottom edge, so Plotly makes room for it): at phone width
     // it wraps to several rows and must not cover the data (#67 review).
-    plot(el, traces, {
+    plot(el, traces, localiseLayout({
       height: 320, margin: { l: 56, r: 20, t: 10, b: 44 }, hovermode: "x unified",
       paper_bgcolor: PAPER, plot_bgcolor: PAPER,
       font: { family: "'Inter', system-ui, sans-serif", color: MUTED, size: 12 },
       // Titles in the object form (Plotly 3 drops a bare string, #100); automargin keeps them clear of the tick
       // labels, which at 390 px would otherwise run into them.
-      xaxis: { title: { text: xs.title }, automargin: true, gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED },
-      yaxis: { title: { text: "Price" }, automargin: true, gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED },
+      xaxis: localiseDateAxis(xs.isDate, { title: { text: xs.title }, automargin: true, gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED }),
+      yaxis: { title: { text: t("Price") }, automargin: true, gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED },
       legend: { orientation: "h", x: 0, xanchor: "left", y: 1.02, yanchor: "bottom", font: { color: BODY } }
-    }, { responsive: true, displaylogo: false, showSendToCloud: false });
+    }), { responsive: true, displaylogo: false, showSendToCloud: false });
   }
 
   // ---- The weekly report's charts of an issue (issue #66). The data is the stored chart input, unchanged; the
@@ -119,14 +139,14 @@
       legend: { orientation: "h", y: 1.12, font: { color: BODY } }
     };
     Object.keys(extra).forEach(function (k) { layout[k] = extra[k]; });
-    return layout;
+    return localiseLayout(layout);
   }
 
   function axis(title, extra) {
     // Plotly 3 drops a bare string title; the object form renders it. The price charts in draw() use it too (#100).
     var a = { title: { text: title }, gridcolor: RULE, zerolinecolor: RULE, linecolor: RULE, color: MUTED };
     Object.keys(extra || {}).forEach(function (k) { a[k] = extra[k]; });
-    return a;
+    return localiseDateAxis(!!(extra && extra.type === "date"), a);
   }
 
   function hline(y, color, dash) {
@@ -139,15 +159,15 @@
     return {
       traces: [{
         type: "bar", x: x, y: pos, text: rows.map(function (r) { return r.score[0] + ":" + r.score[1]; }),
-        textposition: "outside", cliponaxis: false, name: "positive votes",
+        textposition: "outside", cliponaxis: false, name: t("positive votes"),
         marker: { color: rows.map(function (r) { return r.score[0] > r.score[1] ? GREEN : RED; }) },
-        hovertemplate: "%{x}<br>positive:negative %{text}<extra></extra>"
+        hovertemplate: "%{x}<br>" + t("positive:negative") + " %{text}<extra></extra>"
       }],
       layout: baseLayout(260, {
-        xaxis: axis("Issue", { type: "category" }),
-        yaxis: axis("Positive votes", { range: [0, 3.5], tick0: 0, dtick: 1 }),
+        xaxis: axis(t("Issue"), { type: "category" }),
+        yaxis: axis(t("Positive votes"), { range: [0, 3.5], tick0: 0, dtick: 1 }),
         shapes: [hline(1.5, MUTED, "dash")],
-        annotations: [{ xref: "paper", x: 1, xanchor: "right", y: 1.5, yanchor: "bottom", text: "positive above",
+        annotations: [{ xref: "paper", x: 1, xanchor: "right", y: 1.5, yanchor: "bottom", text: t("positive above"),
                         showarrow: false, font: { color: MUTED } }],
         showlegend: false
       })
@@ -158,18 +178,18 @@
     var dates = rows.map(function (r) { return r.date; });
     return {
       traces: [
-        { x: dates, y: rows.map(function (r) { return r.published; }), mode: "lines+markers", name: "newsletter",
+        { x: dates, y: rows.map(function (r) { return r.published; }), mode: "lines+markers", name: t("newsletter"),
           line: { color: NAVY, width: 2.4 }, connectgaps: false,
-          hovertemplate: "%{y:.2f}<extra>newsletter</extra>" },
-        { x: dates, y: rows.map(function (r) { return r.computed; }), mode: "lines+markers", name: "computed",
+          hovertemplate: "%{y:.2f}<extra>" + t("newsletter") + "</extra>" },
+        { x: dates, y: rows.map(function (r) { return r.computed; }), mode: "lines+markers", name: t("computed"),
           line: { color: ORANGE, width: 2.4 }, connectgaps: false,
-          hovertemplate: "%{y:.2f}<extra>computed</extra>" }
+          hovertemplate: "%{y:.2f}<extra>" + t("computed") + "</extra>" }
       ],
       layout: baseLayout(280, {
-        xaxis: axis("Issue date", { type: "date" }),
-        yaxis: axis("Zinsstruktur value"),
+        xaxis: axis(t("Issue date"), { type: "date" }),
+        yaxis: axis(t("Zinsstruktur value")),
         shapes: [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: 0, y1: 0, line: { color: RED, width: 1.2 } }],
-        annotations: [{ xref: "paper", x: 1, xanchor: "right", y: 0, yanchor: "bottom", text: "warning below 0",
+        annotations: [{ xref: "paper", x: 1, xanchor: "right", y: 0, yanchor: "bottom", text: t("warning below 0"),
                         showarrow: false, font: { color: RED } }]
       })
     };
@@ -193,7 +213,7 @@
     var yTop = Math.max.apply(null, all) * 1.3;
     var traces = [{
       x: universe.map(function (u) { return u.rs; }), y: universe.map(function (u) { return u.kuv; }),
-      mode: "markers", name: "stock list", text: universe.map(function (u) { return u.name; }),
+      mode: "markers", name: t("stock list"), text: universe.map(function (u) { return u.name; }),
       marker: { color: DOT, size: 5 },
       hovertemplate: "%{text}<br>RS %{x:.1f}<br>KUV %{y:.2f}<extra></extra>"
     }];
@@ -211,11 +231,11 @@
       traces: traces,
       layout: baseLayout(440, {
         margin: { l: 56, r: 20, t: 40, b: 56 }, hovermode: "closest",
-        xaxis: axis("relative strength (price ÷ 15-month median × 100)"),
-        yaxis: axis("KUV (price / sales, log)", { type: "log", range: [Math.log10(0.03), Math.log10(yTop)] }),
+        xaxis: axis(t("relative strength (price ÷ 15-month median × 100)")),
+        yaxis: axis(t("KUV (price / sales, log)"), { type: "log", range: [Math.log10(0.03), Math.log10(yTop)] }),
         shapes: shapes,
         annotations: cut === null ? [] : [{ xref: "x", x: cut, xanchor: "left", yref: "paper", y: 1, yanchor: "top",
-                        text: "top " + s.top_n + " by RS", showarrow: false, font: { color: MUTED } }]
+                        text: t("top ") + s.top_n + t(" by RS"), showarrow: false, font: { color: MUTED } }]
       })
     };
   }

@@ -1,2 +1,2 @@
 {# Action badges (#72). Each call is a badge in its own colour: SELL solid red; REDUCE, REVIEW, WATCH amber; BUY and ADD green; HOLD rule colour. No call is plain text. #}
-{% macro badge(action) %}{% if action %}<span class="badge {{ action|upper }}">{{ action }}</span>{% endif %}{% endmacro %}
+{% macro badge(action) %}{% if action %}<span class="badge {{ action|upper }}">{{ action_name(action) }}</span>{% endif %}{% endmacro %}

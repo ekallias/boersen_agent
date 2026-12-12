@@ -1,11 +1,13 @@
 <!doctype html>
-<html lang="en" class="no-js">
+<html lang="{{ html_lang() }}" class="no-js">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }} · Börsen Agent</title>
 {# The class tells the chart boxes whether JavaScript runs: without it they say "Chart unavailable." (#82). #}
 <script>document.documentElement.className = "js";</script>
+{# The chart script's words in the report language (empty for English, which is the script's own text). #}
+<script>window.BA_I18N = {{ js_strings() | tojson }}; window.BA_LANG = {{ html_lang() | tojson }};</script>
 <link rel="stylesheet" href="/static/app.css?v={{ app_css_version() }}">
 </head>
 <body>
@@ -14,15 +16,15 @@
   {% if authenticated %}
   {# The current item is marked with aria-current; daily, issue and security pages mark none (reached from several places). #}
   {% set path = request.url.path %}
-  <nav aria-label="Main">
-    <a href="/"{% if path == "/" %} aria-current="page"{% endif %}>Overview</a>
-    <a href="/positions"{% if path == "/positions" %} aria-current="page"{% endif %}>Positions</a>
-    <a href="/stocks"{% if path == "/stocks" or path.startswith("/stocks/") %} aria-current="page"{% endif %}>Stocks</a>
-    <a href="/archive"{% if path == "/archive" %} aria-current="page"{% endif %}>Archive</a>
-    <a href="/settings"{% if path == "/settings" %} aria-current="page"{% endif %}>Settings</a>
+  <nav aria-label="{{ _("Main") }}">
+    <a href="/"{% if path == "/" %} aria-current="page"{% endif %}>{{ _("Overview") }}</a>
+    <a href="/positions"{% if path == "/positions" %} aria-current="page"{% endif %}>{{ _("Positions") }}</a>
+    <a href="/stocks"{% if path == "/stocks" or path.startswith("/stocks/") %} aria-current="page"{% endif %}>{{ _("Stocks") }}</a>
+    <a href="/archive"{% if path == "/archive" %} aria-current="page"{% endif %}>{{ _("Archive") }}</a>
+    <a href="/settings"{% if path == "/settings" %} aria-current="page"{% endif %}>{{ _("Settings") }}</a>
   </nav>
   <span class="spacer"></span>
-  <form method="post" action="/logout" class="logout-form"><button type="submit" class="signout">Sign out</button></form>
+  <form method="post" action="/logout" class="logout-form"><button type="submit" class="signout">{{ _("Sign out") }}</button></form>
   {% endif %}
 </header>
 <main>

@@ -27,7 +27,6 @@ SECRET_ENV = "BOERSEN_WEB_SECRET"
 
 def create_app(cfg, password_hash: str | None = None, secret: bytes | None = None,
                cookie_secure: bool | None = None) -> FastAPI:
-    i18n.set_lang("en")
     app = FastAPI(title="Börsen Agent web view", version=__version__,
                   docs_url=None, redoc_url=None, openapi_url=None)
     app.state.cfg = cfg
@@ -37,6 +36,12 @@ def create_app(cfg, password_hash: str | None = None, secret: bytes | None = Non
     app.state.sessions = auth.Sessions(secret or os.environ.get(SECRET_ENV, "").encode() or secrets.token_bytes(32))
     app.state.limiter = auth.LoginLimiter()
     app.state.cookie_secure = auth.cookie_secure_from_env() if cookie_secure is None else cookie_secure
+
+    @app.middleware("http")
+    async def use_report_language(request: Request, call_next):
+        # Read per request from the current config, so a saved Settings change applies without a restart.
+        i18n.set_lang(request.app.state.cfg.report_language)
+        return await call_next(request)
 
     @app.exception_handler(api.ApiError)
     async def api_error(_request: Request, exc: api.ApiError):

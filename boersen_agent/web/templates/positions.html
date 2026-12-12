@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% from "_badges.html" import badge %}
 {% from "_links.html" import name_link %}
-{% block eyebrow %}Portfolio{% endblock %}
+{% block eyebrow %}{{ _("Portfolio") }}{% endblock %}
 {% block content %}
-<h1>Positions</h1>
+<h1>{{ _("Positions") }}</h1>
 {% include "_stale.html" %}
 {% include "_failed_run.html" %}
-<p class="muted"><a href="/trades">Record or correct a trade</a></p>
+<p class="muted"><a href="/trades">{{ _("Record or correct a trade") }}</a></p>
 {% if p.as_of %}
-<p class="muted">Snapshot {{ p.as_of | date_short }} · {% if p.total_eur is none and p.known_total_eur is not none %}partial total {{ p.known_total_eur | money }}, incomplete{% else %}total {{ p.total_eur | money }}{% endif %}</p>
+<p class="muted">{{ _("Snapshot") }} {{ p.as_of | date_short }} · {% if p.total_eur is none and p.known_total_eur is not none %}{{ _("partial total") }} {{ p.known_total_eur | money }}, {{ _("incomplete") }}{% else %}{{ _("total") }} {{ p.total_eur | money }}{% endif %}</p>
 {% else %}
-<p class="muted">No portfolio snapshot yet.</p>
+<p class="muted">{{ _("No portfolio snapshot yet.") }}</p>
 {% endif %}
 {% for n in p.notes %}<p class="{{ 'incomplete' if n.startswith('Incomplete') else 'muted' }}">{{ n | dates_in_text }}</p>{% endfor %}
 
@@ -20,30 +20,30 @@
 {% set co = summ.calls_open %}
 <div class="figures positions-figures">
   <div class="fig">
-    <div class="label">Total</div>
+    <div class="label">{{ _("Total") }}</div>
     {% if not p.as_of %}<div class="value">{{ none | money_rounded }}</div>
-    {% elif p.total_eur is none %}<div class="value incomplete-value">incomplete</div>
+    {% elif p.total_eur is none %}<div class="value incomplete-value">{{ _("incomplete") }}</div>
     {% else %}<div class="value">{{ p.total_eur | money_rounded }}</div>{% endif %}
-    <div class="sub muted">{{ summ.positions }} position{{ '' if summ.positions == 1 else 's' }}{% if p.as_of and p.total_eur is none and p.known_total_eur is not none %}, partial {{ p.known_total_eur | money_rounded }}{% endif %}</div>
+    <div class="sub muted">{{ summ.positions }} {{ _("position") if summ.positions == 1 else _("positions") }}{% if p.as_of and p.total_eur is none and p.known_total_eur is not none %}, {{ _("partial") }} {{ p.known_total_eur | money_rounded }}{% endif %}</div>
   </div>
   <div class="fig">
-    <div class="label">Largest weight</div>
+    <div class="label">{{ _("Largest weight") }}</div>
     <div class="value">{{ (lw.weight_pct if lw else none) | pct }}</div>
-    <div class="sub muted">{{ lw.name if lw else "No weights yet" }}</div>
+    <div class="sub muted">{{ lw.name if lw else _("No weights yet") }}</div>
   </div>
   <div class="fig">
-    <div class="label">Nearest stop</div>
+    <div class="label">{{ _("Nearest stop") }}</div>
     <div class="value{% if ns and (ns.dist_to_stop_pct | stop_zone) == 'near' %} stop-near{% endif %}">{{ (ns.dist_to_stop_pct if ns else none) | pct }}</div>
-    <div class="sub muted">{% if ns %}{{ ns.name }}{% else %}No stop price yet{% endif %}</div>
+    <div class="sub muted">{% if ns %}{{ ns.name }}{% else %}{{ _("No stop price yet") }}{% endif %}</div>
   </div>
   <div class="fig">
-    <div class="label">Calls open</div>
+    <div class="label">{{ _("Calls open") }}</div>
     <div class="value">{{ co.values() | sum }}</div>
-    <div class="sub muted">{{ co.SELL }} sell · {{ co.REDUCE }} reduce · {{ co.REVIEW }} review · {{ co.BUY }} buy</div>
+    <div class="sub muted">{{ co.SELL }} {{ _("sell") }} · {{ co.REDUCE }} {{ _("reduce") }} · {{ co.REVIEW }} {{ _("review") }} · {{ co.BUY }} {{ _("buy") }}</div>
   </div>
 </div>
 
-<nav class="segment" aria-label="Asset class">
+<nav class="segment" aria-label="{{ _("Asset class") }}">
   {% for f in filters %}
   <a href="{{ '/positions?asset=' ~ f.asset if f.asset else '/positions' }}"{% if f.selected %} class="selected" aria-current="page"{% elif f.count == 0 %} class="zero"{% endif %}>{{ f.label }} <span class="count{% if f.count == 0 %} zero{% endif %}">{{ f.count }}</span></a>
   {% endfor %}
@@ -51,50 +51,50 @@
 
 {% if p.rows %}
 <div class="table-wrap positions-wrap"><table class="positions">
-  <thead><tr><th scope="col">Security</th><th scope="col" class="num">Value EUR</th><th scope="col" class="num">Weight</th><th scope="col" class="num">P&amp;L</th><th scope="col">Call</th><th scope="col" class="num">To stop</th></tr></thead>
+  <thead><tr><th scope="col">{{ _("Security") }}</th><th scope="col" class="num">{{ _("Value EUR") }}</th><th scope="col" class="num">{{ _("Weight") }}</th><th scope="col" class="num">P&amp;L</th><th scope="col">{{ _("Call") }}</th><th scope="col" class="num">{{ _("To stop") }}</th></tr></thead>
   <tbody>
   {% for r in p.rows %}
   <tr{% if r.action == "SELL" %} class="sell"{% endif %}>
     <td class="c-security">{% if r.asset == "cash" %}{{ r.name }}{% else %}{{ name_link(r.key, r.name, linkable) }}{% endif %}<br><span class="muted">{{ r.asset | label }}{% if r.isin %} · {{ r.isin }}{% endif %}</span></td>
     <td class="num c-value">{{ r.value_eur | money }}</td>
-    <td class="num c-weight" data-label="Weight">{% if r.weight_pct is not none %}<span class="weight-num">{{ r.weight_pct | pct }}</span> <progress class="weight-bar" max="100" value="{{ r.weight_pct }}">{{ r.weight_pct | pct }}</progress>{% else %}{{ r.weight_pct | pct }}{% endif %}</td>
+    <td class="num c-weight" data-label="{{ _("Weight") }}">{% if r.weight_pct is not none %}<span class="weight-num">{{ r.weight_pct | pct }}</span> <progress class="weight-bar" max="100" value="{{ r.weight_pct }}">{{ r.weight_pct | pct }}</progress>{% else %}{{ r.weight_pct | pct }}{% endif %}</td>
     <td class="num c-pnl{% if r.pnl_pct is not none and r.pnl_pct > 0 %} up{% elif r.pnl_pct is not none and r.pnl_pct < 0 %} down{% endif %}">{{ r.pnl_pct | signed_pct }}</td>
-    <td class="c-call">{% if r.action %}{{ badge(r.action) }}{% else %}<span class="muted">No call</span>{% endif %}</td>
-    <td class="num c-stop" data-label="Stop distance">{% set zone = r.dist_to_stop_pct | stop_zone %}{% if zone == "near" %}<span class="stop-near">Near · {{ r.dist_to_stop_pct | pct }}</span>{% elif zone == "caution" %}<span class="stop-caution">Caution · {{ r.dist_to_stop_pct | pct }}</span>{% else %}{{ r.dist_to_stop_pct | pct }}{% endif %}</td>
+    <td class="c-call">{% if r.action %}{{ badge(r.action) }}{% else %}<span class="muted">{{ _("No call") }}</span>{% endif %}</td>
+    <td class="num c-stop" data-label="{{ _("Stop distance") }}">{% set zone = r.dist_to_stop_pct | stop_zone %}{% if zone == "near" %}<span class="stop-near">{{ _("Near") }} · {{ r.dist_to_stop_pct | pct }}</span>{% elif zone == "caution" %}<span class="stop-caution">{{ _("Caution") }} · {{ r.dist_to_stop_pct | pct }}</span>{% else %}{{ r.dist_to_stop_pct | pct }}{% endif %}</td>
   </tr>
   {% endfor %}
   </tbody>
 </table></div>
 {% elif asset %}
 <div class="empty">
-  <p class="title">No {{ asset | label | lower }} positions</p>
-  <p><a href="/positions">Show all positions</a></p>
+  <p class="title">{{ _("No {asset} positions").format(asset=asset | label | lower) }}</p>
+  <p><a href="/positions">{{ _("Show all positions") }}</a></p>
 </div>
 {% else %}
-<p class="muted">No positions.</p>
+<p class="muted">{{ _("No positions.") }}</p>
 {% endif %}
 
-<h2>Strategy</h2>
+<h2>{{ _("Strategy") }}</h2>
 <div class="table-wrap"><table class="strategy">
-  <thead><tr><th scope="col">Bucket</th><th scope="col">Share against target</th><th scope="col" class="num">Actual</th><th scope="col" class="num">Target</th><th scope="col">Status</th></tr></thead>
+  <thead><tr><th scope="col">{{ _("Bucket") }}</th><th scope="col">{{ _("Share against target") }}</th><th scope="col" class="num">{{ _("Actual") }}</th><th scope="col" class="num">{{ _("Target") }}</th><th scope="col">{{ _("Status") }}</th></tr></thead>
   <tbody>
   {% for r in bars %}
   <tr>
     <th scope="row" class="c-bucket">{{ r.label }}</th>
     <td class="c-bar"><span class="bar" aria-hidden="true">{% if r.fill is not none %}<span class="bar-fill" style="width: {{ r.fill }}%"></span>{% endif %}{% if r.tick is not none %}<span class="bar-tick" style="left: {{ r.tick }}%"></span>{% endif %}</span></td>
-    <td class="num c-actual"><span class="cell-label" aria-hidden="true">Actual </span>{{ r.actual | pct }}</td>
-    <td class="num c-target"><span class="cell-label" aria-hidden="true">Target </span>{{ r.target | pct }}</td>
+    <td class="num c-actual"><span class="cell-label" aria-hidden="true">{{ _("Actual") }} </span>{{ r.actual | pct }}</td>
+    <td class="num c-target"><span class="cell-label" aria-hidden="true">{{ _("Target") }} </span>{{ r.target | pct }}</td>
     <td class="c-status">{{ r.status }}</td>
   </tr>
   {% endfor %}
   </tbody>
 </table></div>
-<p class="muted">The funds' stock share counts at {{ (diversified_weight * 100) | pct }} in the stocks bucket, so the actual column can add up to more than {{ 100 | pct }}.</p>
+<p class="muted">{{ _("The funds' stock share counts at {share} in the stocks bucket, so the actual column can add up to more than {total}.").format(share=(diversified_weight * 100) | pct, total=100 | pct) | safe }}</p>
 
-<h2 id="what-if">Strategy what-if</h2>
-<p class="muted">Display only: nothing is saved. Stocks, bonds and cash must add up to {{ 100 | pct }}.</p>
+<h2 id="what-if">{{ _("Strategy what-if") }}</h2>
+<p class="muted">{{ _("Display only: nothing is saved. Stocks, bonds and cash must add up to {total}.").format(total=100 | pct) }}</p>
 <form method="get" action="/positions#what-if" class="whatif-form" novalidate>
-  {% for name, text in [("stocks", "Stocks"), ("bonds", "Bonds"), ("cash", "Cash")] %}
+  {% for name, text in [("stocks", _("Stocks")), ("bonds", _("Bonds")), ("cash", _("Cash"))] %}
   {% set err = whatif_errors.get(name) %}
   <div class="whatif-field">
     <label for="whatif-{{ name }}">{{ text }}</label>
@@ -107,12 +107,12 @@
     {% if err %}<span id="whatif-{{ name }}-error" class="error">{{ err }}</span>{% endif %}
   </div>
   {% endfor %}
-  <button type="submit" class="btn-primary">Compare</button>
+  <button type="submit" class="btn-primary">{{ _("Compare") }}</button>
   {% if whatif_total_error %}<p id="whatif-total-error" class="error whatif-total">{{ whatif_total_error }}</p>{% endif %}
 </form>
 {% if whatif %}
 <div class="table-wrap"><table>
-  <tr><th>Class</th><th class="num">Actual</th><th class="num">Target</th><th class="num">Change</th></tr>
+  <tr><th>{{ _("Class") }}</th><th class="num">{{ _("Actual") }}</th><th class="num">{{ _("Target") }}</th><th class="num">{{ _("Change") }}</th></tr>
   {% for c in ["stocks", "bonds", "cash", "funds"] %}
   <tr>
     <td>{{ c | label }}</td>

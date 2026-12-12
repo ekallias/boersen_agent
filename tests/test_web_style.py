@@ -7,7 +7,6 @@ import unittest
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from jinja2 import Environment, FileSystemLoader
 
 from boersen_agent import brief
 from tests import web_support as ws
@@ -179,7 +178,8 @@ class BadgeTests(StyleTestCase):
             self.assertIn(declaration, rule)
 
     def test_hold_is_a_badge_and_empty_action_is_plain_text(self):
-        env = Environment(loader=FileSystemLoader(str(WEB / "templates")), autoescape=True)
+        from boersen_agent.web import pages
+        env = pages.templates.env  # the page environment: the badge calls action_name, a page global
         out = env.from_string('{% from "_badges.html" import badge %}'
                               '[{{ badge("HOLD") }}][{{ badge("") }}][{{ badge("sell") }}]').render()
         self.assertEqual(out, '[<span class="badge HOLD">HOLD</span>][][<span class="badge SELL">sell</span>]')
@@ -369,7 +369,7 @@ class ChartTests(StyleTestCase):
         self.assertIn(f'MUTED = "{brief.MUTED}"', self.js)
 
     def test_price_line_is_solid_navy(self):
-        self.assertIn('name: "Close", line: { color: NAVY, width: 2 }', self.js)
+        self.assertIn('name: t("Close"), line: { color: NAVY, width: 2 }', self.js)
 
     def test_stop_line_is_grey_and_dashed(self):
         self.assertIn('line: { color: STOP_GREY, width: 1.5, dash: "dash" }', self.js)

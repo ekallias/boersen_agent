@@ -1,52 +1,52 @@
 {% extends "base.html" %}
 {% from "_badges.html" import badge %}
-{% block eyebrow %}Newsletter{% endblock %}
+{% block eyebrow %}{{ _("Newsletter") }}{% endblock %}
 {% from "_charts.html" import price_charts, issue_charts, chart_scripts %}
 {% from "_links.html" import name_link %}
 {% block content %}
-<h1>Issue {{ i.issue_key }} ({{ i.issue_date | date_short }})</h1>
+<h1>{{ _("Issue") }} {{ i.issue_key }} ({{ i.issue_date | date_short }})</h1>
 {% if i.analysis %}
-<p class="muted">Analysis run {{ i.run_date | date_short }} · model {{ i.model | plain }}</p>
+<p class="muted">{{ _("Analysis run") }} {{ i.run_date | date_short }} · {{ _("model") }} {{ i.model | plain }}</p>
 <div class="card">
   <p><strong>{{ i.analysis.headline }}</strong></p>
   <p>{{ i.analysis.summary }}</p>
   {% if i.analysis.newsletter_summary %}<ul>{% for s in i.analysis.newsletter_summary %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
 </div>
 {% elif i.rules_only %}
-<p class="notice stale">AI analysis not shown: another newsletter issue was analysed on the same day. The tables show the rules values of this issue ("rules only").</p>
+<p class="notice stale">{{ _('AI analysis not shown: another newsletter issue was analysed on the same day. The tables show the rules values of this issue ("rules only").') }}</p>
 {% else %}
-<p class="muted">Ingested, but no analysis has been run for this issue.</p>
+<p class="muted">{{ _("Ingested, but no analysis has been run for this issue.") }}</p>
 {% endif %}
 
-<h2>Your positions</h2>
+<h2>{{ _("Your positions") }}</h2>
 {% if i.position_calls %}
 <div class="table-wrap"><table class="data-rows">
-  <tr><th>Security</th><th>Call</th><th>Rules said</th><th class="num">Confidence</th><th>Rationale</th></tr>
-  {% for c in i.position_calls %}<tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">rules only</span>{% endif %}</td><td>{{ c.rule_action | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
+  <tr><th>{{ _("Security") }}</th><th>{{ _("Call") }}</th><th>{{ _("Rules said") }}</th><th class="num">{{ _("Confidence") }}</th><th>{{ _("Rationale") }}</th></tr>
+  {% for c in i.position_calls %}<tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">{{ _("rules only") }}</span>{% endif %}</td><td>{{ c.rule_action | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
-{% else %}<div class="empty"><p class="title">No position calls</p><p>This issue has no calls on your positions.</p></div>{% endif %}
+{% else %}<div class="empty"><p class="title">{{ _("No position calls") }}</p><p>{{ _("This issue has no calls on your positions.") }}</p></div>{% endif %}
 
-<h2>Newsletter picks</h2>
+<h2>{{ _("Newsletter picks") }}</h2>
 {% if i.newsletter_picks %}
 <div class="table-wrap"><table class="data-rows">
-  <tr><th>Security</th><th>Newsletter</th><th>{{ 'Call' if i.rules_only else 'AI call' }}</th><th>Verdict</th><th class="num">Confidence</th><th>Rationale</th></tr>
-  {% for c in i.newsletter_picks %}<tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{% if c.newsletter_rec %}{{ badge(c.newsletter_rec) }}{% else %}{{ none | plain }}{% endif %}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">rules only</span>{% endif %}</td><td>{{ c.verdict | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
+  <tr><th>{{ _("Security") }}</th><th>{{ _("Newsletter") }}</th><th>{{ _("Call") if i.rules_only else _("AI call") }}</th><th>{{ _("Verdict") }}</th><th class="num">{{ _("Confidence") }}</th><th>{{ _("Rationale") }}</th></tr>
+  {% for c in i.newsletter_picks %}<tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{% if c.newsletter_rec %}{{ badge(c.newsletter_rec) }}{% else %}{{ none | plain }}{% endif %}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">{{ _("rules only") }}</span>{% endif %}</td><td>{{ c.verdict | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
-{% else %}<div class="empty"><p class="title">No newsletter picks</p><p>This issue has no picks in the newsletter.</p></div>{% endif %}
+{% else %}<div class="empty"><p class="title">{{ _("No newsletter picks") }}</p><p>{{ _("This issue has no picks in the newsletter.") }}</p></div>{% endif %}
 
-<h2>New ideas</h2>
+<h2>{{ _("New ideas") }}</h2>
 {% if i.new_ideas %}
 <div class="table-wrap"><table class="data-rows">
-  <tr><th>Security</th><th>Call</th><th class="num">Confidence</th><th>Rationale</th></tr>
-  {% for c in i.new_ideas %}<tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">rules only</span>{% endif %}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
+  <tr><th>{{ _("Security") }}</th><th>{{ _("Call") }}</th><th class="num">{{ _("Confidence") }}</th><th>{{ _("Rationale") }}</th></tr>
+  {% for c in i.new_ideas %}<tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">{{ _("rules only") }}</span>{% endif %}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
-{% else %}<div class="empty"><p class="title">No new ideas</p><p>This issue has no new ideas.</p></div>{% endif %}
+{% else %}<div class="empty"><p class="title">{{ _("No new ideas") }}</p><p>{{ _("This issue has no new ideas.") }}</p></div>{% endif %}
 
 {% set calls = (i.position_calls or []) + (i.newsletter_picks or []) + (i.new_ideas or []) %}
 {{ issue_charts(cards) }}
 {{ price_charts(calls, false, linkable) }}
 {% if cards or (calls | selectattr("series") | list) %}{{ chart_scripts() }}{% endif %}
 
-<h2>Files</h2>
-{% for f in i.files %}<a class="button" href="{{ f.url }}">{{ f.kind | upper }}</a>{% else %}<div class="empty"><p class="title">No report files</p><p>No report files for this issue.</p></div>{% endfor %}
+<h2>{{ _("Files") }}</h2>
+{% for f in i.files %}<a class="button" href="{{ f.url }}">{{ f.kind | upper }}</a>{% else %}<div class="empty"><p class="title">{{ _("No report files") }}</p><p>{{ _("No report files for this issue.") }}</p></div>{% endfor %}
 {% endblock %}

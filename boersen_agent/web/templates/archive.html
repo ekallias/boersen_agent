@@ -1,18 +1,18 @@
 {% extends "base.html" %}
-{% block eyebrow %}Reports{% endblock %}
+{% block eyebrow %}{{ _("Reports") }}{% endblock %}
 {% block content %}
-<h1>Archive</h1>
+<h1>{{ _("Archive") }}</h1>
 {% if a["items"] %}
 <div class="table-wrap"><table class="data-rows">
-  <tr><th>Report</th><th>Files</th></tr>
+  <tr><th>{{ _("Report") }}</th><th>{{ _("Files") }}</th></tr>
   {% for g in a["items"] %}
   <tr>
-    <td>{% if g.scope == "daily" %}<a href="/daily/{{ g.run_date }}">Daily brief {{ g.run_date | date_short }}</a>{% else %}<a href="/issues/{{ g.issue_key }}">Newsletter report {{ g.issue_key }}</a>{% endif %}</td>
+    <td>{% if g.scope == "daily" %}<a href="/daily/{{ g.run_date }}">{{ _("Daily brief") }} {{ g.run_date | date_short }}</a>{% else %}<a href="/issues/{{ g.issue_key }}">{{ _("Newsletter report") }} {{ g.issue_key }}</a>{% endif %}</td>
     <td>{% for f in g.files %}<a class="button" href="{{ f.url }}">{{ f.kind | upper }}</a>{% endfor %}</td>
   </tr>
   {% endfor %}
 </table></div>
 {% else %}
-<div class="empty"><p class="title">No reports yet</p><p>No reports on disk yet.</p></div>
+<div class="empty"><p class="title">{{ _("No reports yet") }}</p><p>{{ _("No reports on disk yet.") }}</p></div>
 {% endif %}
 {% endblock %}

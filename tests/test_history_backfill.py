@@ -273,9 +273,9 @@ class LookupBudgetTests(BackfillBase):
         self.assertEqual(self.count("watchlist"), 0)
 
 
-class FakeEnvironmentRun(AgentFixture):
-    """The daily run with two newsletter issues (A, then B with a new stock S2). Uses the agent fixture's generated
-    CSV folder for the portfolio's prices; the universe rows and the fake provider's series are generated here."""
+class DailyRunHelpers:
+    """The daily run with generated data: the fake provider (S1, S2 series) and run_day, which runs Agent.run
+    with a patched newsletter PDF. Mixed into test classes that extend AgentFixture."""
 
     def setUp(self):
         super().setUp()
@@ -312,6 +312,10 @@ class FakeEnvironmentRun(AgentFixture):
             paths = a.run()
         return paths, bw
 
+
+class FakeEnvironmentRun(DailyRunHelpers, AgentFixture):
+    """Two newsletter issues (A, then B with a new stock S2)."""
+
     def test_new_newsletter_stock_gets_history_on_the_next_daily_run(self):
         self.store.set_name_symbol(name_key("S1 AG"), "S1 AG", "S1", "user", True)
         self.store.set_name_symbol(name_key("S2 AG"), "S2 AG", "S2", "user", True)
@@ -335,6 +339,73 @@ class FakeEnvironmentRun(AgentFixture):
         self.assertTrue(paths)
         text = (self.cfg.reports_dir / backfill.FILE_NAME).read_text(encoding="utf-8")
         self.assertIn("| Omega AG | no ISIN | no symbol set |", text)
+
+
+
+class DailyRefreshTests(DailyRunHelpers, AgentFixture):
+    """The daily run refreshes every stock on the backfill list (#154 owner decision). Generated data only."""
+
+    def setUp(self):
+        super().setUp()  # the mixin: fake provider with S1 and S2, the market, and run_day
+
+    def daily_only(self, now):
+        """A daily run with no new newsletter issue, so only the daily path (not auto_backfill) can fetch."""
+        with mock.patch.dict(marketdata.RATE_SOURCES, rates()):
+            return Agent(self.cfg, self.store, self.market, None, now).daily()
+
+    def watch_s1_and_s2(self):
+        # Two valid ISINs on the watchlist. No holding and no newsletter issue asks for either: only the list does.
+        backfill.watchlist_add(self.store, "IE00BF0M2Z96", "S1", None, END)
+        backfill.watchlist_add(self.store, "DE0005140008", "S2", None, END)
+
+    def test_daily_run_fetches_each_listed_stock_once_then_not_again_the_same_day(self):
+        self.watch_s1_and_s2()
+        self.provider.calls.clear()
+        self.daily_only(datetime(2026, 11, 5, 18, 0))
+        self.assertEqual(self.provider.calls_for("S2"), [("S2", self.market.start.isoformat())])
+        self.assertEqual(len(self.provider.calls_for("S1")), 1)
+        self.assertEqual(self.store.fetched_on("fake:S2"), END.isoformat())
+        self.provider.calls.clear()
+        self.daily_only(datetime(2026, 11, 5, 21, 0))
+        self.assertEqual(self.provider.calls, [])  # same day: fetch_log skip, no provider call for either stock
+
+    def test_a_provider_error_on_one_listed_stock_does_not_stop_the_daily_run(self):
+        self.watch_s1_and_s2()
+        self.provider.errors["S2"] = "yahoo: no data for S2"
+        path = self.daily_only(datetime(2026, 11, 5, 18, 0))
+        self.assertTrue(path.exists())  # the run finished and wrote its outputs
+        self.assertTrue(self.store.prices("fake:S1"))
+        rows = self.store.price_status_rows()
+        self.assertEqual(rows["fake:S2"]["reason"], "provider error: yahoo: no data for S2")
+        text = (self.cfg.reports_dir / backfill.FILE_NAME).read_text(encoding="utf-8")
+        self.assertIn("provider error: yahoo: no data for S2", text)
+
+    def test_an_unexpected_exception_on_one_listed_stock_does_not_stop_the_refresh(self):
+        self.watch_s1_and_s2()
+        real = self.provider.history
+
+        def flaky(symbol, start):
+            if symbol == "S2":
+                raise RuntimeError("connection reset")
+            return real(symbol, start)
+
+        with mock.patch.object(self.provider, "history", side_effect=flaky):
+            backfill.refresh_daily(self.agent_for_refresh())
+        self.assertTrue(self.store.prices("fake:S1"))
+        self.assertEqual(self.store.price_status_rows()["fake:S2"]["reason"], "provider error: connection reset")
+
+    def test_a_dropped_held_stock_is_still_priced_by_the_daily_run(self):
+        self.store.add_transaction(date="2026-01-05", kind="initial", isin="IE00BF0M2Z96", symbol="S2",
+                                   name="Held AG", quantity=10.0, price=50.0, currency="EUR", asset="stock")
+        self.assertIn("S2", [i.symbol for i in backfill.backfill_items(self.agent_for_refresh(), lookup=False)])
+        self.store.history_drop("IE00BF0M2Z96", END.isoformat())  # what `history drop` writes
+        self.assertNotIn("S2", [i.symbol for i in backfill.backfill_items(self.agent_for_refresh(), lookup=False)])
+        self.provider.calls.clear()
+        self.daily_only(datetime(2026, 11, 5, 18, 0))
+        self.assertTrue(self.provider.calls_for("S2"))  # off the backfill list, but the holding is still priced
+
+    def agent_for_refresh(self):
+        return Agent(self.cfg, self.store, self.market, None, datetime(2026, 11, 5, 18, 0))
 
 
 if __name__ == "__main__":

@@ -491,6 +491,7 @@ class Agent:
         return out
 
     def daily(self, precomputed=None) -> Path:
+        backfill.refresh_daily(self)  # every stock on the backfill list, once per day, before anything else prices (#154)
         ctx = self.context(with_candidates=False, newsletter_scope=False)
         backfill.write_no_data(self)  # the no-data list, after this run's price tries (#154)
         day = self.today.isoformat()

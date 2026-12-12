@@ -161,6 +161,23 @@ def auto_backfill(agent) -> None:
     write_no_data(agent)
 
 
+def refresh_daily(agent) -> None:
+    """Owner decision for #154: the daily run refreshes every stock on the backfill list, not only the ones a
+    run asks for. Same forward window and same-day skip as every other series (Market._refresh). A stock with
+    no symbol yet is skipped (its lookup belongs to the normal path). One provider error does not stop the rest;
+    it is recorded on the no-data list."""
+    market, store = agent.market, agent.store
+    for item in backfill_items(agent, lookup=False):
+        if not item.symbol:
+            continue
+        try:
+            market.history(item.symbol)  # records a provider error in price_status itself (track=True)
+        except Exception as e:  # noqa: BLE001 - one bad series must not stop the daily run (#154)
+            msg = str(e) or type(e).__name__
+            market.errors.append(f"daily refresh {item.symbol}: {msg}")
+            store.price_status_set(market.series_key(item.symbol), f"provider error: {msg}", agent.today.isoformat())
+
+
 def drop(agent, text: str) -> str:
     matches = [i for i in _candidates(agent, lookup=False) if _matches(i, text)]
     if not matches:

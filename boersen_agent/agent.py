@@ -12,10 +12,11 @@ from .i18n import _, num
 from .names import nice_name
 from .analyst import AnalystError, analyse, build_facts
 from .marketdata import DataError
-from .newsletter import Issue, is_preference, issue_age_days, name_key, parse_pdf
+from .newsletter import Issue, issue_age_days, name_key, parse_pdf
 from .portfolio import holdings, valuation
 from .signals import compute_market, zins_at_dates
 from .suggest import UniverseIndex, evaluate, held_weeks_since, live_metrics, sector_kuv
+from .symbols import isin_row, name_row, same_share_class
 
 LOOKUP_BUDGET = 25
 
@@ -111,8 +112,9 @@ class Agent:
 
     def symbol_for(self, isin: str | None, name: str | None, lookup: bool = True) -> tuple[str | None, bool]:
         """The stored symbol; with lookup=True a provider search may fill it in (#154: a dry run uses False)."""
+        # The stored rows are read by the shared mapping (symbols.py, #155); the web view uses the same rules.
         if isin:
-            row = self.store.symbol_for_isin(isin)
+            row = isin_row(self.store.db, isin)
             if row:
                 return row["symbol"], bool(row["verified"])
             hit = self._lookup(isin, lookup)
@@ -121,10 +123,10 @@ class Agent:
                 return hit.symbol, False
         if name:
             k = name_key(name)
-            row = self.store.symbol_for_name(k)
+            row = name_row(self.store.db, name)
             # A row cached for the other share class (old rows keep the plain key) is never used
             # and never overwritten; the stored name tells the class.
-            same_class = row is not None and is_preference(row["name"] or "") == is_preference(name)
+            same_class = same_share_class(row, name)
             if same_class:
                 return row["symbol"], bool(row["verified"])
             if not isin:

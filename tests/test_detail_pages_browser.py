@@ -79,7 +79,7 @@ class DetailPageBrowserTests(BrowserTestCase):
                 page.wait_for_load_state("networkidle")
                 box = page.locator(".chart").first
                 self.assertEqual(box.inner_text().strip(), "Chart unavailable.")
-                caption = box.locator("xpath=preceding-sibling::p[1]")
+                caption = box.locator("xpath=preceding-sibling::div[contains(@class, 'chart-title')][1]")
                 self.assertTrue(caption.is_visible(), "the caption beside the chart is not visible")
                 self.assertTrue(caption.inner_text().strip(), "the caption beside the chart is empty")
                 other_errors = [e for e in seen["errors"] if "Failed to load resource" not in e]
@@ -103,7 +103,7 @@ class DetailPageBrowserTests(BrowserTestCase):
         self.assertEqual(page.locator(".chart .chart-nojs").first.inner_text().strip(), "Chart unavailable.")
         self.assertFalse(page.locator(".chart .chart-loading").first.is_visible(),
                          "the loading text shows with JavaScript off")
-        caption = page.locator(".chart").first.locator("xpath=preceding-sibling::p[1]")
+        caption = page.locator(".chart").first.locator("xpath=preceding-sibling::div[contains(@class, 'chart-title')][1]")
         self.assertTrue(caption.is_visible())
 
     def test_missing_data_shows_an_empty_state_box(self):

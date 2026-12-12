@@ -1,0 +1,10 @@
+{# The price-data flag (#155): a warning icon beside a stock whose price history is unreliable. `text` is the reason
+   from PriceFlags.reason; none renders nothing, so an unflagged stock has no icon element.
+   price_flag: a <details>, so a tap on a phone shows the reason with no JavaScript. Use it in table cells, list rows
+   and block elements, never inside a link (not in a heading, a <p> or an <a>). price_line: the same icon with the
+   reason as a text line, for the stock and security headings. #}
+{% macro icon() %}<svg class="price-flag-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M8 1.8 14.8 14H1.2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.2v3.8M8 11.8v.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>{% endmacro %}
+
+{% macro price_flag(text, body=true) %}{% if text %}<details class="price-flag"><summary title="{{ text | price_reason }}">{{ icon() }}<span class="sr-only">{{ _("Price data:") }} {{ text | price_reason }}</span></summary>{% if body %}<span class="price-flag-reason">{{ text | price_reason }}</span>{% endif %}</details>{% endif %}{% endmacro %}
+
+{% macro price_line(text) %}{% if text %}<div class="price-flag-line">{{ price_flag(text, false) }}<span>{{ text | price_reason }}</span></div>{% endif %}{% endmacro %}

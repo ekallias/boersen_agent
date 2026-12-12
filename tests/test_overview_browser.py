@@ -119,7 +119,7 @@ BAND_CALLS = [("A", "Alpha", "SELL", 70, overview_support.live(10.5, 9.5, 4.9)),
               ("B", "Beta", "REVIEW", 55, overview_support.live(30.0, 27.0, 5.0)),
               ("C", "Gamma", "BUY", 60, overview_support.live(50.0, 45.0, 10.0)),
               ("D", "Delta", "REDUCE", 50, overview_support.live(100.0, 90.0, 10.01))]
-ATTN_DIST_JS = ("Array.from(document.querySelectorAll('a.attn')).map(a => { const d = a.querySelector('.attn-dist');"
+ATTN_DIST_JS = ("Array.from(document.querySelectorAll('.attn')).map(a => { const d = a.querySelector('.attn-dist');"
                 " return { name: a.querySelector('.attn-name').textContent.trim(), text: d.textContent.trim(),"
                 " cls: d.className, color: getComputedStyle(d).color }; })")
 

@@ -7,10 +7,19 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
+from ..backfill import is_isin
+from ..newsletter import name_key
 from ..store import SCHEMA
+from ..symbols import stored_symbol
+
+# A stock whose stored history starts this many days after Market.start is not flagged: a provider's first day is
+# the first trading day on or after the start (the same 10-day allowance as Market.has_full_history, #154).
+HISTORY_START_TOLERANCE_DAYS = 10
+SHORT_HISTORY = "history does not reach back to the requested start"
 
 
 def database_ok(path: Path) -> bool:
@@ -212,3 +221,53 @@ class ReadOnlyStore:
     def latest_chart_run(self, scope: str) -> str | None:
         r = self._one("SELECT MAX(run_date) AS d FROM chart_inputs WHERE scope=?", (scope,))
         return r["d"] if r else None
+
+    # ---------------------------------------------------------------- price data (#154 status, #155 flag)
+    def has_table(self, name: str) -> bool:
+        return self._one("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name=?", (name,)) is not None
+
+    def price_status_reasons(self) -> dict[str, str]:
+        """series -> reason for every series with a recorded reason (#154). {} when the table is missing."""
+        if not self.has_table("price_status"):
+            return {}
+        return {r["series"]: r["reason"] for r in self._rows("SELECT series, reason FROM price_status")}
+
+    def first_price_date(self, series: str) -> str | None:
+        r = self._one("SELECT MIN(date) AS d FROM prices WHERE series=?", (series,))
+        return r["d"] if r else None
+
+
+class PriceFlags:
+    """Which stocks have unreliable price history (#155), for the warning icon. Read-only, from stored data only.
+
+    A stock is flagged when its price_status row has a reason, or when its stored history starts after
+    Market.start. The series key is the pipeline's: 'provider:SYMBOL' when the stock has a symbol (same mapping as
+    the pipeline, symbols.stored_symbol), else 'nosymbol:<ISIN or name:key>'. No stored series and no status row: not
+    flagged (not yet checked). With no price_status table at all, nothing is flagged.
+    """
+
+    def __init__(self, store: ReadOnlyStore, provider: str, history_years: int, today: date):
+        self.store = store
+        self.provider = provider
+        self.start = today - timedelta(days=365 * history_years + 30)  # Market.start
+        self.enabled = store.has_table("price_status")
+        self._reasons: dict[str, str] | None = None
+
+    def reason(self, name: str | None, isin: str | None = None) -> str | None:
+        """The reason this stock's price data is unreliable, or None. isin may be any key: only an ISIN is used."""
+        if not self.enabled or not (name or isin):
+            return None
+        if self._reasons is None:
+            self._reasons = self.store.price_status_reasons()
+        isin = isin if isin and is_isin(isin) else None
+        symbol, _ = stored_symbol(self.store.db, isin, name)
+        series = (f"{self.provider}:{symbol}" if symbol
+                  else f"nosymbol:{isin or 'name:' + name_key(name or '')}")
+        if self._reasons.get(series):
+            return self._reasons[series]
+        first = self.store.first_price_date(series)
+        if first is None:
+            return None
+        if first > (self.start + timedelta(days=HISTORY_START_TOLERANCE_DAYS)).isoformat():
+            return SHORT_HISTORY
+        return None

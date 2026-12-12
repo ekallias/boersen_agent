@@ -1,2 +1,4 @@
 {# A stock name as a link to its security page (#95) when that page exists (key in linkable); plain text otherwise. #}
-{% macro name_link(key, name, linkable) %}{% if linkable and key in linkable %}<a href="/securities/{{ key | urlencode }}">{{ name }}</a>{% else %}{{ name }}{% endif %}{% endmacro %}
+{# reason: the price-data flag text (#155) or none. The icon sits after the name, outside the link. #}
+{% from "_flag.html" import price_flag %}
+{% macro name_link(key, name, linkable, reason=none) %}{% if linkable and key in linkable %}<a href="/securities/{{ key | urlencode }}">{{ name }}</a>{% else %}{{ name }}{% endif %}{{ price_flag(reason) }}{% endmacro %}

@@ -3,6 +3,7 @@
 {% block eyebrow %}{{ _("Newsletter") }}{% endblock %}
 {% from "_charts.html" import price_charts, issue_charts, chart_scripts %}
 {% from "_links.html" import name_link %}
+{% from "_flag.html" import price_flag %}
 {% block content %}
 <h1>{{ _("Issue") }} {{ i.issue_key }} ({{ i.issue_date | date_short }})</h1>
 {% if i.analysis %}
@@ -22,7 +23,7 @@
 {% if i.position_calls %}
 <div class="table-wrap"><table class="data-rows">
   <tr><th>{{ _("Security") }}</th><th>{{ _("Call") }}</th><th>{{ _("Rules said") }}</th><th class="num">{{ _("Confidence") }}</th><th>{{ _("Rationale") }}</th></tr>
-  {% for c in i.position_calls %}<tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">{{ _("rules only") }}</span>{% endif %}</td><td>{{ c.rule_action | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
+  {% for c in i.position_calls %}<tr><td>{{ name_link(c.key, c.name, linkable, prices.reason(c.name, c.key)) }}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">{{ _("rules only") }}</span>{% endif %}</td><td>{{ c.rule_action | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
 {% else %}<div class="empty"><p class="title">{{ _("No position calls") }}</p><p>{{ _("This issue has no calls on your positions.") }}</p></div>{% endif %}
 
@@ -30,7 +31,7 @@
 {% if i.newsletter_picks %}
 <div class="table-wrap"><table class="data-rows">
   <tr><th>{{ _("Security") }}</th><th>{{ _("Newsletter") }}</th><th>{{ _("Call") if i.rules_only else _("AI call") }}</th><th>{{ _("Verdict") }}</th><th class="num">{{ _("Confidence") }}</th><th>{{ _("Rationale") }}</th></tr>
-  {% for c in i.newsletter_picks %}<tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{% if c.newsletter_rec %}{{ badge(c.newsletter_rec) }}{% else %}{{ none | plain }}{% endif %}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">{{ _("rules only") }}</span>{% endif %}</td><td>{{ c.verdict | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
+  {% for c in i.newsletter_picks %}<tr><td>{{ name_link(c.key, c.name, linkable, prices.reason(c.name, c.key)) }}</td><td>{% if c.newsletter_rec %}{{ badge(c.newsletter_rec) }}{% else %}{{ none | plain }}{% endif %}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">{{ _("rules only") }}</span>{% endif %}</td><td>{{ c.verdict | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
 {% else %}<div class="empty"><p class="title">{{ _("No newsletter picks") }}</p><p>{{ _("This issue has no picks in the newsletter.") }}</p></div>{% endif %}
 
@@ -38,13 +39,13 @@
 {% if i.new_ideas %}
 <div class="table-wrap"><table class="data-rows">
   <tr><th>{{ _("Security") }}</th><th>{{ _("Call") }}</th><th class="num">{{ _("Confidence") }}</th><th>{{ _("Rationale") }}</th></tr>
-  {% for c in i.new_ideas %}<tr><td>{{ name_link(c.key, c.name, linkable) }}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">{{ _("rules only") }}</span>{% endif %}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
+  {% for c in i.new_ideas %}<tr><td>{{ name_link(c.key, c.name, linkable, prices.reason(c.name, c.key)) }}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">{{ _("rules only") }}</span>{% endif %}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
 {% else %}<div class="empty"><p class="title">{{ _("No new ideas") }}</p><p>{{ _("This issue has no new ideas.") }}</p></div>{% endif %}
 
 {% set calls = (i.position_calls or []) + (i.newsletter_picks or []) + (i.new_ideas or []) %}
 {{ issue_charts(cards) }}
-{{ price_charts(calls, false, linkable) }}
+{{ price_charts(calls, false, linkable, prices) }}
 {% if cards or (calls | selectattr("series") | list) %}{{ chart_scripts() }}{% endif %}
 
 <h2>{{ _("Files") }}</h2>

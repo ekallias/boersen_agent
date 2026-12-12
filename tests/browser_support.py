@@ -60,21 +60,29 @@ POSITION_ROWS = [
 ]
 
 
+def seed_lists() -> tuple[list[dict], list[dict]]:
+    """The Dispo and RS lists of the test issue: two stocks, the second one with the long name (generated data).
+    Returned as new lists, so a caller can add stocks to them before it saves the issue."""
+    dispo = [{"isin": STOCK_ISIN, "name": "Beispiel AG", "list": "Dispo", "sector": "Chemie",
+              "rec_date": "2026-11-20", "rec_price": 40.5, "price_today": 45.0, "kgv": 12.3,
+              "stop_9m": 38.0, "rec": "K"},
+             {"isin": LONG_ISIN, "name": LONG_NAME, "list": "Dispo", "sector": "Schifffahrt",
+              "rec_date": "2026-11-21", "rec_price": 48.0, "price_today": 50.0, "kgv": 9.1,
+              "stop_9m": 44.0, "rec": "H"}]
+    universe = [{"list": "700er-Liste", "list_rank": 1, "name": "Beispiel AG", "rs": 88.0, "ht": "H",
+                 "kuv": 1.2, "kbv": 2.1},
+                {"list": "700er-Liste", "list_rank": 2, "name": LONG_NAME, "rs": 61.0, "ht": "",
+                 "kuv": 0.9, "kbv": 1.1}]
+    return dispo, universe
+
+
 def seed_stock(root) -> None:
     """Two stocks of the test issue, in Dispo and in the RS list, so the stock pages have rows (generated data).
     The second one has the long name."""
+    dispo, universe = seed_lists()
     issue = SimpleNamespace(
         key=ws.ISSUE_KEY, date="2026-05-29", dashboard={}, depot={}, warnings=[], sectors=[], calls={},
-        dispo=[{"isin": STOCK_ISIN, "name": "Beispiel AG", "list": "Dispo", "sector": "Chemie",
-                "rec_date": "2026-11-20", "rec_price": 40.5, "price_today": 45.0, "kgv": 12.3,
-                "stop_9m": 38.0, "rec": "K"},
-               {"isin": LONG_ISIN, "name": LONG_NAME, "list": "Dispo", "sector": "Schifffahrt",
-                "rec_date": "2026-11-21", "rec_price": 48.0, "price_today": 50.0, "kgv": 9.1,
-                "stop_9m": 44.0, "rec": "H"}],
-        universe=[{"list": "700er-Liste", "list_rank": 1, "name": "Beispiel AG", "rs": 88.0, "ht": "H",
-                   "kuv": 1.2, "kbv": 2.1},
-                  {"list": "700er-Liste", "list_rank": 2, "name": LONG_NAME, "rs": 61.0, "ht": "",
-                   "kuv": 0.9, "kbv": 1.1}],
+        dispo=dispo, universe=universe,
     )
     store = Store(root / "data" / "agent.db")
     try:

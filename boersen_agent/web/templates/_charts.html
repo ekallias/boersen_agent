@@ -1,4 +1,5 @@
 {% from "_links.html" import name_link %}
+{% from "_flag.html" import price_flag %}
 {# The Plotly scripts: each page that draws a chart loads them once, after its chart divs. #}
 {% macro chart_scripts() %}
 <script src="/static/plotly.min.js"></script>
@@ -30,13 +31,14 @@
 {% endfor %}
 {% endmacro %}
 
-{% macro price_charts(calls, scripts=true, linkable=none) %}
+{# prices: the PriceFlags of the page (#155); the flag goes beside the title, outside the <strong>. #}
+{% macro price_charts(calls, scripts=true, linkable=none, prices=none) %}
 {% set charted = calls | selectattr("series") | list %}
 {% if charted %}
 <h2>{{ _("Price charts") }}</h2>
 {% for c in charted %}
 <div class="card">
-  <p><strong>{{ name_link(c.key, c.name, linkable) }}</strong>{% if c.caption %} <span class="muted">{{ c.caption }}</span>{% endif %}</p>
+  <div class="chart-title"><strong>{{ name_link(c.key, c.name, linkable) }}</strong>{{ price_flag(prices.reason(c.name, c.key) if prices else none) }}{% if c.caption %} <span class="muted">{{ c.caption }}</span>{% endif %}</div>
   <div class="chart" style="height: 320px" data-series='{{ c.series | tojson }}'>{{ chart_state() }}</div>
 </div>
 {% endfor %}

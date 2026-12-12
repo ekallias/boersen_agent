@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_flag.html" import price_flag %}
 {% block eyebrow %}{{ _("Trades") }}{% endblock %}
 {% block content %}
 <h1>{{ _("Trades") }}</h1>
@@ -13,7 +14,7 @@
 <div class="table-wrap"><table class="data-rows">
   <tr><th>{{ _("Security") }}</th><th>{{ _("Quantity") }}</th><th>{{ _("Average price") }}</th><th>{{ _("Currency") }}</th></tr>
   {% for h in held %}
-  <tr><td>{{ h.name }}<br><span class="muted">{{ h.isin or "" }} {{ h.symbol or "" }}</span></td>
+  <tr><td>{{ h.name }}{{ price_flag(prices.reason(h.name, h.isin)) }}<br><span class="muted">{{ h.isin or "" }} {{ h.symbol or "" }}</span></td>
     <td>{{ "%.4f"|format(h.quantity) }}</td><td>{{ "%.4f"|format(h.avg_price) }}</td><td>{{ h.currency }}</td></tr>
   {% endfor %}
 </table></div>
@@ -28,7 +29,7 @@
   {% for b in buys %}
   <tr>
     <td>{{ b.date }}</td>
-    <td>{{ b.name or b.symbol or b.isin }}<br><span class="muted">{{ b.isin or "" }} {{ b.symbol or "" }}</span></td>
+    <td>{{ b.name or b.symbol or b.isin }}{{ price_flag(prices.reason(b.name, b.isin)) }}<br><span class="muted">{{ b.isin or "" }} {{ b.symbol or "" }}</span></td>
     <td>{{ b.quantity }}</td>
     <td>{{ b.price }}</td>
     <td>{{ b.fee }}</td>

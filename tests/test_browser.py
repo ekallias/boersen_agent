@@ -739,7 +739,7 @@ SMALL_TARGETS_JS = """(exempt) => {
   const small = [];
   for (const e of document.querySelectorAll('a, button, input, select, summary, textarea')) {
     if (e.classList.contains('sr-only') || getComputedStyle(e).visibility === 'hidden') continue;
-    const target = e.closest('table.positions tr, table.stocks tr, a.attn') || e;
+    const target = e.closest('table.positions tr, table.stocks tr, .attn') || e;
     const r = target.getBoundingClientRect();
     if (r.width === 0 && r.height === 0) continue;  // not shown (a hidden field)
     if (e.tagName === 'A' && exempt.some(([path, href]) => path === location.pathname && href === e.getAttribute('href'))) continue;

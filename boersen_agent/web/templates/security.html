@@ -2,8 +2,10 @@
 {% from "_badges.html" import badge %}
 {% block eyebrow %}{{ _("Security") }}{% endblock %}
 {% from "_charts.html" import price_charts %}
+{% from "_flag.html" import price_line %}
 {% block content %}
 <h1>{{ s.call.name }}</h1>
+{{ price_line(prices.reason(s.call.name, s.call.key)) }}
 <p class="muted">{% if s.call.isin %}{{ s.call.isin }} · {% endif %}{{ _("Latest run") }} {{ s.run.run_date | date_short }} ({{ s.run.scope }})</p>
 {% if s.stock %}<p><a href="/stocks/{{ s.stock.key | urlencode }}">{{ _("Newsletter data") }}</a></p>{% endif %}
 
@@ -17,7 +19,7 @@
   {% if s.call.override_reason %}<p class="muted">{{ _("Override:") }} {{ s.call.override_reason }}</p>{% endif %}
 </div>
 
-{{ price_charts([s.call]) }}
+{{ price_charts([s.call], true, none, prices) }}
 
 <h2>{{ _("Rule reasons") }}</h2>
 {% if s.rule_reasons %}

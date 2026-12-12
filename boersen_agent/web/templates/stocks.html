@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_flag.html" import price_flag %}
 {% block eyebrow %}{{ _("Newsletter") }}{% endblock %}
 {% block content %}
 <h1>{{ _("Stocks") }}</h1>
@@ -24,7 +25,7 @@
   <tbody>
   {% for i in shown %}
   <tr>
-    <td class="c-name"><a href="/stocks/{{ i.key | urlencode }}">{{ i.name }}</a></td>
+    <td class="c-name"><a href="/stocks/{{ i.key | urlencode }}">{{ i.name }}</a>{{ price_flag(prices.reason(i.name, i.isin or i.key)) }}</td>
     <td class="c-isin"><span class="cell-label" aria-hidden="true">ISIN </span>{% if i.isin %}{{ i.isin }}{% else %}<span class="muted">{{ _("not in data") }}</span>{% endif %}</td>
     <td class="c-sector"><span class="cell-label" aria-hidden="true">{{ _("Sector") }} </span>{{ i.sector | plain }}</td>
     <td class="c-lists"><span class="cell-label" aria-hidden="true">{{ _("Lists") }} </span>{{ (i.lists | map("label") | join(", ")) | plain }}</td>

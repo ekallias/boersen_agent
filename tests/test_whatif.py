@@ -46,6 +46,20 @@ class WhatIfApiTests(WhatIfTestCase):
         self.assertEqual(self.client.get("/api/strategy/whatif?stocks=50&bonds=50").status_code, 400)
         self.assertEqual(self.client.get("/api/strategy/whatif?stocks=x&bonds=50&cash=50").status_code, 400)
 
+    def test_nan_and_infinite_targets_are_400_with_one_message(self):
+        # #181: nan and infinity used to pass the checks and fail later as a 500.
+        bad = ["nan", "NaN", "inf", "-inf", "infinity", "1e999"]
+        messages = set()
+        for field in ("stocks", "bonds", "cash"):
+            for value in bad:
+                params = {"stocks": "34", "bonds": "33", "cash": "33"}
+                params[field] = value
+                r = self.client.get("/api/strategy/whatif", params=params)
+                self.assertEqual(r.status_code, 400, (field, value))
+                self.assertEqual(r.json()["error"], "bad_request", (field, value))
+                messages.add(r.json()["message"])
+        self.assertEqual(messages, {"stocks, bonds and cash must be numbers."})
+
     def test_no_snapshot_gives_no_actual_shares(self):
         fresh_root = ws.make_root()
         self.addCleanup(ws.cleanup, fresh_root)

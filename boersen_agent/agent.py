@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
-from . import attachments, backfill, brief, brief_email, chart_data, charts, mailer, pdfreport, pricechart, report, weekly
+from . import attachments, backfill, brief, brief_email, chart_data, charts, mailer, pdfreport, pricechart, report, splits, weekly
 from . import rules as R
 from .i18n import _, num
 from .names import nice_name
@@ -632,6 +632,10 @@ class Agent:
             if new:
                 backfill.auto_backfill(self)  # full history for new newsletter stocks, before the report (#154)
                 out.append(self.biweekly(new[-1]))
+        try:  # suspected unrecorded splits: stored findings, shown as a price-data warning (#168)
+            splits.scan(self.store, self.cfg.provider, self.today)
+        except Exception as e:  # noqa: BLE001 - the warning is optional; the run goes on
+            self.notes.append(f"suspected splits not checked: {type(e).__name__}: {e}")
         out.append(self.daily())
         return out
 

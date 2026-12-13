@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib import error, parse, request
 
+from . import splits
 from .rules import Series
 
 USER_AGENT = "boersen-agent/0.1"  # FRED stalls on longer UA strings with parentheses
@@ -353,6 +354,9 @@ class Market:
             return self._keep_rows(series, "full re-fetch returned no data")
         if date.fromisoformat(full[0][0]) > first + FULL_REFETCH_SLACK:
             return self._keep_rows(series, f"full re-fetch starts {full[0][0]}, after the first stored date {first}")
+        found = splits.refetch_finding(have, full)  # closes that moved like a split: a suspected split (#168)
+        if found:
+            splits.record_refetch(self.store, series, found[0], found[1], self.today)
         self.store.replace_prices(series, full, today)
         self._record_outcome(series)
         return True

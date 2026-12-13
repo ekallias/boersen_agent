@@ -200,24 +200,14 @@ def check_currency(values: dict, rows: list[dict], *, exclude_id: int | None = N
                                      f"this one must be too.")
 
 
-def check_timeline(rows: list[dict], keys: set[str] | None = None) -> None:
-    """Every sale must be covered by the holding on its date. `rows` are all trades, in date order."""
-    held: dict[str, float] = {}
-    for t in sorted(rows, key=lambda r: (r["date"], r["id"])):
-        if t["kind"] not in TRADE_KINDS:
-            continue
-        key = key_of(t)
-        if keys is not None and key not in keys:
-            continue
-        have = held.get(key, 0.0)
-        if t["kind"] == "sell":
-            if t["quantity"] > have + TOL:
-                name = t.get("name") or key
-                raise TradeError("quantity", f"The sale of {_fmt(t['quantity'])} {name} on {t['date']} is more "
-                                             f"than the holding on that date ({_fmt(have)}).")
-            held[key] = have - t["quantity"]
-        else:
-            held[key] = have + t["quantity"]
+def check_timeline(rows: list[dict], keys: set[str] | None = None, splits: list[dict] = ()) -> None:
+    """Every sale must be covered by the holding on its date, with the recorded splits applied (#168).
+    `rows` are all trades; `keys` limits the check to those securities."""
+    trades_ = [t for t in rows if t["kind"] in TRADE_KINDS and (keys is None or key_of(t) in keys)]
+    mine = [s for s in splits if any(portfolio.same_security(key_of(t), t["isin"], t["symbol"], s) for t in trades_)]
+    found = portfolio.sale_problems(trades_, mine)
+    if found:
+        raise TradeError("quantity", f"The {found[0]}.")
 
 
 def _new_id(rows: list[dict]) -> int:
@@ -230,7 +220,8 @@ def candidate(values: dict, kind: str, rows: list[dict], row_id: int | None = No
     return _row_from(values, kind, rows, rid, _asset_for(values, rows, exclude_id=row_id))
 
 
-def problems(rows: list[dict], values: dict, kind: str, row_id: int | None = None) -> list[TradeError]:
+def problems(rows: list[dict], values: dict, kind: str, row_id: int | None = None,
+             splits: list[dict] = ()) -> list[TradeError]:
     """Currency and sale checks for an entry, without writing. Empty when the entry may be saved."""
     found: list[TradeError] = []
     new = candidate(values, kind, rows, row_id)
@@ -242,7 +233,7 @@ def problems(rows: list[dict], values: dict, kind: str, row_id: int | None = Non
     working = [r for r in rows if r["id"] != row_id] + [new]
     keys = {key_of(new)} | ({key_of(old)} if old is not None else set())
     try:
-        check_timeline(working, keys)
+        check_timeline(working, keys, splits)
     except TradeError as e:
         found.append(e)
     return found
@@ -264,21 +255,21 @@ def _row_from(values: dict, kind: str, rows: list[dict], row_id: int, asset: str
 
 # ---------------------------------------------------------------- previews (no writes)
 
-def preview_record(rows: list[dict], values: dict, kind: str) -> dict:
-    """What the holding and cash look like after recording the entry."""
+def preview_record(rows: list[dict], values: dict, kind: str, splits: list[dict] = ()) -> dict:
+    """What the holding and cash look like after recording the entry (with the recorded splits applied)."""
     new = candidate(values, kind, rows)
-    before = holdings_from(sorted(rows, key=lambda r: (r["date"], r["id"])))
-    after = holdings_from(sorted(rows + [new], key=lambda r: (r["date"], r["id"])))
+    before = holdings_from(sorted(rows, key=lambda r: (r["date"], r["id"])), splits)
+    after = holdings_from(sorted(rows + [new], key=lambda r: (r["date"], r["id"])), splits)
     return _summary(values, before, after, kind)
 
 
-def preview_edit(rows: list[dict], row_id: int, values: dict) -> dict:
-    """Old and new holding and cash for a corrected buy."""
+def preview_edit(rows: list[dict], row_id: int, values: dict, splits: list[dict] = ()) -> dict:
+    """Old and new holding and cash for a corrected buy (with the recorded splits applied)."""
     old = next(r for r in rows if r["id"] == row_id)
     new_row = candidate(values, "buy", rows, row_id)
     changed = [new_row if r["id"] == row_id else r for r in rows]
-    before = holdings_from(sorted(rows, key=lambda r: (r["date"], r["id"])))
-    after = holdings_from(sorted(changed, key=lambda r: (r["date"], r["id"])))
+    before = holdings_from(sorted(rows, key=lambda r: (r["date"], r["id"])), splits)
+    after = holdings_from(sorted(changed, key=lambda r: (r["date"], r["id"])), splits)
     summary = _summary(values, before, after, "buy", key_before=key_of(old))
     return summary
 
@@ -329,7 +320,7 @@ def record(store, kind: str, values: dict, today: date) -> None:
     """Record the entry through portfolio.record_trade. The checks run inside the same write lock as the insert."""
     with store.batch():
         rows = store.transactions()
-        found = problems(rows, values, kind)
+        found = problems(rows, values, kind, splits=store.splits())
         if found:
             raise found[0]
         keep_symbol = values["held"] or already_held(rows, values)
@@ -347,7 +338,7 @@ def edit(store, row_id: int, values: dict, expected_version: str) -> None:
             raise TradeError("", "Only recorded buys can be changed.")
         if version(row) != expected_version:
             raise TradeError("", "This trade changed or was removed after the form was opened. Nothing was saved.")
-        found = problems(rows, values, "buy", row_id)
+        found = problems(rows, values, "buy", row_id, splits=store.splits())
         if found:
             raise found[0]
         asset = _asset_for(values, rows, exclude_id=row_id)

@@ -13,6 +13,8 @@ from urllib.parse import quote
 
 from ..backfill import is_isin
 from ..newsletter import name_key
+from ..portfolio import open_findings
+from ..splits import warning_text
 from ..store import SCHEMA
 from ..symbols import stored_symbol
 
@@ -247,6 +249,14 @@ class ReadOnlyStore:
                 self._rows("SELECT date, close FROM prices WHERE series=? AND close IS NOT NULL ORDER BY date",
                            (series,))]
 
+    def split_records(self) -> list[dict]:
+        """Recorded stock splits (#168). [] when the table is missing (an older agent.db)."""
+        return self._rows("SELECT * FROM splits ORDER BY date, id") if self.has_table("splits") else []
+
+    def split_findings(self) -> list[dict]:
+        """Suspected unrecorded splits stored by the daily run (#168). [] when the table is missing."""
+        return self._rows("SELECT * FROM split_findings ORDER BY date, id") if self.has_table("split_findings") else []
+
 
 class PriceFlags:
     """Which stocks have unreliable price history (#155), for the warning icon. Read-only, from stored data only.
@@ -263,6 +273,7 @@ class PriceFlags:
         self.start = today - timedelta(days=365 * history_years + 30)  # Market.start
         self.enabled = store.has_table("price_status")
         self._reasons: dict[str, str] | None = None
+        self._open_splits: list[dict] | None = None  # suspected splits still shown (#168)
 
     def series(self, name: str | None, isin: str | None = None) -> str:
         """The stored price series of this stock (#160): 'provider:SYMBOL', else 'nosymbol:...'. isin may be any key:
@@ -275,8 +286,18 @@ class PriceFlags:
                 else f"nosymbol:{isin or 'name:' + name_key(name or '')}")
 
     def reason(self, name: str | None, isin: str | None = None) -> str | None:
-        """The reason this stock's price data is unreliable, or None. isin may be any key: only an ISIN is used."""
-        if not self.enabled or not (name or isin):
+        """The reason this stock's price data is unreliable, or None. isin may be any key: only an ISIN is used.
+        A suspected unrecorded split (#168) comes first: it is the most likely cause of a price jump."""
+        if not (name or isin):
+            return None
+        if self._open_splits is None:
+            self._open_splits = open_findings(self.store.split_findings(), self.store.split_records())
+        if self._open_splits:
+            series = self.series(name, isin)
+            for finding in self._open_splits:
+                if finding["series"] == series:
+                    return warning_text(finding)
+        if not self.enabled:
             return None
         if self._reasons is None:
             self._reasons = self.store.price_status_reasons()

@@ -1,10 +1,11 @@
 """Headless-browser checks of the narrow and touch layouts (issue 70), with generated data only.
 
-At 767 px and below the nine stacked tables show one block per row with each value's column name above it; no page
-is wider than the screen from 390 px up; on a touch screen every link, button, field and summary is 44 px high at
-768 and 1024 px; a mouse at 1280 px keeps the desktop sizes. The data is seeded with long generated text: multi-word
-names, one long word, two-sentence rationales with an override reason, every market regime label, a recorded buy and
-a security with history. Run in English and in German (the subclass below).
+At 767 px and below the stacked tables show one block per row with each value's column name above it; no page is
+wider than the screen from 390 px up; the daily and issue tables stay real tables from 768 px; on a touch screen every
+link, button, field and summary is 44 px high at 768 and 1024 px; a mouse at 1280 px keeps the desktop sizes. The
+data is seeded with long generated text: multi-word names, one long word, two-sentence rationales with an override
+reason, every market regime label, a recorded buy and a security with history. The two trade review pages (record
+and edit) are reached by submitting the trade form. Run in English and in German (the subclass below).
 
 Set NARROW_SCREENSHOTS to a folder to also write full-page screenshots there (daily, issue, trades at 390, 768 and
 1280 px); without it the screenshot test is skipped.
@@ -22,15 +23,22 @@ from tests.test_browser import (NOT_FOUND_PAGE, SMALL_TARGETS_JS, TAP_EXEMPT_LIN
 from tests.test_web_charts import brief_action
 
 PHONE = 390
+STACKED_WIDTHS = (PHONE, 641, 720, 767)
 TABLET_WIDTHS = (641, 720, 768)
 TOUCH_SIZES = ((768, 1024), (1024, 768))
+WIDE_WIDTHS = (768, 1024)
 DESKTOP = (1280, 800)
 CHART_DATES = ["2026-10-02", "2026-10-09", "2026-10-16"]
 CHART_AVERAGES = {"ma10": [None, 10.2, 10.4], "ma39": [10.1, 10.2, 10.3]}
 PHRASE_NAME = "Beispiel Aktiengesellschaft für Chemie und Holding Deutschland"
 LONG_WORD = "Wachstumsaussichten"
-# The nine tables of issue 70, by page: the count of stacked tables each page has at 390 px.
-STACKED_PER_PAGE = {"daily": 2, "issue": 3, "security": 1, "settings": 1, "trades": 2}
+# The stacked tables of issue 70, by page: how many each page has (the review pages depend on the trade).
+STACKED_PER_PAGE = {"daily": 2, "issue": 3, "security": 1, "settings": 1, "trades": 2,
+                    "trade-review": 1, "trade-edit-review": 2}
+# Where each page lives; None means the page is reached by submitting the trade form (see open_page).
+STACK_PATHS = {"daily": f"/daily/{ws.DAILY_DATE}", "issue": f"/issues/{ws.ISSUE_KEY}",
+               "security": f"/securities/{STOCK_ISIN}", "settings": "/settings", "trades": "/trades",
+               "trade-review": None, "trade-edit-review": None}
 # Every market regime label the computation can give (signals.compute_market), with a state and a source.
 REGIME = [
     {"key": "zinsstruktur", "label": "Zinsstruktur", "now": 1, "newsletter": 1, "source": "computed",
@@ -53,18 +61,60 @@ REGIME = [
      "marker": "I", "detail": "uses their stock universe", "diverges": False},
 ]
 
-# Each page's table rows with the title (first) cell not labelled; every other value has its column name above it.
+# Each stacked table: its header names, and each row with its width and cells. The title cell (row-title) is not
+# labelled; every other value has its column name above it (the ::before content).
 STACK_CELLS_JS = """() => Array.from(document.querySelectorAll('table.stack')).map(t => {
   const head = Array.from(t.querySelectorAll('tr:first-child th')).map(th => th.textContent.trim());
-  const rows = Array.from(t.querySelectorAll('tr:not(:first-child)')).map(tr => Array.from(tr.children).map(td => {
-    const r = td.getBoundingClientRect();
-    return { title: td.classList.contains('row-title'), label: td.dataset.label || null,
-             before: getComputedStyle(td, '::before').content, action: !!td.querySelector('a, button, form'),
-             text: td.textContent.trim().slice(0, 40), left: r.left, right: r.right, lines: td.getClientRects().length,
-             scrollWide: td.scrollWidth > td.clientWidth + 1 };
-  }));
+  const rows = Array.from(t.querySelectorAll('tr:not(:first-child)')).map(tr => ({
+    width: tr.getBoundingClientRect().width,
+    cells: Array.from(tr.children).map(td => {
+      const r = td.getBoundingClientRect();
+      return { title: td.classList.contains('row-title'), label: td.dataset.label || null,
+               before: getComputedStyle(td, '::before').content, action: !!td.querySelector('a, button, form'),
+               text: td.textContent.trim().slice(0, 40), left: r.left, right: r.right, width: r.width,
+               scrollWide: td.scrollWidth > td.clientWidth + 1 };
+    })}));
   return { head, rows, display: getComputedStyle(t).display };
 })"""
+
+# Each table in the main content: its display and the heights of its first (header) row's cells.
+TABLE_HEADS_JS = """() => Array.from(document.querySelectorAll('main table')).map(t => ({
+  display: getComputedStyle(t).display,
+  heads: t.rows.length ? Array.from(t.rows[0].cells).map(c => c.getBoundingClientRect().height) : []}))"""
+
+# Every word of every stacked table cell that is split across lines. A word with a hyphen may break at the hyphen,
+# so it is skipped; any other split word must be wider than its row, or it broke inside the word.
+SPLIT_WORDS_JS = """() => {
+  const out = [];
+  document.querySelectorAll('table.stack td, table.stack th').forEach(cell => {
+    const rowWidth = cell.parentElement.getBoundingClientRect().width;
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const re = /\\S+/g;
+      let m;
+      while ((m = re.exec(node.textContent))) {
+        if (m[0].includes('-')) continue;
+        const range = document.createRange();
+        range.setStart(node, m.index);
+        range.setEnd(node, m.index + m[0].length);
+        if (range.getClientRects().length < 2) continue;
+        const cs = getComputedStyle(cell);
+        const probe = document.createElement('span');
+        probe.textContent = m[0];
+        probe.style.cssText = 'position:absolute;left:0;top:0;white-space:nowrap;font-family:' + cs.fontFamily +
+          ';font-size:' + cs.fontSize + ';font-weight:' + cs.fontWeight + ';letter-spacing:' + cs.letterSpacing;
+        document.body.appendChild(probe);
+        const wordWidth = probe.getBoundingClientRect().width;
+        probe.remove();
+        out.push({ word: m[0], wordWidth: wordWidth, rowWidth: rowWidth });
+      }
+    }
+  });
+  return out;
+}"""
+
+RECORD_FORM = {"quantity": "2", "price": "21", "date": "2026-10-03"}
 
 
 def seed_long_text(root):
@@ -124,7 +174,35 @@ class NarrowLayoutBrowserTests(BrowserTestCase):
         seed_long_text(root)
 
     def pages(self):
-        return SIGNED_IN_PAGES + [("trades", "/trades"), ("trades-record", "/trades/record")]
+        """(name, path) for every signed-in page; a path of None is a review page (see open_page)."""
+        return SIGNED_IN_PAGES + [("trades", "/trades"), ("trades-record", "/trades/record"),
+                                  ("trade-review", None), ("trade-edit-review", None)]
+
+    def open_page(self, page, name, path):
+        """Opens a page. The two review pages come from submitting the trade form, as a POST cannot be reloaded."""
+        if path is not None:
+            page.goto(self.server.url + path)
+            page.wait_for_load_state("networkidle")
+            return
+        if name == "trade-review":
+            page.goto(self.server.url + "/trades/record")
+            page.wait_for_load_state("networkidle")
+            # A holding from the menu (not "New security"): the form then needs no ISIN or name.
+            held = page.locator("#security option:not([value=new])").first.get_attribute("value")
+            page.select_option("#security", held)
+            page.fill("#quantity", RECORD_FORM["quantity"])
+            page.fill("#price", RECORD_FORM["price"])
+            page.fill("#date", RECORD_FORM["date"])
+        else:
+            page.goto(self.server.url + "/trades")
+            page.wait_for_load_state("networkidle")
+            page.goto(self.server.url + page.locator('a[href^="/trades/edit/"]').first.get_attribute("href"))
+            page.wait_for_load_state("networkidle")
+        page.locator("main form.trade-form button[type=submit]").click()
+        page.wait_for_load_state("networkidle")
+        self.assertIn("/review", page.url, f"{name}: the trade form did not reach the review page")
+        # The form answers an invalid trade on the same URL with an error notice; that is not a review page.
+        self.assertEqual(page.locator(".notice.error").count(), 0, f"{name}: the trade form shows an error")
 
     def signed_in(self, width, height=800, touch=False):
         context, seen = self.open_context(width, height, touch=touch)
@@ -138,8 +216,7 @@ class NarrowLayoutBrowserTests(BrowserTestCase):
             context, page, seen = self.signed_in(width)
             for name, path in self.pages():
                 with self.subTest(width=width, page=name):
-                    page.goto(self.server.url + path)
-                    page.wait_for_load_state("networkidle")
+                    self.open_page(page, name, path)
                     scroll = page.evaluate("document.documentElement.scrollWidth")
                     self.assertLessEqual(scroll, width, f"{name} at {width} px is {scroll} px wide")
             self.assertEqual(seen["errors"], [], f"console or network errors at {width} px")
@@ -149,8 +226,7 @@ class NarrowLayoutBrowserTests(BrowserTestCase):
         context, page, _seen = self.signed_in(PHONE)
         for name, path in self.pages():
             with self.subTest(page=name):
-                page.goto(self.server.url + path)
-                page.wait_for_load_state("networkidle")
+                self.open_page(page, name, path)
                 boxes = page.evaluate("Array.from(document.querySelectorAll('.table-wrap')).map(w => "
                                       "({ scroll: w.scrollWidth, client: w.clientWidth }))")
                 for box in boxes:
@@ -163,8 +239,7 @@ class NarrowLayoutBrowserTests(BrowserTestCase):
             context, page, _seen = self.signed_in(width)
             for name, path in self.pages():
                 with self.subTest(width=width, page=name):
-                    page.goto(self.server.url + path)
-                    page.wait_for_load_state("networkidle")
+                    self.open_page(page, name, path)
                     boxes = page.evaluate("Array.from(document.querySelectorAll('.table-wrap')).map(w => "
                                           "({ scroll: w.scrollWidth, client: w.clientWidth }))")
                     for box in boxes:
@@ -173,45 +248,70 @@ class NarrowLayoutBrowserTests(BrowserTestCase):
                                              f"{box['client']} px")
             context.close()
 
-    def test_the_nine_tables_stack_at_390_px_with_each_value_named(self):
-        context, page, _seen = self.signed_in(PHONE)
-        for name, expected in STACKED_PER_PAGE.items():
-            path = {"daily": f"/daily/{ws.DAILY_DATE}", "issue": f"/issues/{ws.ISSUE_KEY}",
-                    "security": f"/securities/{STOCK_ISIN}", "settings": "/settings", "trades": "/trades"}[name]
-            with self.subTest(page=name):
-                page.goto(self.server.url + path)
-                page.wait_for_load_state("networkidle")
-                tables = page.evaluate(STACK_CELLS_JS)
-                self.assertEqual(len(tables), expected, f"{name}: stacked tables")
-                for table in tables:
-                    self.assertEqual(table["display"], "block", f"{name}: a table is not stacked")
-                    self.assertTrue(table["head"], f"{name}: the header row is missing from the page")
-                    for row in table["rows"]:
-                        self.assertEqual(len(row), len(table["head"]), f"{name}: a row has a different cell count")
-                        for head, cell in zip(table["head"], row):
-                            where = f"{name}: cell under '{head}' ({cell['text']!r})"
-                            self.assertLessEqual(cell["left"], PHONE, where)
-                            self.assertLessEqual(cell["right"], PHONE, where)
-                            self.assertFalse(cell["scrollWide"], where + " is cut off")
-                            if cell["title"] or not head:
-                                continue  # the row title, or a column with no name (Edit, Reset) and a link or button
-                            if cell["label"] is None:
-                                self.assertTrue(cell["action"], where + " has no column name")
-                                continue
-                            self.assertEqual(cell["before"], f'"{cell["label"]}"', where + " is not named above")
-        context.close()
+    def test_the_stacked_tables_name_every_value_from_390_to_767_px(self):
+        for width in STACKED_WIDTHS:
+            context, page, _seen = self.signed_in(width)
+            for name, expected in STACKED_PER_PAGE.items():
+                with self.subTest(width=width, page=name):
+                    self.open_page(page, name, STACK_PATHS[name])
+                    tables = page.evaluate(STACK_CELLS_JS)
+                    self.assertEqual(len(tables), expected, f"{name}: stacked tables")
+                    for table in tables:
+                        self.assertEqual(table["display"], "block", f"{name}: a table is not stacked")
+                        self.assertTrue(table["head"], f"{name}: the header row is missing from the page")
+                        for row in table["rows"]:
+                            cells = row["cells"]
+                            self.assertEqual(len(cells), len(table["head"]), f"{name}: a row has a different cell count")
+                            for head, cell in zip(table["head"], cells):
+                                where = f"{name} at {width} px: cell under '{head}' ({cell['text']!r})"
+                                self.assertLessEqual(cell["left"], width, where)
+                                self.assertLessEqual(cell["right"], width, where)
+                                self.assertFalse(cell["scrollWide"], where + " is cut off")
+                                self.assertGreaterEqual(cell["width"], row["width"] - 2, where + " is not full width")
+                                if cell["title"] or not head:
+                                    continue  # the row title, or a column with no name (Edit, Reset)
+                                if cell["label"] is None:
+                                    self.assertTrue(cell["action"], where + " has no column name")
+                                    continue
+                                self.assertEqual(cell["before"], f'"{cell["label"]}"', where + " is not named above")
+            context.close()
 
     def test_long_text_wraps_at_spaces_inside_the_screen(self):
         context, page, _seen = self.signed_in(PHONE)
         page.goto(f"{self.server.url}/daily/{ws.DAILY_DATE}")
         page.wait_for_load_state("networkidle")
-        title = page.evaluate("(() => { const td = document.querySelector('table.stack td.row-title');"
+        title = page.evaluate("(() => { const td = document.querySelector('table.stack .row-title');"
                               " const r = document.createRange(); r.selectNodeContents(td.querySelector('a'));"
                               " return { lines: new Set(Array.from(r.getClientRects()).map(b => Math.round(b.top))).size,"
                               " text: td.textContent.trim() }; })()")
         self.assertGreaterEqual(title["lines"], 2, "a long security name does not wrap onto a second line")
         self.assertIn(PHRASE_NAME, title["text"])
         context.close()
+
+    def test_long_words_break_only_when_one_word_is_wider_than_the_row(self):
+        context, page, _seen = self.signed_in(PHONE)
+        for name in ("daily", "issue", "trades", "trade-review", "trade-edit-review"):
+            with self.subTest(page=name):
+                self.open_page(page, name, STACK_PATHS[name])
+                for item in page.evaluate(SPLIT_WORDS_JS):
+                    self.assertGreater(item["wordWidth"], item["rowWidth"],
+                                       f"{name}: '{item['word']}' breaks inside the word though it fits the row")
+        context.close()
+
+    def test_at_768_px_and_wider_the_daily_and_issue_tables_stay_tables_with_headers(self):
+        for width, height in ((768, 1024), (1024, 768)):
+            context, page, seen = self.signed_in(width, height)
+            for name, path in (("daily", STACK_PATHS["daily"]), ("issue", STACK_PATHS["issue"])):
+                with self.subTest(width=width, page=name):
+                    self.open_page(page, name, path)
+                    tables = page.evaluate(TABLE_HEADS_JS)
+                    self.assertEqual(len(tables), STACKED_PER_PAGE[name], f"{name} at {width} px: tables")
+                    for table in tables:
+                        self.assertEqual(table["display"], "table", f"{name} at {width} px: not a real table")
+                        self.assertTrue(table["heads"] and all(h > 0 for h in table["heads"]),
+                                        f"{name} at {width} px: the header row is not shown")
+            self.assertEqual(seen["errors"], [], f"console or network errors at {width}x{height}")
+            context.close()
 
     def test_touch_screens_have_44_px_tap_targets_on_every_page(self):
         for width, height in TOUCH_SIZES:
@@ -223,8 +323,7 @@ class NarrowLayoutBrowserTests(BrowserTestCase):
                 with self.subTest(width=width, page=name):
                     if name == "sign-in":
                         context.clear_cookies()
-                    page.goto(self.server.url + path)
-                    page.wait_for_load_state("networkidle")
+                    self.open_page(page, name, path)
                     if page.locator(".chart").count():
                         page.wait_for_selector(".chart .main-svg", timeout=20000)
                     open_details(page)
@@ -239,35 +338,18 @@ class NarrowLayoutBrowserTests(BrowserTestCase):
                         self.sign_in(page)
             context.close()
 
-    def test_the_review_page_has_44_px_tap_targets_on_touch(self):
-        context, page, _seen = self.signed_in(768, 1024, touch=True)
-        page.goto(self.server.url + "/trades/record")
-        page.wait_for_load_state("networkidle")
-        page.fill("#isin", LONG_ISIN)
-        page.fill("#quantity", "2")
-        page.fill("#price", "21")
-        page.fill("#date", "2026-10-03")
-        page.locator("main form.trade-form button[type=submit]").click()
-        page.wait_for_load_state("networkidle")
-        self.assertIn("/review", page.url)
-        open_details(page)
-        small = page.evaluate(SMALL_TARGETS_JS, TAP_EXEMPT_LINKS)
-        self.assertEqual(small, [], f"the review page at 768x1024: tap targets under {TAP_MIN} px")
-        context.close()
-
     def test_a_mouse_at_1280_px_keeps_the_desktop_sizes_and_table_headers(self):
         context, page, seen = self.signed_in(*DESKTOP)
-        page.goto(f"{self.server.url}/daily/{ws.DAILY_DATE}")
-        page.wait_for_load_state("networkidle")
-        # Checks the tables by element, not by the stack class, so the same test runs on the old code.
-        tables = page.evaluate("Array.from(document.querySelectorAll('main table')).map(t => ({"
-                               "display: getComputedStyle(t).display,"
-                               "heads: Array.from(t.querySelectorAll('th')).map(th => th.getBoundingClientRect().height)}))")
-        self.assertEqual(len(tables), STACKED_PER_PAGE["daily"])
-        for table in tables:
-            self.assertEqual(table["display"], "table", "a daily table is not a table on the desktop")
-            self.assertTrue(table["heads"] and all(h > 0 for h in table["heads"]),
-                            "a desktop table header is not shown")
+        for name in ("daily", "issue"):
+            with self.subTest(page=name):
+                self.open_page(page, name, STACK_PATHS[name])
+                tables = page.evaluate(TABLE_HEADS_JS)
+                # Checked by element, not by the stack class, so the same test runs on the old code.
+                self.assertEqual(len(tables), STACKED_PER_PAGE[name], f"{name} at 1280 px: tables")
+                for table in tables:
+                    self.assertEqual(table["display"], "table", f"{name}: a table is not a table on the desktop")
+                    self.assertTrue(table["heads"] and all(h > 0 for h in table["heads"]),
+                                    f"{name}: a desktop table header is not shown")
         page.goto(self.server.url + "/settings")
         page.wait_for_load_state("networkidle")
         button = page.locator("main button[type=submit]").first.bounding_box()

@@ -351,7 +351,17 @@ python3 tools/run_tests.py full --list         # print the test ids of a set wit
 machine allows (a cgroup quota included), at most one worker per GiB of memory. Each worker has its own
 temporary folder; the browser server takes a free port from the OS, so workers do not clash. Tests are
 shared out by the seconds recorded in `tools/test_timings.json`; after a change in test time, refresh it with
-`python3 tools/run_tests.py full --jobs 1 --record-timings` and commit the file.
+`python3 tools/run_tests.py full --record-timings` and commit the file. A parallel run records them too; the
+times are wall time under load, which is what the split needs.
+
+To run the full set on one commit while other work goes on (for example while a PR waits for review), start
+it detached. The commit is exported with `git archive`, so the working tree and branch are left alone, and the
+log starts with `HEAD=<sha>` and ends with `EXIT=<code>`:
+
+```bash
+setsid nohup tools/suite_at_commit.sh <commit> ~/suite-<short-sha>.log >/dev/null 2>&1 &
+tail -n 1 ~/suite-<short-sha>.log      # EXIT=0 when every selected test passed
+```
 
 The PDF tests need `pdfinfo` and `pdftotext` from poppler-utils, and the WeasyPrint libraries (Pango, listed
 above), all of which are installed in the Dockerfile. The runner

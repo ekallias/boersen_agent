@@ -732,7 +732,10 @@ class HandoffChecks(AgentFixture):
         self.assertNotIn("Session headline", self.daily_md())
         self.assertIsNone(self.stored("daily"))
 
-    def test_finish_rejects_bad_values_and_shapes(self):
+    # The daily brief's PDF takes about 15 s to lay out (weasyprint). These checks are about the analysis, so
+    # their PDF step is stubbed; the PDF itself is covered by the run and brief tests.
+    @mock.patch.object(agent_mod.brief, "render_pdf", return_value="skipped")
+    def test_finish_rejects_bad_values_and_shapes(self, _pdf):
         out = self.prepare_handoff()
         i = self.quiet_position("daily")  # no stated rule fired here, so this call's missing action is the case
 
@@ -812,7 +815,8 @@ class HandoffChecks(AgentFixture):
         self.assertEqual(by_key[calls[j]["key"]]["override_reason"], "(no reason given)")
         self.assertIn("Session headline", self.daily_md())
 
-    def test_finish_rejected_analysis_keeps_the_stored_one(self):
+    @mock.patch.object(agent_mod.brief, "render_pdf", return_value="skipped")
+    def test_finish_rejected_analysis_keeps_the_stored_one(self, _pdf):
         out = self.prepare_handoff()
         self.write("daily", good_daily(position_calls=self.calls("daily")))
         self.finish(out)
@@ -850,7 +854,8 @@ class HandoffChecks(AgentFixture):
         self.assertEqual(res["headline"], "Session headline")
         self.assertEqual(self.analysis_scopes(), ["daily"])
 
-    def test_finish_command_exits_non_zero_when_a_report_fails(self):
+    @mock.patch.object(agent_mod.brief, "render_pdf", return_value="skipped")
+    def test_finish_command_exits_non_zero_when_a_report_fails(self, _pdf):
         out = self.prepare_handoff()
         self.write("issue", good_daily(position_calls=self.calls("issue")))
         self.write("daily", good_daily(position_calls=self.calls("daily")))

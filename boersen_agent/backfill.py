@@ -212,7 +212,12 @@ def refetch(agent, text: str, apply: bool = False) -> tuple[str, str]:
     item = matches[0]
     if not item.symbol:
         raise ValueError(f"{item.name} has no market symbol yet, so there is no history to re-fetch")
-    if not apply:
+    if not apply:  # the same skips as Market.refetch, named now so the dry run does not list them as would-fetch
+        series = agent.market.series_key(item.symbol)
+        if agent.store.price_status_accepted(series):
+            return item.name, "skipped: the owner accepted that it has no data, so it is never re-fetched"
+        if not agent.store.prices(series):
+            return item.name, "skipped: no stored prices to re-fetch"
         return item.name, "dry run: would re-fetch; nothing fetched or written, add --apply to fetch"
     outcome = agent.market.refetch(item.symbol)
     write_no_data(agent)

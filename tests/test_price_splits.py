@@ -273,6 +273,23 @@ class RefetchCommandTests(StoreFixture):
         self.assertEqual(before, after)
         self.assertFalse((self.cfg.reports_dir / backfill.FILE_NAME).exists())
 
+    def test_single_dry_run_names_the_accepted_and_empty_series_as_skipped(self):
+        self.add_stock(ISIN_A, "ALPHA", "Alpha AG", closes(FIRST, TODAY, 2.0))
+        self.store.price_status_accept("fake:ALPHA", NO_DATA, "2026-10-01")
+        backfill.watchlist_add(self.store, ISIN_BETA, "BETA", "Beta AG", TODAY)  # on the list, no stored prices
+        provider = ScriptedProvider(closes(FIRST, TODAY, 1.0))
+        agent = self.agent(provider)
+        before = (self.stored("fake:ALPHA"), self.store.price_status_rows())
+        _, accepted = backfill.refetch(agent, ISIN_A)
+        _, empty = backfill.refetch(agent, ISIN_BETA)
+        self.assertIn("skipped", accepted)
+        self.assertIn("never re-fetched", accepted)
+        self.assertIn("skipped", empty)
+        self.assertIn("no stored prices", empty)
+        self.assertNotIn("would re-fetch", accepted + empty)
+        self.assertEqual(provider.calls, [])
+        self.assertEqual(before, (self.stored("fake:ALPHA"), self.store.price_status_rows()))
+
     def test_henkel_does_not_refetch_henkel_vz(self):
         self.add_stock(ISIN_HENKEL, "HEN", "Henkel", closes(FIRST, TODAY, 2.0))
         self.add_stock(ISIN_HENKEL_VZ, "HVZ", "Henkel Vz", closes(FIRST, TODAY, 2.0))
@@ -338,7 +355,13 @@ class HandoffNotesTests(StoreFixture):
             this.market.history("ALPHA")  # the automatic split check runs while the context is built
             return real_context(this, *args, **kwargs)
 
-        with mock.patch.object(Agent, "context", context_after_the_split_check):
+        def fixed_rate(value):  # generated monthly rates: prepare must not reach FRED, Bundesbank or ECB
+            return lambda start: [(f"{y}-{m:02d}-01", value) for y in (2024, 2025, 2026) for m in range(1, 13)]
+
+        rates = {"FRED:DGS10": fixed_rate(4.5), "FRED:DGS1": fixed_rate(4.0),
+                 "BBK:UMLAUFRENDITE": fixed_rate(3.0), "ECB:EURIBOR12M": fixed_rate(2.5)}
+        with mock.patch.dict(marketdata.RATE_SOURCES, rates), \
+             mock.patch.object(Agent, "context", context_after_the_split_check):
             manifest = agent.prepare(self.cfg.data_dir / "handoff")
         self.assertEqual(self.stored(), closes(FIRST, TODAY, 1.0))
         self.assertIn("full re-fetch of fake:ALPHA (stored closes changed: split or similar)", manifest["notes"])

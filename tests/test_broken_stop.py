@@ -123,7 +123,11 @@ class ReportCellsTests(unittest.TestCase):
         self.assertEqual(facts["breach_level"], 100.0)  # the other stored fields stay
 
     def test_fact_pack_is_unchanged_for_a_security_that_is_not_broken(self):
-        self.assertEqual(analyst.live_facts(NEAR), {"price": 10.5, "stop": 10.2, "dist_to_stop_pct": 2.9})
+        # recovery_provisional is always carried for live data (#174); it is False here
+        self.assertEqual(
+            analyst.live_facts(NEAR),
+            {"price": 10.5, "stop": 10.2, "dist_to_stop_pct": 2.9, "recovery_provisional": False},
+        )
         self.assertIsNone(analyst.live_facts(None))
 
 

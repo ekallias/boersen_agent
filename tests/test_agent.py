@@ -5,7 +5,7 @@ import re
 import subprocess
 import tempfile
 import unittest
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from types import SimpleNamespace
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from boersen_agent import agent as agent_mod
 from boersen_agent import chart_data, cli, config, marketdata
 from boersen_agent.agent import Agent
+from boersen_agent.analyst import Analysis
 from boersen_agent.marketdata import CSVProvider, Market, Match
 from boersen_agent.newsletter import Issue
 from boersen_agent.portfolio import import_csv
@@ -28,6 +29,7 @@ from tests import web_support as ws
 from tests.helpers import write_csv
 
 END = date(2026, 11, 5)
+DAY = END.isoformat()
 
 
 def back_series(days, f):
@@ -613,6 +615,282 @@ class HandoffMode(AgentFixture):
         ai = FakeAI()
         self.run_agent(ai)
         self.assertEqual(ai.requests, [])
+
+
+def good_daily(**extra):
+    """A complete daily analysis with the four top-level keys; the test fills in the calls it needs."""
+    data = {"headline": "Session headline", "summary": "s", "position_calls": [],
+            "market_view": {"stance": "neutral", "confidence": 50, "reasoning": "r"}}
+    data.update(extra)
+    return data
+
+
+class HandoffChecks(AgentFixture):
+    """The checks of the hand-off finish (#172): what a session writes is checked before a report uses it. A
+    rejected analysis gives the rules-only report with the reason in `problems`."""
+
+    def prepare_handoff(self, day=5):
+        self.cfg.ai_mode = "handoff"
+        out = self.cfg.data_dir / "handoff"
+        with mock.patch.dict(marketdata.RATE_SOURCES, rates()), \
+             mock.patch.object(agent_mod, "parse_pdf", return_value=issue()):
+            man = Agent(self.cfg, self.store, self.market, self.pl, datetime(2026, 11, day, 18, 0)).prepare(out)
+        self.tasks = {t["scope"]: t for t in man["tasks"]}
+        return out
+
+    def facts(self, scope):
+        return json.loads(Path(self.tasks[scope]["facts"]).read_text(encoding="utf-8"))
+
+    def write(self, scope, data):
+        """What the Claude session writes for a task: a dict as JSON, or a text as it is."""
+        Path(self.tasks[scope]["output"]).write_text(data if isinstance(data, str) else json.dumps(data),
+                                                     encoding="utf-8")
+
+    def calls(self, scope):
+        """One complete call per position of the task's facts, on the rule's own action."""
+        return [{"key": p["key"], "action": p["rule_engine"]["action"], "confidence": 64, "rationale": "ok",
+                 "rule_agreement": "agrees", "override_reason": ""} for p in self.facts(scope)["portfolio"]["positions"]]
+
+    @staticmethod
+    def rule_fired(p) -> bool:
+        rule = p["rule_engine"]
+        main = rule["reasons"][0] if rule["reasons"] else ""
+        return rule["action"] != "HOLD" and "[V]" in main  # the same test as validate()
+
+    def fired_position(self, scope):
+        """Index of a position where a stated newsletter rule fired, or None."""
+        for i, p in enumerate(self.facts(scope)["portfolio"]["positions"]):
+            if self.rule_fired(p):
+                return i
+        return None
+
+    def quiet_position(self, scope):
+        """Index of a position where no stated newsletter rule fired."""
+        for i, p in enumerate(self.facts(scope)["portfolio"]["positions"]):
+            if not self.rule_fired(p):
+                return i
+        return 0
+
+    def finish(self, out, minute=5):
+        return Agent(self.cfg, self.store, self.market, self.pl, datetime(2026, 11, 5, 18, minute)).finish(out)
+
+    def analysis_scopes(self) -> list[str]:
+        return sorted(r[0] for r in self.store.db.execute("SELECT scope FROM analyses WHERE run_date=?", (DAY,)))
+
+    def stored(self, scope):
+        r = self.store.db.execute("SELECT data FROM analyses WHERE run_date=? AND scope=?", (DAY, scope)).fetchone()
+        return json.loads(r[0]) if r else None
+
+    def daily_md(self) -> str:
+        return (self.cfg.reports_dir / "2026-11-05_daily-brief.md").read_text(encoding="utf-8")
+
+    def write_config(self) -> Path:
+        """A temp config.toml that points at the test's folders, for the cli commands."""
+        p = Path(self.tmp.name) / "config.toml"
+        p.write_text(f'[paths]\ndata_dir = "{self.cfg.data_dir}"\nreports_dir = "{self.cfg.reports_dir}"\n'
+                     '[market]\nprovider = "csv"\nhistory_years = 3\n[ai]\nmode = "handoff"\n', encoding="utf-8")
+        return p
+
+    def test_finish_call_without_rationale_renders_rules_only(self):
+        out = self.prepare_handoff()
+        calls = self.calls("daily")
+        del calls[0]["rationale"]
+        self.write("daily", good_daily(position_calls=calls))
+        res = self.finish(out)
+        self.assertEqual(res["problems"], [
+            "issue: no analysis file was written",
+            "daily: analysis not used, the report is rules-only: position_calls[0].rationale is missing"])
+        self.assertEqual(len(res["reports"]), 2)
+        self.assertNotIn("Session headline", self.daily_md())
+        self.assertIsNone(self.stored("daily"))
+        self.assertIsNone(res["headline"])
+
+    def test_finish_market_view_without_stance_renders_rules_only(self):
+        out = self.prepare_handoff()
+        no_stance = {"confidence": 50, "reasoning": "r"}
+        self.write("issue", good_daily(market_view=no_stance, position_calls=self.calls("issue")))
+        self.write("daily", good_daily(market_view=no_stance, position_calls=self.calls("daily")))
+        res = self.finish(out)
+        self.assertEqual(res["problems"], [
+            "issue: analysis not used, the report is rules-only: market_view.stance is missing",
+            "daily: analysis not used, the report is rules-only: market_view.stance is missing"])
+        self.assertEqual(len(res["reports"]), 2)
+        self.assertIsNone(res["headline"])
+        self.assertEqual(self.analysis_scopes(), [])
+
+    def test_finish_news_without_watch_for_renders_rules_only(self):
+        out = self.prepare_handoff()
+        news = [{"headline": "Zoll-Streit", "why_it_matters": "Kosten steigen"}]
+        self.write("daily", good_daily(market_news=news, position_calls=self.calls("daily")))
+        res = self.finish(out)
+        self.assertIn("daily: analysis not used, the report is rules-only: market_news[0].watch_for is missing",
+                      res["problems"])
+        self.assertNotIn("Session headline", self.daily_md())
+        self.assertIsNone(self.stored("daily"))
+
+    def test_finish_rejects_bad_values_and_shapes(self):
+        out = self.prepare_handoff()
+        i = self.quiet_position("daily")  # no stated rule fired here, so this call's missing action is the case
+
+        def calls_with(index=0, **change):
+            calls = self.calls("daily")
+            calls[index].update(change)
+            return calls
+
+        def call_without(field):
+            calls = self.calls("daily")
+            del calls[i][field]
+            return calls
+
+        cases = [
+            ("call without action", good_daily(position_calls=call_without("action")),
+             f"position_calls[{i}].action is missing"),
+            ("call without confidence", good_daily(position_calls=call_without("confidence")),
+             f"position_calls[{i}].confidence is missing"),
+            ("unknown action", good_daily(position_calls=calls_with(action="MAYBE")),
+             "position_calls[0].action has a wrong type or value"),
+            ("non-numeric confidence", good_daily(position_calls=calls_with(confidence="high")),
+             "position_calls[0].confidence has a wrong type or value"),
+            ("unknown market stance", good_daily(market_view={"stance": "bullish", "confidence": 50, "reasoning": "r"}),
+             "market_view.stance has a wrong type or value"),
+            ("position_calls not a list", good_daily(position_calls="x"), "position_calls is not a list"),
+            ("a call that is not an object", good_daily(position_calls=["text"]), "position_calls[0] is not an object"),
+            ("file not a JSON object", "[1, 2]", "the analysis file is not a JSON object"),
+            ("file not JSON", "{", "analysis file invalid"),
+        ]
+        for name, data, fragment in cases:
+            with self.subTest(name):
+                self.write("daily", data)
+                res = self.finish(out)
+                daily = [p for p in res["problems"] if p.startswith("daily:")]
+                self.assertEqual(len(daily), 1, res["problems"])
+                self.assertIn(fragment, daily[0])
+                self.assertIsNone(self.stored("daily"))
+                self.assertNotIn("Session headline", self.daily_md())
+                self.assertIsNone(res["headline"])
+
+    def test_finish_bad_issue_analysis_keeps_daily(self):
+        out = self.prepare_handoff()
+        self.write("issue", good_daily(market_view={"confidence": 50, "reasoning": "r"},
+                                       position_calls=self.calls("issue")))
+        self.write("daily", good_daily(position_calls=self.calls("daily")))
+        res = self.finish(out)
+        self.assertEqual(res["problems"],
+                         ["issue: analysis not used, the report is rules-only: market_view.stance is missing"])
+        self.assertEqual(res["failed"], [])
+        self.assertEqual(len(res["reports"]), 2)
+        self.assertEqual(res["headline"], "Session headline")
+        self.assertIn("Session headline", self.daily_md())
+        self.assertEqual(self.stored("daily")["headline"], "Session headline")
+
+    def test_finish_accepts_partial_but_valid_analysis(self):
+        out = self.prepare_handoff()
+        calls = self.calls("daily")
+        j = self.fired_position("daily")  # a stated rule fired here: overriding it without a reason is flagged
+        self.assertIsNotNone(j, "this fixture needs one position where a stated rule fired")
+        a = next(i for i in range(len(calls)) if i != j)  # the alert goes to another position
+        calls[a].update(action="WATCH", confidence="64", note="an extra field is ignored")
+        calls[j].update(action="HOLD", override_reason="")
+        calls.append({"key": "INVENTED", "action": "BUY", "confidence": 90, "rationale": "x",
+                      "rule_agreement": "agrees", "override_reason": ""})
+        # only the four top-level keys
+        self.write("daily", {"headline": "Session headline", "summary": "s", "position_calls": calls,
+                             "market_view": {"stance": "neutral", "confidence": "55", "reasoning": "r"}})
+        res = self.finish(out)
+        self.assertEqual(res["problems"], ["issue: no analysis file was written"])
+        self.assertEqual(res["headline"], "Session headline")
+        self.assertIn(f"{calls[a]['key']}: WATCH (64)", res["alerts"])
+        stored = self.stored("daily")
+        self.assertEqual(stored["headline"], "Session headline")
+        by_key = {c["key"]: c for c in stored["position_calls"]}
+        self.assertNotIn("INVENTED", by_key)
+        self.assertEqual(by_key[calls[a]["key"]]["confidence"], 64)
+        self.assertEqual(by_key[calls[j]["key"]]["override_reason"], "(no reason given)")
+        self.assertIn("Session headline", self.daily_md())
+
+    def test_finish_rejected_analysis_keeps_the_stored_one(self):
+        out = self.prepare_handoff()
+        self.write("daily", good_daily(position_calls=self.calls("daily")))
+        self.finish(out)
+        self.assertEqual(self.stored("daily")["headline"], "Session headline")
+        out = self.prepare_handoff()  # the same date again, with an analysis that fails the checks
+        self.write("daily", good_daily(headline="Rejected headline", position_calls=[{"key": "X"}]))
+        res = self.finish(out, minute=10)
+        self.assertIn("daily: analysis not used, the report is rules-only", " ".join(res["problems"]))
+        self.assertEqual(self.stored("daily")["headline"], "Session headline")
+
+    def test_finish_stores_no_analysis_when_render_fails(self):
+        out = self.prepare_handoff()
+        self.write("issue", good_daily(position_calls=self.calls("issue")))
+        self.write("daily", good_daily(position_calls=self.calls("daily")))
+        with mock.patch.object(agent_mod.brief, "render_pdf", side_effect=RuntimeError("render broke")), \
+             mock.patch.object(agent_mod.weekly, "render_issue", side_effect=RuntimeError("render broke")):
+            res = self.finish(out)
+        self.assertEqual(res["failed"], ["issue", "daily"])
+        self.assertEqual(res["reports"], [])
+        self.assertEqual(res["problems"], ["issue: report not written: RuntimeError: render broke",
+                                           "daily: report not written: RuntimeError: render broke"])
+        self.assertIsNone(res["headline"])
+        self.assertEqual(res["alerts"], [])
+        self.assertEqual(self.analysis_scopes(), [])
+
+    def test_finish_runs_next_task_after_a_task_fails(self):
+        out = self.prepare_handoff()
+        self.write("issue", good_daily(position_calls=self.calls("issue")))
+        self.write("daily", good_daily(position_calls=self.calls("daily")))
+        with mock.patch.object(agent_mod.weekly, "render_issue", side_effect=RuntimeError("render broke")):
+            res = self.finish(out)
+        self.assertEqual(res["failed"], ["issue"])
+        self.assertEqual([Path(p).name for p in res["reports"]], ["2026-11-05_daily-brief.pdf"])
+        self.assertEqual(res["problems"], ["issue: report not written: RuntimeError: render broke"])
+        self.assertEqual(res["headline"], "Session headline")
+        self.assertEqual(self.analysis_scopes(), ["daily"])
+
+    def test_finish_command_exits_non_zero_when_a_report_fails(self):
+        out = self.prepare_handoff()
+        self.write("issue", good_daily(position_calls=self.calls("issue")))
+        self.write("daily", good_daily(position_calls=self.calls("daily")))
+        out_buf, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(agent_mod.weekly, "render_issue", side_effect=RuntimeError("render broke")), \
+             mock.patch.object(cli, "datetime") as fake_dt, redirect_stdout(out_buf), redirect_stderr(err):
+            fake_dt.now.return_value = datetime(2026, 11, 5, 18, 5)
+            code = cli.main(["--config", str(self.write_config()), "finish", "--out", str(out)])
+        self.assertEqual(code, 1)
+        self.assertIn("report not written for: issue", err.getvalue())
+        self.assertEqual(self.analysis_scopes(), ["daily"])
+
+    def test_finish_upload_failure_keeps_the_stored_analyses(self):
+        out = self.prepare_handoff()
+        self.write("issue", good_daily(position_calls=self.calls("issue")))
+        self.write("daily", good_daily(position_calls=self.calls("daily")))
+        with mock.patch.object(self.pl, "upload_document", side_effect=RuntimeError("upload down")):
+            res = self.finish(out)
+        self.assertEqual(res["failed"], [])
+        self.assertEqual(self.analysis_scopes(), ["daily", "issue"])
+        self.assertEqual(self.stored("daily")["headline"], "Session headline")
+
+    def test_prepare_skips_incomplete_stored_call(self):
+        out = self.prepare_handoff()
+        keys = [p["key"] for p in self.facts("daily")["portfolio"]["positions"]]
+        # stored before the checks existed: the first call has no action
+        old = Analysis(good_daily(position_calls=[{"key": keys[0], "confidence": 60, "rationale": "r"},
+                                                  {"key": keys[1], "action": "WATCH", "confidence": 55,
+                                                   "rationale": "r"}]), "old-model", {}, [])
+        self.store.save_analysis("2026-11-04", "daily", old, "2026-11-04T18:00:00")
+        self.prepare_handoff()  # must not fail on the incomplete call
+        previous = self.facts("daily").get("previous_calls", {})
+        self.assertNotIn(keys[0], previous)
+        self.assertEqual(previous.get(keys[1]), "WATCH 55")
+        out_buf, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(marketdata.RATE_SOURCES, rates()), \
+             mock.patch.object(agent_mod, "parse_pdf", return_value=issue()), \
+             mock.patch.object(cli, "datetime") as fake_dt, redirect_stdout(out_buf), redirect_stderr(err):
+            fake_dt.now.return_value = datetime(2026, 11, 5, 18, 0)
+            code = cli.main(["--config", str(self.write_config()), "run", "--json"])
+        self.assertEqual(code, 0, err.getvalue())
+        alerts = json.loads(out_buf.getvalue())["alerts"]
+        self.assertIn(f"{keys[1]}: WATCH (55)", alerts)
+        self.assertFalse(any(a.startswith(f"{keys[0]}:") for a in alerts))
 
 
 class GermanReports(AgentFixture):

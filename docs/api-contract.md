@@ -164,7 +164,11 @@ checked and shown for review, and only the review's Save writes, once.
 - `GET /trades/record`: form for Buy or Sale; a sale picks a holding from the transactions; a buy picks a holding
   or a new security. Fields: quantity, price, currency, fee (default 0), date (default today).
 - `POST /trades/record/review`: form fields `csrf` and the entry fields. A rule that fails: `400`, the reasons
-  are listed and nothing is written. Valid: `200` review page with the lines (security, quantity, price, fee,
+  are listed and nothing is written. Numbers (quantity, price, fee): a
+  decimal comma or point is decimal; a dot is a thousands separator only in groups of three with a decimal comma or
+  a second dot. One separator and exactly three digits (`1,000`, `1.234`, `12.345`) is refused as ambiguous, with both
+  readings named; `1,234.56` and `1,234,567` are refused.
+  Valid: `200` review page with the lines (security, quantity, price, fee,
   total, currency, date) and the holding before and after (quantity, average price, cash). It holds a single-use
   token for 15 minutes; it is kept in memory and is lost on restart.
 - `POST /trades/record/save`: form fields `csrf` and `token`. Writes one trade through `portfolio.record_trade`

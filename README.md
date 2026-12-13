@@ -238,6 +238,12 @@ The signed-in **Trades** pages record a buy or sale and correct a recorded buy. 
 only the review's Save writes, through the same code as the command line. Holdings and cash update at once; positions
 and reports update after the next daily run, and reports already made do not change.
 
+**Numbers in the trade forms** (quantity, price per unit, fee), in both languages: a decimal comma or point is
+read as decimal (`12,5` or `12.5`). A dot is a thousands separator only in groups of three with a decimal comma
+or a second dot (`1.234,56` is 1234.56, `1.234.567` is 1234567). `1,000`, `1.000`, `1.234` and `12.345` are
+refused as ambiguous: write `1000` for the large number, or `1` for the decimal. `1,234.56` and `1,234,567` are
+refused. The Edit form shows stored numbers in a form these rules read back unchanged.
+
 **Install.** The web view may use its own environment inside the checkout. From the checkout run `python3 -m venv .venv` and then `.venv/bin/pip install -r requirements.txt`. The pipeline's environment is not touched by this.
 
 **Password.** Create the hash once and keep it in the environment file below:

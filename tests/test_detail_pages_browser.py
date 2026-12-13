@@ -7,10 +7,14 @@ screenshot of every page at both widths.
 """
 import os
 import re
+import sqlite3
+from datetime import date, timedelta
 
 from tests import web_support as ws
-from tests.browser_support import NOT_FOUND_PAGE, SIGNED_IN_PAGES, STOCK_ISIN
+from tests.browser_support import NOT_FOUND_PAGE, SIGNED_IN_PAGES, STOCK_ISIN, seed_all
 from tests.test_browser import DESKTOP_HEIGHT, DESKTOP_WIDTH, PHONE_HEIGHT, PHONE_WIDTH, BrowserTestCase
+from tests.test_web_relative_strength import WINDOW, closes_between, db_file
+from tests.test_web_relative_strength import make_app as make_three_year_app
 
 WIDTHS = [(DESKTOP_WIDTH, DESKTOP_HEIGHT), (PHONE_WIDTH, PHONE_HEIGHT)]
 CHART_HEIGHT = 320  # charts.js and _charts.html: the price chart box is 320 px high
@@ -142,3 +146,45 @@ if __name__ == "__main__":
     import unittest
 
     unittest.main()
+
+
+class StockRsNoteBrowserTests(BrowserTestCase):
+    """The calculated relative strength under the newsletter RS (#161) at 390 and 1280 px: the stock has a symbol and
+    60 stored closes ending today, so the note shows a value. The page must not scroll sideways on a phone."""
+
+    @classmethod
+    def make_app(cls, root):
+        return make_three_year_app(root)  # Market.start 3 years back, as the default config (the window is 15 months)
+
+    @classmethod
+    def seed(cls, root):
+        seed_all(root)
+        db = sqlite3.connect(db_file(root))
+        with db:  # the ISIN row makes stored_symbol() return the symbol
+            db.execute("INSERT INTO symbols (isin, name, symbol, currency, source, verified) VALUES (?,?,?,?,?,?)",
+                       (STOCK_ISIN, "Beispiel AG", "BSP.DE", "EUR", "lookup", 0))
+            today = date.today()
+            for day, close in closes_between(today - timedelta(days=WINDOW), today, 60):
+                db.execute("INSERT INTO prices (series, date, close) VALUES (?,?,?)",
+                           ("test:BSP.DE", day.isoformat(), close))
+        db.close()
+
+    def test_calculated_note_fits_the_phone_width_and_the_page_does_not_scroll_sideways(self):
+        for width, height in WIDTHS:
+            with self.subTest(width=width):
+                context, seen = self.open_context(width, height)
+                page = context.new_page()
+                self.watch(page, seen)
+                self.sign_in(page)
+                page.goto(self.server.url + f"/stocks/{STOCK_ISIN}")
+                page.wait_for_load_state("networkidle")
+                self.assertEqual(seen["errors"], [], f"console or network errors at {width}")
+                note = page.locator(".rs-calc").first
+                self.assertIn("Calculated: 120.00 (BSP.DE,", note.inner_text())
+                self.assertTrue(note.is_visible())
+                box = note.bounding_box()
+                self.assertLessEqual(box["x"] + box["width"], width, "the note runs past the right edge")
+                scroll = page.evaluate("document.documentElement.scrollWidth")
+                self.assertLessEqual(scroll, width, f"the stock page is {scroll} px wide at {width}")
+                page.close()
+

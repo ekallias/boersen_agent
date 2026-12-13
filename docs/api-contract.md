@@ -376,7 +376,8 @@ Never stores the inputs.
 
 ## Stocks (#30): every stock of the latest issue
 
-Newsletter data only (Dispo list and RS lists of the latest ingested issue), read-only. A Dispo stock is joined to
+Newsletter data (Dispo list and RS lists of the latest ingested issue), read-only, plus the calculated relative
+strength of the detail (`calculated_rs`, #161). A Dispo stock is joined to
 an RS row only when its full name matches exactly one Dispo row and exactly one RS row (case and extra spaces
 ignored). Stocks without a Dispo row are RS-only entries.
 
@@ -403,6 +404,12 @@ are `null` and `items` is `[]`; still `200`.
   dispo: { list, sector, rec, rec_date, rec_price, price_in_issue, kgv, stop_9m } | null   // null for RS-only
   universe: { list, list_rank, rs, ht, kuv, kbv } | null                                    // null when no RS match
   call: { key, name } | null        // the stored call for the same stock (same ISIN, else exact name); null when none or ambiguous
+  calculated_rs: { value: number | null, as_of: string | null, symbol: string | null, reason: string | null }
+  // #161: the relative strength calculated from the stored closes (rules.relative_strength, rs_months rule), read-only,
+  // no provider call. value: price x 100 / median of the window, not rounded (the page shows 2 decimals). as_of: date of the newest
+  // stored close. symbol: the stored market symbol, null without one. reason: null when value is set, else
+  // "short_history" (no symbol, no closes, or too little history) or "old_price" (newest close more than 10 days old).
+  // value is null whenever reason is set. It is never in GET /api/stocks and does not change universe.rs.
 }
 ```
 Zero and missing stay apart: a missing value is `null`, a real `0` stays `0`.

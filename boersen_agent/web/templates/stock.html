@@ -31,10 +31,10 @@
 <div class="table-wrap"><table>
   <tr><th>{{ _("List") }}</th><td>{{ s.universe.list | label }}</td></tr>
   <tr><th>{{ _("Rank in list") }}</th><td class="num">{{ s.universe.list_rank | number(0) }}</td></tr>
-  <tr><th>RS</th><td class="num">{{ s.universe.rs | number }}</td></tr>
+  <tr><th>RS</th><td class="num">{{ s.universe.rs | number }}<span class="rs-calc">{{ calc_text }}</span></td></tr>
   <tr><th>HT</th><td>{{ s.universe.ht | label }}</td></tr>
   <tr><th>KUV</th><td class="num">{{ s.universe.kuv | number }}</td></tr>
   <tr><th>KBV</th><td class="num">{{ s.universe.kbv | number }}</td></tr>
 </table></div>
-{% else %}<div class="empty"><p class="title">{{ _("No RS data") }}</p><p>{{ _("No RS list row has this exact full name in this issue.") }}</p></div>{% endif %}
+{% else %}<div class="empty"><p class="title">{{ _("No RS data") }}</p><p>{{ _("No RS list row has this exact full name in this issue.") }}</p></div><p class="rs-calc">{{ calc_text }}</p>{% endif %}
 {% endblock %}

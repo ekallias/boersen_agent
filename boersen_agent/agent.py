@@ -465,7 +465,11 @@ class Agent:
         except Exception as e:  # noqa: BLE001 - chart storage must not stop the report
             self.notes.append(f"chart inputs not saved for {scope}: {e}")
 
-    def biweekly(self, issue_key: str | None = None, pdf: Path | None = None, precomputed=None) -> Path:
+    def biweekly(self, issue_key: str | None = None, pdf: Path | None = None, precomputed=None,
+                 after_render=None) -> Path:
+        """after_render (hand-off finish, #172) gets the store write once the PDF exists, and runs it: a failed write
+        then stops this report, and the caller sees the error. Without it the write happens before the report, as it
+        always did (#87), so the run and API paths keep their order."""
         ctx = self.context(issue_key, with_candidates=True, newsletter_scope=True)
         if not ctx.issue:
             raise RuntimeError("no newsletter ingested yet")
@@ -479,9 +483,14 @@ class Agent:
         figs["idea_series"] = self._idea_series(ctx, analysis)
         self._save_chart_inputs(self.today.isoformat(), "issue:" + key, ctx, figs=figs)
         ctx.notes = list(dict.fromkeys(ctx.notes + self.notes))
-        # Suggestions and the analysis go in one transaction, so a stopped run leaves neither (issue #87).
-        self.store.save_issue_run(self.today.isoformat(), "issue:" + key, analysis,
-                                  self.now.isoformat(timespec="seconds"), [s.as_dict() for s in ctx.suggestions])
+
+        def store_run() -> None:
+            # Suggestions and the analysis go in one transaction (issue #87).
+            self.store.save_issue_run(self.today.isoformat(), "issue:" + key, analysis,
+                                      self.now.isoformat(timespec="seconds"), [s.as_dict() for s in ctx.suggestions])
+
+        if after_render is None:
+            store_run()
         self.cfg.reports_dir.mkdir(parents=True, exist_ok=True)
         if self.cfg.keep_markdown:
             (self.cfg.reports_dir / f"{key}_newsletter-report.md").write_text(
@@ -489,6 +498,8 @@ class Agent:
         figs["conclusion"] = self._conclusion(key)
         out = weekly.render_issue(ctx, analysis, err, self.now, changes, figs, ctx.notes, pdfreport.DISCLAIMER,
                                   self.cfg.reports_dir / f"{key}_newsletter-report.pdf")
+        if after_render is not None:
+            after_render(store_run)  # after the PDF, before the upload, so a failed upload keeps the analysis (#172)
         self._publish(out, f"Börsen-Agent Bericht Ausgabe {key}")
         return out
 
@@ -500,7 +511,9 @@ class Agent:
         except Exception as e:  # noqa: BLE001 - the warning is optional; the daily job goes on
             self.notes.append(f"suspected splits not checked: {type(e).__name__}: {e}")
 
-    def daily(self, precomputed=None) -> Path:
+    def daily(self, precomputed=None, after_render=None) -> Path:
+        """after_render (hand-off finish, #172) is called with the analysis write once the PDF is written, before the
+        upload. Without it the analysis is not stored here."""
         backfill.refresh_daily(self)  # every stock on the backfill list, once per day, before anything else prices (#154)
         self._scan_splits()  # from the prices just refreshed (#168)
         ctx = self.context(with_candidates=False, newsletter_scope=False)
@@ -545,6 +558,9 @@ class Agent:
         out = self.cfg.reports_dir / f"{day}_daily-brief.pdf"
         html = out.with_suffix(".html")
         brief.render_pdf(data, html, out)
+        if after_render is not None and analysis is not None:
+            after_render(lambda: self.store.save_analysis(day, "daily", analysis,
+                                                          self.now.isoformat(timespec="seconds")))
         mail_html = None
         if self.cfg.email_enabled and self.cfg.email_daily_format == "html":
             mail_html = out.with_name(f"{day}_daily-brief-email.html")
@@ -599,40 +615,79 @@ class Agent:
         return manifest
 
     def finish(self, out: Path, model: str = "claude-code-session") -> dict:
-        """Validate the analyses written for `prepare`'s tasks, then render and publish the reports.
-        A missing or invalid analysis still produces the rule-based report, with the reason."""
-        from .analyst import Analysis, validate
+        """Check the analysis written for each of `prepare`'s tasks, then render and publish its report.
+        An analysis that fails the checks gives the rules-only report, and the reason is in `problems` (#172).
+        An analysis is stored only after its PDF is written. A task that fails for another reason is listed in
+        `failed` and does not stop the other tasks; the command then exits non-zero."""
+        from .analyst import complete_calls
         manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
-        reports, problems, done = [], [], {}
+        reports, problems, failed, done = [], [], [], {}
+        store_failed: list[Exception] = []  # the store error of the task being run, if its write failed
+        store_errors: list[Exception] = []  # kept until the other tasks have run, then raised (#172)
+
+        def store_guard(write) -> None:
+            """Runs a store write for a report that has its PDF. A failed write is recorded and re-raised, so the
+            task stops here and the other tasks still run."""
+            try:
+                write()
+            except Exception as e:
+                store_failed.append(e)
+                raise
+
         for t in manifest["tasks"]:
-            facts = json.loads(Path(t["facts"]).read_text(encoding="utf-8"))
-            pre = (None, "no analysis file was written")
-            outp = Path(t["output"])
-            if outp.exists():
-                try:
-                    data, warn = validate(json.loads(outp.read_text(encoding="utf-8")), facts)
-                    missing = [k for k in ("headline", "summary", "market_view", "position_calls") if k not in data]
-                    if missing:
-                        raise ValueError("missing fields: " + ", ".join(missing))
-                    for k in ("newsletter_picks", "new_ideas", "risks", "questions_for_user"):
-                        data.setdefault(k, [])
-                    data.setdefault("notes_for_next_run", "")
-                    a = Analysis(data, model, {}, warn)
-                    if t["scope"] != "issue":  # biweekly() stores an issue's analysis with its suggestions (#87)
-                        self.store.save_analysis(self.today.isoformat(), t["scope"], a,
-                                                 self.now.isoformat(timespec="seconds"))
-                    pre = (a, None)
-                    done[t["scope"]] = data
-                except (ValueError, KeyError, TypeError) as e:
-                    pre = (None, f"analysis file invalid: {e}")
-            if pre[0] is None:
-                problems.append(f"{t['scope']}: {pre[1]}")
-            path = self.biweekly(t["issue"], precomputed=pre) if t["scope"] == "issue" else self.daily(precomputed=pre)
+            scope = t["scope"]
+            store_failed.clear()
+            try:
+                facts = json.loads(Path(t["facts"]).read_text(encoding="utf-8"))
+                analysis, problem = self._handoff_analysis(t, facts, model)
+                if problem:
+                    problems.append(f"{scope}: {problem}")
+                if scope == "issue":
+                    path = self.biweekly(t["issue"], precomputed=(analysis, problem), after_render=store_guard)
+                else:
+                    path = self.daily(precomputed=(analysis, problem), after_render=store_guard)
+            except Exception as e:  # noqa: BLE001 - one task's failure must not stop the other tasks (#172)
+                failed.append(scope)
+                if store_failed:  # the report's PDF was written; only its store write failed (#87)
+                    store_errors.append(store_failed[0])
+                    problems.append(f"{scope}: analysis not stored: {type(e).__name__}: {e}")
+                else:
+                    problems.append(f"{scope}: report not written: {type(e).__name__}: {e}")
+                continue
             reports.append(str(path))
+            if analysis is not None:
+                done[scope] = analysis.data
+        if store_errors:  # raised after the other tasks ran, so the run still stops with an error
+            raise store_errors[0]
         last = done.get("daily") or done.get("issue") or {}
-        return {"reports": reports, "problems": problems, "headline": last.get("headline"),
-                "alerts": [f"{c['key']}: {c['action']} ({c['confidence']})" for c in last.get("position_calls", [])
+        return {"reports": reports, "problems": problems, "failed": failed, "headline": last.get("headline"),
+                "alerts": [f"{c['key']}: {c['action']} ({c['confidence']})" for c in complete_calls(last)
                            if c["action"] in ("SELL", "REDUCE", "WATCH")]}
+
+    def _handoff_analysis(self, t: dict, facts: dict, model: str):
+        """The analysis written for one task, checked (#172): (Analysis, None) when the report can use it, else
+        (None, the reason, which says the report is rules-only)."""
+        from .analyst import Analysis, check, validate
+        outp = Path(t["output"])
+        if not outp.exists():
+            return None, "no analysis file was written"
+        try:
+            raw = json.loads(outp.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            return None, f"analysis file invalid: {e}"
+        if isinstance(raw, dict):  # a null section counts as absent, so the report never gets None for a list (#172)
+            raw = {k: v for k, v in raw.items() if v is not None}
+        problems = check(raw)
+        if problems:
+            return None, "analysis not used, the report is rules-only: " + "; ".join(problems)
+        try:
+            data, warn = validate(raw, facts)
+        except Exception as e:  # noqa: BLE001 - a gap in the checks gives the rules-only report, not a stopped run
+            return None, f"analysis not used, the report is rules-only: {type(e).__name__}: {e}"
+        for k in ("newsletter_picks", "new_ideas", "risks", "questions_for_user"):
+            data.setdefault(k, [])
+        data.setdefault("notes_for_next_run", "")
+        return Analysis(data, model, {}, warn), None
 
     def run(self) -> list[Path]:
         out = []

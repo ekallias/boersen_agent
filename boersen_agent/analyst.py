@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -222,14 +223,105 @@ def build_facts(ctx, scope: str, now, changes: list[str] | None = None, previous
         },
         "data_gaps": list(dict.fromkeys(ctx.notes)),
         "previous_ai_notes": (previous or {}).get("notes_for_next_run"),
-        "previous_calls": {c["key"]: f"{c['action']} {c['confidence']}"
-                           for c in (previous or {}).get("position_calls", [])},
+        "previous_calls": {c["key"]: f"{c['action']} {c['confidence']}" for c in complete_calls(previous)},
     }
     if scope == "issue":
         facts["newsletter_picks"] = [_sug(s) for s in ctx.suggestions if s.newsletter_rec and not s.in_portfolio]
         facts["candidates"] = [_sug(s) for s in ctx.suggestions if s.newsletter_rec is None and not s.in_portfolio]
         facts["changes_since_last_issue"] = changes or []
     return facts
+
+
+# ------------------------------------------------------------------ checks (#172)
+STANCES = ["risk_on", "neutral", "cautious", "risk_off"]
+RULE_AGREEMENTS = ["agrees", "adds_nuance", "overrides"]
+VERDICTS = ["confirmed", "questionable", "contradicted"]
+TOP_REQUIRED = ("headline", "summary", "market_view", "position_calls")
+
+
+def _is_text(v) -> bool:
+    return isinstance(v, str)
+
+
+def _is_number(v) -> bool:
+    """A finite number or numeric string (clamp() then limits it to 0-100). Missing or other text is not."""
+    if isinstance(v, bool):
+        return False
+    try:
+        return math.isfinite(float(v))
+    except (TypeError, ValueError):
+        return False
+
+
+def _one_of(values):
+    return lambda v: isinstance(v, str) and v in values
+
+
+def _fields(obj, where: str, required: tuple, typed: dict) -> list[str]:
+    """Problems in one object: each required field present, each present field of its type. Extra fields are
+    ignored, and a null counts as absent."""
+    if not isinstance(obj, dict):
+        return [f"{where} is not an object"]
+    out = [f"{where}.{f} is missing" for f in required if obj.get(f) is None]
+    for f, ok in typed.items():
+        if obj.get(f) is not None and not ok(obj[f]):
+            out.append(f"{where}.{f} has a wrong type or value: {obj[f]!r:.60}")
+    return out
+
+
+def _items(data: dict, field: str, item_problems) -> list[str]:
+    value = data.get(field)
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        return [f"{field} is not a list"]
+    out: list[str] = []
+    for i, item in enumerate(value):
+        out += item_problems(item, f"{field}[{i}]")
+    return out
+
+
+def _call_problems(c, where: str, verdict: bool = False) -> list[str]:
+    """A call needs action, confidence and rationale. Its key is not checked here: validate() drops an entry whose
+    key is missing or unknown, as it always did."""
+    typed = {"action": _one_of(ACTIONS), "confidence": _is_number, "rationale": _is_text,
+             "rule_agreement": _one_of(RULE_AGREEMENTS), "override_reason": _is_text}
+    if verdict:
+        typed["verdict"] = _one_of(VERDICTS)
+    return _fields(c, where, ("action", "confidence", "rationale"), typed)
+
+
+def check(data) -> list[str]:
+    """Problems that make an analysis unusable for its report (#172), each named by section and field. Empty when
+    the report can use it. Sections that are absent are fine (except the four top-level ones); extra fields are
+    ignored."""
+    if not isinstance(data, dict):
+        return ["the analysis file is not a JSON object"]
+    out = [f"{f} is missing" for f in TOP_REQUIRED if data.get(f) is None]
+    for f in ("headline", "summary", "notes_for_next_run"):
+        if data.get(f) is not None and not isinstance(data[f], str):
+            out.append(f"{f} is not text")
+    if data.get("market_view") is not None:
+        out += _fields(data["market_view"], "market_view", ("stance", "confidence", "reasoning"),
+                       {"stance": _one_of(STANCES), "confidence": _is_number, "reasoning": _is_text})
+    out += _items(data, "position_calls", _call_problems)
+    out += _items(data, "newsletter_picks", lambda c, w: _call_problems(c, w, verdict=True))
+    out += _items(data, "new_ideas", _call_problems)
+    out += _items(data, "market_news", lambda n, w: _fields(
+        n, w, ("headline", "why_it_matters", "watch_for"),
+        {"headline": _is_text, "why_it_matters": _is_text, "watch_for": _is_text}))
+    out += _items(data, "company_profiles", lambda p, w: _fields(
+        p, w, ("key", "profile"), {"key": _is_text, "profile": _is_text}))
+    for f in ("risks", "questions_for_user", "newsletter_summary"):
+        out += _items(data, f, lambda s, w: [] if isinstance(s, str) else [f"{w} is not text"])
+    return out
+
+
+def complete_calls(data: dict | None, section: str = "position_calls") -> list[dict]:
+    """The calls of a stored analysis that have a key, an action and a confidence (#172). An analysis stored before
+    the checks may lack some of them; such a call is left out of what is built from the analysis."""
+    return [c for c in (data or {}).get(section) or []
+            if isinstance(c, dict) and all(c.get(f) is not None for f in ("key", "action", "confidence"))]
 
 
 # ------------------------------------------------------------------ guardrails
@@ -241,9 +333,9 @@ def validate(data: dict, facts: dict) -> tuple[dict, list[str]]:
     allowed = {"position_calls": pos, "newsletter_picks": picks, "new_ideas": cands}
 
     def clamp(v):
-        try:
-            return max(0, min(100, int(v)))
-        except (TypeError, ValueError):
+        try:  # a numeric string such as "64.5" is a number too (#172), not a 0
+            return max(0, min(100, int(float(v))))
+        except (TypeError, ValueError, OverflowError):
             return 0
 
     mv = data.get("market_view", {})
@@ -251,8 +343,9 @@ def validate(data: dict, facts: dict) -> tuple[dict, list[str]]:
     for section, valid in allowed.items():
         kept = []
         for c in data.get(section, []):
-            if c.get("key") not in valid:
-                warn.append(f"dropped {section} entry for unknown key {c.get('key')!r}")
+            key = c.get("key")
+            if not isinstance(key, str) or key not in valid:  # a missing or unknown key is dropped (#172 keeps this)
+                warn.append(f"dropped {section} entry for unknown key {key!r}")
                 continue
             c["confidence"] = clamp(c.get("confidence"))
             rule = valid[c["key"]]["rule_engine"]

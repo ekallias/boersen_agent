@@ -7,7 +7,11 @@ render the PDFs; the **model** only has to return one JSON object matching
 - calls for unknown securities are dropped,
 - confidence is clamped to 0–100,
 - overrides of a stated newsletter rule are highlighted,
-- a missing or invalid answer falls back to the rule-based report.
+- an incomplete analysis gives the rules-only report, with the reason in `problems`. That means a
+  missing required field (`headline`, `summary`, `market_view`, `position_calls`, or a call without
+  `action`, `confidence` or `rationale`), an unknown `action` or `stance`, or a file that isn't a JSON
+  object. Only that task is affected; the other task still uses its own valid analysis. An analysis
+  that fails the checks is not stored, and an earlier stored one stays as it was.
 
 So you can swap Claude for a local model without touching the rules or the reports.
 
@@ -76,8 +80,8 @@ python tools/handoff_llm.py --manifest …/manifest.json --api openai \
 ```
 
 The tool asks for `response_format: json_schema`. Endpoints that don't support it may return
-free text. The tool rejects output that isn't valid JSON, and `finish` then falls back to the
-rule-based report and says so.
+free text. The tool rejects output that isn't valid JSON, and `finish` then gives the rule-based
+report for that task, with the reason in `problems`.
 
 **Through LiteLLM.** If you route through LiteLLM, keep the model behind a LiteLLM alias. That gives
 you one place for the keys, the budget and the spend log, whichever model is behind the alias.

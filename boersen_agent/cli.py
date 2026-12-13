@@ -10,6 +10,7 @@ from pathlib import Path
 from . import backfill
 from . import config as C
 from .agent import Agent
+from .analyst import complete_calls
 from .isin import is_valid_isin, looks_like_isin
 from .marketdata import Market, make_provider
 from .newsletter import name_key
@@ -229,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
                     "issue_report": next((str(p) for p in paths if "newsletter-report" in p.name), None),
                     "daily_brief": next((str(p) for p in paths if "daily-brief" in p.name), None),
                     "headline": last.get("headline"),
-                    "alerts": [f"{c['key']}: {c['action']} ({c['confidence']})" for c in last.get("position_calls", [])
+                    "alerts": [f"{c['key']}: {c['action']} ({c['confidence']})" for c in complete_calls(last)
                                if c["action"] in ("SELL", "REDUCE", "WATCH")],
                     "notes": agent.notes + agent.market.notes,
                 }, ensure_ascii=False))
@@ -242,6 +243,9 @@ def main(argv: list[str] | None = None) -> int:
             folder = Path(args.out) if args.out else cfg.data_dir / "handoff"
             res = agent.prepare(folder, args.issue) if args.cmd == "prepare" else agent.finish(folder, args.model)
             print(json.dumps(res, ensure_ascii=False, indent=1))
+            if res.get("failed"):  # a report was not written (#172): non-zero exit, and the run is recorded as failed
+                print(f"error: report not written for: {', '.join(res['failed'])}", file=sys.stderr)
+                return 1
         elif args.cmd == "ingest":
             new = agent.ingest()
             print("new issues:", ", ".join(new) or "none")

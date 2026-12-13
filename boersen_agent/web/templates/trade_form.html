@@ -4,6 +4,7 @@
 <h1>{{ title }}</h1>
 {% if mode == "edit" %}
 <p class="muted">{{ _("Correct the details of this buy. Nothing is saved until you check the change and press Save.") }}</p>
+{% if split_note %}<p class="muted">{{ split_note }}</p>{% endif %}
 {% else %}
 <p class="muted">{{ _("Record a buy or a sale. Nothing is saved until you check the trade and press Save.") }}</p>
 {% endif %}

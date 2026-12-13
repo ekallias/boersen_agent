@@ -19,7 +19,8 @@ from __future__ import annotations
 import csv
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
+from fractions import Fraction
 from pathlib import Path
 
 REQUIRED = {"quantity", "currency"}
@@ -117,6 +118,7 @@ def import_csv(store, path: Path, today: date, replace: bool = False) -> int:
             currency=(r.get("currency") or "EUR").upper(), fee=0.0, note=note, asset=asset))
     if replace:
         store.db.execute("DELETE FROM transactions")
+        store.db.execute("DELETE FROM splits")  # split entries go with the trades they were recorded on (#168)
         store.db.commit()
     for t in rows:
         store.add_transaction(**t)
@@ -135,29 +137,55 @@ def record_trade(store, kind: str, quantity: float, price: float, currency: str,
         raise ValueError("give --isin or --symbol")
     if quantity <= 0 or price < 0:
         raise ValueError("quantity must be > 0 and price >= 0")
-    if kind == "sell":
-        h = {x.key: x for x in holdings(store)}.get(isin or symbol)
-        if not h or h.quantity + 1e-9 < quantity:
-            raise ValueError(f"cannot sell {quantity}: holding is {h.quantity if h else 0}")
+    trade = dict(date=when or today.isoformat(), kind=kind, isin=isin, symbol=symbol, name=name,
+                 quantity=quantity, price=price, currency=currency.upper(), fee=fee, note=None)
     known = {x.key: x for x in holdings(store)}.get(isin or symbol)
-    asset = known.asset if known else classify(name or "", isin, symbol)
-    store.add_transaction(date=when or today.isoformat(), kind=kind, isin=isin, symbol=symbol, name=name,
-                          quantity=quantity, price=price, currency=currency.upper(), fee=fee, note=None,
-                          asset=asset)
+    trade["asset"] = known.asset if known else classify(name or "", isin, symbol)
+    if kind == "sell":
+        if not known or known.quantity + 1e-9 < quantity:
+            raise ValueError(f"cannot sell {quantity}: holding is {known.quantity if known else 0}")
+        # the holding on the sale's date, with splits (#168): a sale before a split is checked on the old share count
+        before = sale_problems(store.transactions(), store.splits())
+        new = [p for p in sale_problems(store.transactions() + [dict(trade, id=0)], store.splits()) if p not in before]
+        if new:
+            raise ValueError(f"The {new[0]}.")
+    store.add_transaction(**trade)
     if isin and symbol and set_price_symbol:
         store.set_symbol(isin, symbol, name, currency.upper(), "user", True)
 
 
 def holdings(store) -> list[Holding]:
-    return holdings_from(store.transactions())
+    return holdings_from(store.transactions(), store.splits())
 
 
-def holdings_from(rows) -> list[Holding]:
-    """Holdings from transaction rows in date order (the same arithmetic as `holdings`; #69 previews edits with it)."""
+def holdings_from(rows, splits=()) -> list[Holding]:
+    """Holdings from transaction rows in date order, with recorded splits applied (#168). The same arithmetic
+    `holdings` uses; the web trade forms preview edits with it."""
+    return _ledger(rows, splits)[0]
+
+
+def sale_problems(rows, splits=()) -> list[str]:
+    """Sales that the holding on their date does not cover, with splits applied (#168). Empty when all are covered."""
+    return _ledger(rows, splits)[1]
+
+
+def _ledger(rows, splits=()) -> tuple[list[Holding], list[str]]:
+    """Walks trades and splits in date order. A split comes before the trades of its own date (that day is already on
+    the new share count), so it applies to earlier trades only. Returns the holdings and the sale problems."""
+    events = list(rows) + [dict(s, kind="split") for s in splits]
+    events.sort(key=lambda e: (e["date"], 0 if e["kind"] == "split" else 1))
     pos: dict[str, Holding] = {}
     cash: dict[str, Holding] = {}
-    for t in rows:
-        cur = t["currency"]
+    problems: list[str] = []
+    for t in events:
+        cur = t.get("currency")
+        if t["kind"] == "split":
+            factor = t["ratio_new"] / t["ratio_old"]
+            for h in pos.values():
+                if h.asset not in ("bond", "cash") and same_security(h.key, h.isin, h.symbol, t):
+                    h.quantity *= factor
+                    h.avg_price /= factor
+            continue
         if t["kind"] == "cash":
             c = cash.setdefault(cur, Holding(f"CASH:{cur}", None, "CASH", f"Cash {cur}", 0, 1, cur, t["date"],
                                              asset="cash"))
@@ -179,12 +207,183 @@ def holdings_from(rows) -> list[Holding]:
             if t["kind"] == "buy" and cur in cash:
                 cash[cur].quantity -= q * p * unit + fee
         elif t["kind"] == "sell":
+            if q > h.quantity + 1e-9:
+                problems.append(f"sale of {q:g} {h.name} on {t['date']} is more than the holding on that date "
+                                f"({h.quantity:g})")
             h.realized += (p - h.avg_price) * q * unit - fee
             h.quantity -= q
             if cur in cash:
                 cash[cur].quantity += q * p * unit - fee
     out = [h for h in pos.values() if h.quantity > 1e-9]
-    return sorted(out, key=lambda h: h.name.lower()) + list(cash.values())
+    return sorted(out, key=lambda h: h.name.lower()) + list(cash.values()), problems
+
+
+def same_security(key, isin, symbol, split) -> bool:
+    """A split names its security by ISIN, symbol or both. It matches a holding (or trade) whose ISIN or symbol,
+    or whose key (ISIN, else symbol), is one of those."""
+    if split.get("isin") and split["isin"] in (isin, key):
+        return True
+    return bool(split.get("symbol")) and split["symbol"] in (symbol, key)
+
+
+# ------------------------------------------------------------------ stock splits (#168)
+SPLIT_WINDOW_DAYS = 7  # a recorded split this close to a suspected one ends its warning
+
+
+def parse_ratio(text: str | None) -> tuple[float, float]:
+    """'10:1' -> (10.0, 1.0): ten new shares for each old one. Whole numbers, different, above 0."""
+    m = re.fullmatch(r"\s*(\d+)\s*:\s*(\d+)\s*", text or "")
+    if not m:
+        raise ValueError("ratio must be two whole numbers new:old, e.g. 10:1 or 1:10")
+    new, old = int(m.group(1)), int(m.group(2))
+    if new <= 0 or old <= 0 or new == old:
+        raise ValueError("ratio needs two different whole numbers above 0, e.g. 10:1 or 1:10")
+    return float(new), float(old)
+
+
+def ratio_text(factor: float) -> str:
+    """Share-count factor (new per old) as text: 10 -> '10:1', 0.1 -> '1:10', 1.5 -> '3:2'. A value within 1% of a
+    whole number reads as that number; anything else reads as the nearest simple fraction (#168)."""
+    if factor >= 1:
+        whole = round(factor)
+        if whole >= 2 and abs(factor - whole) / whole <= 0.01:
+            return f"{whole}:1"
+    else:
+        whole = round(1 / factor)
+        if whole >= 2 and abs(1 / factor - whole) / whole <= 0.01:
+            return f"1:{whole}"
+    frac = Fraction(factor).limit_denominator(20)
+    return f"{frac.numerator}:{frac.denominator}"
+
+
+def _security(isin: str | None, symbol: str | None) -> dict:
+    if not isin and not symbol:
+        raise ValueError("give --isin or --symbol")
+    return {"isin": isin or None, "symbol": symbol or None}
+
+
+def _same_identity(a: dict, b: dict) -> bool:
+    return bool((a.get("isin") and a["isin"] == b.get("isin")) or (a.get("symbol") and a["symbol"] == b.get("symbol")))
+
+
+def _find(holdings_list: list[Holding], sec: dict) -> Holding | None:
+    return next((h for h in holdings_list if same_security(h.key, h.isin, h.symbol, sec)), None)
+
+
+def _day(text: str) -> date:
+    """A real date written YYYY-MM-DD. Other forms (20260202, 2026-W06-1) are refused (#168)."""
+    message = "date must be a real date written YYYY-MM-DD, e.g. 2026-02-02"
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text or ""):
+        raise ValueError(message)
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise ValueError(message) from None
+
+
+def _complete_identity(store, sec: dict) -> dict:
+    """Fills the missing ISIN or symbol from the symbol map, so `--symbol` finds a holding stored by ISIN (#168)."""
+    out = dict(sec)
+    if out["isin"] and not out["symbol"]:
+        r = store.db.execute("SELECT symbol FROM symbols WHERE isin=? ORDER BY verified DESC LIMIT 1",
+                             (out["isin"],)).fetchone()
+        out["symbol"] = r[0] if r else None
+    elif out["symbol"] and not out["isin"]:
+        r = store.db.execute("SELECT isin FROM symbols WHERE symbol=? ORDER BY verified DESC LIMIT 1",
+                             (out["symbol"],)).fetchone()
+        out["isin"] = r[0] if r else None
+    return out
+
+
+def _lots(rows, sec: dict) -> list[dict]:
+    return [{"id": t["id"], "date": t["date"], "kind": t["kind"], "quantity": t["quantity"], "price": t["price"],
+             "imported": "import" in (t.get("note") or "")}
+            for t in rows if t["kind"] in ("initial", "buy", "sell")
+            and same_security(t["isin"] or t["symbol"], t["isin"], t["symbol"], sec)]
+
+
+def _state(h: Holding | None) -> dict:
+    return {"quantity": h.quantity if h else 0.0, "avg_price": h.avg_price if h else 0.0}
+
+
+def plan_split(store, *, isin: str | None = None, symbol: str | None = None, ratio: str, when: str,
+               today: date) -> dict:
+    """Check a split and preview it. Writes nothing. Raises ValueError with the reason when it is refused (#168)."""
+    sec = _security(isin, symbol)
+    new, old = parse_ratio(ratio)
+    day = _day(when)
+    if day > today:
+        raise ValueError("the split date is in the future")
+    if (sec["symbol"] or "").upper() == "CASH" or (sec["isin"] or "").upper().startswith("CASH:"):
+        raise ValueError("cash and bonds cannot be split")
+    rows, splits = store.transactions(), store.splits()
+    earlier = holdings_from([t for t in rows if t["date"] < when], [s for s in splits if s["date"] < when])
+    held = _find(earlier, _complete_identity(store, sec))
+    if held is None:
+        raise ValueError(f"not held on {(day - timedelta(days=1)).isoformat()}: a split needs a holding the day before")
+    if held.is_cash or held.asset == "bond":
+        raise ValueError("cash and bonds cannot be split")
+    # The held position's own ISIN and symbol, so the same split typed either way is one security (#168).
+    sec = {"isin": held.isin or sec["isin"], "symbol": held.symbol or sec["symbol"]}
+    if any(s["date"] == when and _same_identity(s, sec) for s in splits):
+        raise ValueError(f"a split of this security on {when} is already recorded")
+    entry = {"isin": sec["isin"], "symbol": sec["symbol"], "name": held.name, "ratio_new": new, "ratio_old": old,
+             "date": when}
+    after_splits = splits + [entry]
+    before_problems = sale_problems(rows, splits)
+    after_problems = sale_problems(rows, after_splits)
+    if len(after_problems) > len(before_problems):
+        raise ValueError("this split would leave a recorded sale above the holding: " + after_problems[-1])
+    return {"split": entry, "factor": new / old, "affected": _lots(rows, sec),
+            "before": _state(_find(holdings_from(rows, splits), sec)),
+            "after": _state(_find(holdings_from(rows, after_splits), sec))}
+
+
+def record_split(store, *, ratio: str, when: str, today: date, isin: str | None = None,
+                 symbol: str | None = None) -> int:
+    """Store one split entry. Trades stay as they were; the holdings are adjusted from the split date on."""
+    plan = plan_split(store, isin=isin, symbol=symbol, ratio=ratio, when=when, today=today)
+    e = plan["split"]
+    return store.add_split(isin=e["isin"], symbol=e["symbol"], name=e["name"], ratio_new=e["ratio_new"],
+                           ratio_old=e["ratio_old"], date=e["date"], recorded=today.isoformat())
+
+
+def plan_remove_split(store, split_id: int) -> dict:
+    s = store.split(split_id)
+    if s is None:
+        raise ValueError(f"no split with id {split_id}")
+    rows, splits = store.transactions(), store.splits()
+    rest = [x for x in splits if x["id"] != split_id]
+    if len(sale_problems(rows, rest)) > len(sale_problems(rows, splits)):
+        raise ValueError("removing this split would leave a recorded sale above the holding")
+    sec = {"isin": s["isin"], "symbol": s["symbol"]}
+    return {"split": s, "affected": _lots(rows, sec),
+            "before": _state(_find(holdings_from(rows, splits), sec)),
+            "after": _state(_find(holdings_from(rows, rest), sec))}
+
+
+def plan_dismiss(store, *, isin: str | None, symbol: str | None, when: str) -> dict:
+    sec = _security(isin, symbol)
+    _day(when)
+    matches = [f for f in store.split_findings()
+               if f["date"] == when and not f["dismissed"] and _same_identity(f, sec)]
+    if not matches:
+        raise ValueError(f"no open suspected split for this security on {when}")
+    return {"finding": matches[0], "findings": matches}
+
+
+def open_findings(findings: list[dict], splits: list[dict]) -> list[dict]:
+    """Suspected splits still shown: not dismissed, and no recorded split for the security within SPLIT_WINDOW_DAYS."""
+    out = []
+    for f in findings:
+        if f.get("dismissed"):
+            continue
+        day = date.fromisoformat(f["date"])
+        if any(_same_identity(f, s) and abs((date.fromisoformat(s["date"]) - day).days) <= SPLIT_WINDOW_DAYS
+               for s in splits):
+            continue
+        out.append(f)
+    return out
 
 
 def fx_to_eur(market, cfg, currency: str | None) -> float | None:

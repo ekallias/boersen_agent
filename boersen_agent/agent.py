@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
-from . import attachments, backfill, brief, brief_email, chart_data, charts, mailer, pdfreport, pricechart, report, weekly
+from . import attachments, backfill, brief, brief_email, chart_data, charts, mailer, pdfreport, pricechart, report, splits, weekly
 from . import rules as R
 from .i18n import _, num
 from .names import nice_name
@@ -492,8 +492,17 @@ class Agent:
         self._publish(out, f"Börsen-Agent Bericht Ausgabe {key}")
         return out
 
+    def _scan_splits(self) -> None:
+        """Stores suspected unrecorded splits (#168). Part of the daily job: the timer runs `run`, and `finish` also
+        comes through daily(), so both store the findings."""
+        try:
+            splits.scan(self.store, self.cfg.provider, self.today)
+        except Exception as e:  # noqa: BLE001 - the warning is optional; the daily job goes on
+            self.notes.append(f"suspected splits not checked: {type(e).__name__}: {e}")
+
     def daily(self, precomputed=None) -> Path:
         backfill.refresh_daily(self)  # every stock on the backfill list, once per day, before anything else prices (#154)
+        self._scan_splits()  # from the prices just refreshed (#168)
         ctx = self.context(with_candidates=False, newsletter_scope=False)
         backfill.write_no_data(self)  # the no-data list, after this run's price tries (#154)
         day = self.today.isoformat()
@@ -632,7 +641,7 @@ class Agent:
             if new:
                 backfill.auto_backfill(self)  # full history for new newsletter stocks, before the report (#154)
                 out.append(self.biweekly(new[-1]))
-        out.append(self.daily())
+        out.append(self.daily())  # includes the suspected-split scan (#168)
         return out
 
 

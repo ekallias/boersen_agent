@@ -14,7 +14,7 @@ import os
 from datetime import date
 from types import SimpleNamespace
 
-from boersen_agent.portfolio import record_trade
+from boersen_agent.portfolio import record_split, record_trade
 from boersen_agent.store import Store
 from tests import web_support as ws
 from tests.browser_support import LONG_ISIN, LONG_NAME, SIGNED_IN_PAGES, STOCK_ISIN, seed_all
@@ -33,7 +33,7 @@ CHART_AVERAGES = {"ma10": [None, 10.2, 10.4], "ma39": [10.1, 10.2, 10.3]}
 PHRASE_NAME = "Beispiel Aktiengesellschaft für Chemie und Holding Deutschland"
 LONG_WORD = "Wachstumsaussichten"
 # The stacked tables of issue 70, by page: how many each page has (the review pages depend on the trade).
-STACKED_PER_PAGE = {"daily": 2, "issue": 3, "security": 1, "settings": 1, "trades": 2,
+STACKED_PER_PAGE = {"daily": 2, "issue": 3, "security": 1, "settings": 1, "trades": 3,
                     "trade-review": 1, "trade-edit-review": 2}
 # Where each page lives; None means the page is reached by submitting the trade form (see open_page).
 STACK_PATHS = {"daily": f"/daily/{ws.DAILY_DATE}", "issue": f"/issues/{ws.ISSUE_KEY}",
@@ -175,6 +175,8 @@ def seed_long_text(root):
                      name=f"{LONG_WORD} Donaudampfschifffahrt AG", when="2026-10-01")
         record_trade(store, "buy", 10, 5, "EUR", date(2026, 11, 5), isin=STOCK_ISIN, symbol="BSP.DE",
                      name=PHRASE_NAME, when="2026-10-02")
+        # A recorded split of the long-name holding (#168): the trades page then shows the splits table too.
+        record_split(store, ratio="10:1", when="2026-10-05", today=date(2026, 11, 5), isin=LONG_ISIN)
     finally:
         store.close()
 

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from boersen_agent import i18n
 from boersen_agent.agent import Agent
 from boersen_agent.newsletter import name_key
+from boersen_agent.store import Store
 from boersen_agent.symbols import stored_symbol
 from boersen_agent.web import pages
 from boersen_agent.web.store_ro import HISTORY_START_TOLERANCE_DAYS, SHORT_HISTORY, PriceFlags, ReadOnlyStore
@@ -254,6 +255,98 @@ class NoPriceStatusTableTests(unittest.TestCase):
                 self.assertEqual(r.status_code, 200)
                 self.assertNotIn("price-flag", r.text)
                 self.assertNotIn("Traceback", r.text)
+
+
+class SplitWarningFlagTests(unittest.TestCase):
+    """The suspected-split warning (#168) shows on the price-data flag. It replaces other reasons, ends after a
+    recorded split within 7 days or a dismissal, and the web connection only reads it."""
+
+    def setUp(self):
+        self.root = ws.make_root()
+        self.addCleanup(ws.cleanup, self.root)
+        pfs.seed_flag_stocks(self.root)
+        self.path = self.root / "data" / "agent.db"
+        self.day = (pfs.today() - timedelta(days=20)).isoformat()
+
+    def write(self, sql, args=()):
+        db = sqlite3.connect(self.path)
+        try:
+            db.execute(sql, args)
+            db.commit()
+        finally:
+            db.close()
+
+    def flags(self):
+        ro = ReadOnlyStore.open(self.path)
+        self.addCleanup(ro.db.close)
+        return PriceFlags(ro, pfs.PROVIDER, pfs.HISTORY_YEARS, pfs.today())
+
+    def finding(self, case, dismissed=None):
+        c = BY_CASE[case]
+        self.write("INSERT INTO split_findings (series, isin, symbol, name, date, ratio, source, found, dismissed)"
+                   " VALUES (?,?,?,?,?,?,?,?,?)",
+                   (pfs.series_of(c), c["isin"], c.get("symbol"), c["name"], self.day, 10.0, "jump",
+                    self.day, dismissed))
+        return c
+
+    def test_open_finding_shows_the_warning_on_a_stock_that_was_not_flagged(self):
+        c = self.finding("D")  # stock D has clean history: no reason without the finding
+        text = self.flags().reason(c["name"], c["isin"])
+        self.assertIn("10:1", text)
+        self.assertIn(self.day, text)
+
+    def test_warning_replaces_another_price_data_reason(self):
+        c = self.finding("B")  # provider returned no data
+        self.assertIn("Suspected unrecorded split", self.flags().reason(c["name"], c["isin"]))
+
+    def test_recorded_split_within_seven_days_ends_the_warning(self):
+        c = self.finding("D")
+        self.write("INSERT INTO splits (isin, symbol, name, ratio_new, ratio_old, date, recorded)"
+                   " VALUES (?,?,?,?,?,?,?)", (c["isin"], c.get("symbol"), c["name"], 10.0, 1.0,
+                                              (pfs.today() - timedelta(days=17)).isoformat(), self.day))
+        self.assertIsNone(self.flags().reason(c["name"], c["isin"]))
+
+    def test_dismissed_finding_is_not_shown(self):
+        c = self.finding("D", dismissed=self.day)
+        self.assertIsNone(self.flags().reason(c["name"], c["isin"]))
+
+    def test_symbol_only_holding_shows_its_warning(self):
+        # a holding recorded by symbol only: no ISIN, no symbol-map row, so the finding is under its trade symbol (#168)
+        store = Store(self.path)
+        store.add_transaction(date=self.day, kind="buy", isin=None, symbol="ZETA", name="Zeta Only",
+                              quantity=5, price=20, currency="EUR", asset="stock")
+        store.close()
+        self.write("INSERT INTO split_findings (series, isin, symbol, name, date, ratio, source, found)"
+                   " VALUES (?,?,?,?,?,?,?,?)",
+                   (f"{pfs.PROVIDER}:ZETA", None, "ZETA", "Zeta Only", self.day, 10.0, "jump", self.day))
+        self.assertIn("10:1", self.flags().reason("Zeta Only", None))
+
+    def test_symbol_only_buy_with_no_name_shows_its_warning_under_recorded_buys(self):
+        # recorded with `portfolio buy --symbol ZETA` and no --name: transactions.name is NULL (#168, review round 2)
+        store = Store(self.path)
+        store.add_transaction(date=self.day, kind="buy", isin=None, symbol="ZETA", name=None,
+                              quantity=5, price=20, currency="EUR", asset="stock")
+        store.close()
+        self.write("INSERT INTO split_findings (series, isin, symbol, name, date, ratio, source, found)"
+                   " VALUES (?,?,?,?,?,?,?,?)",
+                   (f"{pfs.PROVIDER}:ZETA", None, "ZETA", None, self.day, 10.0, "jump", self.day))
+        client = TestClient(ws.make_app(self.root))
+        client.post("/login", data={"password": ws.PASSWORD})
+        r = client.get("/trades")
+        self.assertEqual(r.status_code, 200)
+        sections = r.text.split("<h2>Recorded buys</h2>", 1)
+        self.assertEqual(len(sections), 2, "the Recorded buys section is missing")
+        self.assertIn("10:1", sections[1])
+
+    def test_web_connection_reads_findings_and_writes_nothing(self):
+        c = self.finding("D")
+        flags = self.flags()
+        flags.reason(c["name"], c["isin"])
+        db = sqlite3.connect(self.path)
+        try:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM splits").fetchone()[0], 0)
+        finally:
+            db.close()
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from .. import i18n, trades
-from ..portfolio import holdings_from
+from ..portfolio import holdings_from, same_security
 from ..store import Store
 from . import auth, pages
 from .store_ro import ReadOnlyStore
@@ -120,8 +120,27 @@ def _read_rows(request: Request) -> list[dict]:
         store.close()
 
 
-def _held(rows: list[dict]) -> dict:
-    return {h.key: h for h in holdings_from(rows) if not h.is_cash}
+def _read_splits(request: Request) -> list[dict]:
+    store = ReadOnlyStore.open(request.app.state.cfg.db_path)
+    try:
+        return store.split_records()
+    finally:
+        store.close()
+
+
+def _held(rows: list[dict], splits: list[dict]) -> dict:
+    return {h.key: h for h in holdings_from(rows, splits) if not h.is_cash}
+
+
+def _split_note(buy: dict, splits: list[dict]) -> str | None:
+    """A buy that comes before a recorded split: its quantity and price are the stored values, on the old count (#168)."""
+    later = [s for s in splits if s["date"] > buy["date"]
+             and same_security(buy["isin"] or buy["symbol"], buy.get("isin"), buy.get("symbol"), s)]
+    if not later:
+        return None
+    s = later[0]
+    return i18n._("The quantity and price are as recorded, before the {ratio} split on {date}.").format(
+        ratio=f"{s['ratio_new']:g}:{s['ratio_old']:g}", date=s["date"])
 
 
 def _fields(form) -> dict:
@@ -133,19 +152,24 @@ def _busy(error: Exception) -> bool:
 
 
 def _form_page(request: Request, *, mode: str, fields: dict, errors: list[str], status: int = 200,
-               edit_id: int | None = None, version: str = "", rows: list[dict] | None = None):
-    if rows is None:
-        try:
+               edit_id: int | None = None, version: str = "", rows: list[dict] | None = None,
+               splits: list[dict] | None = None):
+    try:
+        if rows is None:
             rows = _read_rows(request)
-        except sqlite3.Error:
-            return _busy_page(request)
+        if splits is None:
+            splits = _read_splits(request)
+    except sqlite3.Error:
+        return _busy_page(request)
     options = [{"value": "new", "label": i18n._("New security")}] + [
-        {"value": h.key, "label": f"{h.name} ({h.isin or h.symbol}, {h.currency})"} for h in _held(rows).values()]
+        {"value": h.key, "label": f"{h.name} ({h.isin or h.symbol}, {h.currency})"} for h in _held(rows, splits).values()]
     title = i18n._("Correct a buy") if mode == "edit" else i18n._("Record a trade")
     action = f"/trades/edit/{edit_id}/review" if mode == "edit" else "/trades/record/review"
+    row = next((r for r in rows if r["id"] == edit_id), None) if mode == "edit" else None
+    split_note = _split_note(row, splits) if row is not None else None
     return pages._page(request, "trade_form.html", title, status_code=status, mode=mode, fields=fields,
                        errors=[i18n._(e) for e in errors], options=options, action=action, edit_id=edit_id,
-                       version=version, csrf=_csrf_token(request), today=_today().isoformat())
+                       version=version, csrf=_csrf_token(request), today=_today().isoformat(), split_note=split_note)
 
 
 def _review_page(request: Request, *, data: dict, token: str, errors: list[str] | None = None, status: int = 200):
@@ -179,17 +203,21 @@ def trades_page(request: Request, notice: str | None = None):
         return RedirectResponse("/login", status_code=303)
     try:
         rows = _read_rows(request)
+        splits = _read_splits(request)
     except sqlite3.Error:
         return _busy_page(request)
     buys = sorted((r for r in rows if r["kind"] == "buy"),
                   key=lambda r: (r["date"], r["id"]), reverse=True)
-    held = [h for h in holdings_from(rows) if not h.is_cash]
+    held = [h for h in holdings_from(rows, splits) if not h.is_cash]
+    buy_notes = {b["id"]: _split_note(b, splits) for b in buys}
+    split_rows = [{"date": s["date"], "name": s["name"] or s["symbol"] or s["isin"],
+                   "ratio": f"{s['ratio_new']:g}:{s['ratio_old']:g}"} for s in splits]
     notice_text = NOTICES.get(notice or "")
     # The price-data flags (#155) read the stored data through a read-only connection, kept open until rendered.
     store = ReadOnlyStore.open(request.app.state.cfg.db_path)
     try:
-        return pages._page(request, "trades.html", i18n._("Trades"), buys=buys, held=held,
-                           notice=i18n._(notice_text) if notice_text else None,
+        return pages._page(request, "trades.html", i18n._("Trades"), buys=buys, held=held, splits=split_rows,
+                           buy_notes=buy_notes, notice=i18n._(notice_text) if notice_text else None,
                            prices=pages._prices(request, store))
     finally:
         store.close()
@@ -213,17 +241,18 @@ async def record_review(request: Request):
     kind = fields.get("kind", "buy")
     try:
         rows = _read_rows(request)
+        splits = _read_splits(request)
     except sqlite3.Error:
         return _busy_page(request)
-    values, errors = trades.parse(fields, kind, _today(), _held(rows))
+    values, errors = trades.parse(fields, kind, _today(), _held(rows, splits))
     if not errors:
-        errors = trades.problems(rows, values, kind)
+        errors = trades.problems(rows, values, kind, splits=splits)
     if errors:
         return _form_page(request, mode="record", fields=fields, errors=[_message(e) for e in errors], status=400,
-                          rows=rows)
+                          rows=rows, splits=splits)
     asset = trades.candidate(values, kind, rows)["asset"]
     data = {"kind": kind, "values": values, "fields": fields,
-            "preview": trades.preview_record(rows, values, kind),
+            "preview": trades.preview_record(rows, values, kind, splits),
             "total": trades.total_of(values, kind, asset)}
     token = _pending(request).put(data)
     return _review_page(request, data=data, token=token)
@@ -291,27 +320,28 @@ async def edit_review(request: Request, edit_id: int):
                           edit_id=edit_id, version=version)
     try:
         rows = _read_rows(request)
+        splits = _read_splits(request)
     except sqlite3.Error:
         return _busy_page(request)
     row = next((r for r in rows if r["id"] == edit_id), None)
     if row is None or row["kind"] != "buy":
         return RedirectResponse("/trades?notice=not_editable", status_code=303)
     if version != trades.version(row):
-        return _form_page(request, mode="edit", fields=fields, rows=rows, edit_id=edit_id,
+        return _form_page(request, mode="edit", fields=fields, rows=rows, splits=splits, edit_id=edit_id,
                           version=trades.version(row), status=400,
                           errors=[i18n._("This trade changed or was removed after the form was opened. "
                                          "Nothing was saved.")])
     values, errors = trades.parse(fields, "buy", _today(), {}, edit=True)
     if not errors:
-        errors = trades.problems(rows, values, "buy", edit_id)
+        errors = trades.problems(rows, values, "buy", edit_id, splits=splits)
     if errors:
-        return _form_page(request, mode="edit", fields=fields, rows=rows, edit_id=edit_id, version=version,
-                          errors=[_message(e) for e in errors], status=400)
+        return _form_page(request, mode="edit", fields=fields, rows=rows, splits=splits, edit_id=edit_id,
+                          version=version, errors=[_message(e) for e in errors], status=400)
     asset = trades.candidate(values, "buy", rows, edit_id)["asset"]
     old = trades.edit_values_from_row(row)
     old["total"] = trades.total_of(old, "buy", row.get("asset") or "stock")
     data = {"kind": "buy", "values": values, "fields": fields, "edit_id": edit_id, "version": version,
-            "preview": trades.preview_edit(rows, edit_id, values),
+            "preview": trades.preview_edit(rows, edit_id, values, splits),
             "total": trades.total_of(values, "buy", asset), "old": old}
     token = _pending(request).put(data)
     return _review_page(request, data=data, token=token)

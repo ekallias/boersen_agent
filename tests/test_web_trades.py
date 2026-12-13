@@ -8,7 +8,7 @@ from datetime import date
 
 from fastapi.testclient import TestClient
 
-from boersen_agent.portfolio import record_trade
+from boersen_agent.portfolio import record_split, record_trade
 from boersen_agent.store import Store
 from boersen_agent.web import auth
 from boersen_agent.web.app import create_app
@@ -305,6 +305,69 @@ class DatabaseStateTests(TradeWebBase):
             with self.subTest(path=path):
                 self.assertEqual(self.client.get(path).status_code, 200)
         self.assertEqual(self.db.read_bytes(), before)
+
+
+class SplitWebTests(TradeWebBase):
+    """A recorded split (#168): Holdings now is adjusted, the splits are listed, the buy keeps its stored values with a
+    note, and sales are checked against the adjusted count."""
+
+    def setUp(self):
+        super().setUp()
+        store = Store(self.db)
+        record_split(store, ratio="10:1", when="2026-10-05", today=date(2026, 11, 5), isin=ISIN)
+        store.close()
+
+    def test_holdings_now_shows_the_adjusted_count_and_the_split_is_listed(self):
+        page = self.client.get("/trades").text
+        self.assertIn("Holdings now", page)
+        self.assertIn("100", page)
+        self.assertIn("Splits recorded", page)
+        self.assertIn("10:1", page)
+        self.assertIn("2026-10-05", page)
+
+    def test_recorded_buy_keeps_stored_values_with_a_note(self):
+        page = self.client.get("/trades").text
+        self.assertIn("as recorded, before the 10:1 split on 2026-10-05", page)
+        self.assertEqual(self.rows()[0]["quantity"], 10)  # the stored trade is unchanged
+
+    def test_edit_form_of_a_buy_before_the_split_says_its_values_are_pre_split(self):
+        buy_id = next(r["id"] for r in self.rows() if r["kind"] == "buy")
+        page = self.client.get(f"/trades/edit/{buy_id}").text
+        self.assertIn("as recorded, before the 10:1 split on 2026-10-05", page)
+
+    def test_sale_of_the_adjusted_count_after_the_split_is_accepted(self):
+        r = self.review(dict(NEW_BUY, kind="sell", security=ISIN, quantity="100", date="2026-10-20"))
+        self.assertEqual(r.status_code, 200)
+
+    def test_sale_above_the_adjusted_count_after_the_split_is_refused(self):
+        r = self.review(dict(NEW_BUY, kind="sell", security=ISIN, quantity="101", date="2026-10-20"))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("sale of 101", r.text)
+
+    def test_sale_of_the_adjusted_count_before_the_split_is_refused(self):
+        r = self.review(dict(NEW_BUY, kind="sell", security=ISIN, quantity="100", date="2026-10-02"))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("sale of 100", r.text)
+        self.assertEqual(len(self.rows()), 1)
+
+
+class OlderDatabaseWebTests(TradeWebBase):
+    """An agent.db from before the split tables (#168): a trade can still be reviewed and saved."""
+
+    def setUp(self):
+        super().setUp()
+        db = sqlite3.connect(self.db)
+        try:
+            db.execute("DROP TABLE splits")
+            db.execute("DROP TABLE split_findings")
+            db.commit()
+        finally:
+            db.close()
+
+    def test_trade_is_saved_without_the_split_tables(self):
+        token = self.token_from(self.review(NEW_BUY))
+        self.assertEqual(self.save(token).headers["location"], "/trades?notice=recorded")
+        self.assertEqual(len(self.rows()), 2)
 
 
 class TradeContractTests(unittest.TestCase):

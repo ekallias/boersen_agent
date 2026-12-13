@@ -85,6 +85,24 @@ CREATE TABLE IF NOT EXISTS runs (               -- one row per run or finish att
     finished_at TEXT NOT NULL,
     ok INTEGER NOT NULL                         -- 1 finished, 0 raised an error
 );
+CREATE TABLE IF NOT EXISTS splits (                -- recorded stock splits (#168); trades stay as they were
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    isin TEXT, symbol TEXT, name TEXT,
+    ratio_new REAL NOT NULL, ratio_old REAL NOT NULL,  -- 10:1 = 10 new shares for 1 old
+    date TEXT NOT NULL,                         -- first trading day on the new scale
+    recorded TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS split_findings (        -- suspected unrecorded splits (#168), stored by the daily run
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    series TEXT NOT NULL,                       -- the price series, as PriceFlags.series
+    isin TEXT, symbol TEXT, name TEXT,
+    date TEXT NOT NULL,                         -- first close on the new scale
+    ratio REAL NOT NULL,                        -- old price / new price (10 for a 10:1 split, 0.1 for 1:10)
+    source TEXT NOT NULL,                       -- 'jump' | 'refetch'
+    found TEXT NOT NULL,
+    dismissed TEXT,                             -- set by `portfolio split --dismiss --apply`
+    UNIQUE (series, date)
+);
 """
 
 
@@ -312,6 +330,55 @@ class Store:
     def transaction(self, transaction_id: int) -> dict | None:
         r = self.db.execute("SELECT * FROM transactions WHERE id=?", (transaction_id,)).fetchone()
         return dict(r) if r else None
+
+    # ---------------------------------------------------------------- stock splits (#168)
+    def add_split(self, **s) -> int:
+        with self._write():
+            cur = self.db.execute(
+                "INSERT INTO splits (isin, symbol, name, ratio_new, ratio_old, date, recorded)"
+                " VALUES (:isin,:symbol,:name,:ratio_new,:ratio_old,:date,:recorded)",
+                {"isin": None, "symbol": None, "name": None, **s})
+            return cur.lastrowid
+
+    def splits(self) -> list[dict]:
+        return self._rows_or_empty("SELECT * FROM splits ORDER BY date, id")
+
+    def _rows_or_empty(self, sql: str) -> list[dict]:
+        """Rows of a split table; [] when an older agent.db has no such table yet, so a web save still works (#168)."""
+        try:
+            return [dict(r) for r in self.db.execute(sql)]
+        except sqlite3.OperationalError as e:
+            if "no such table" in str(e):
+                return []
+            raise
+
+    def split(self, split_id: int) -> dict | None:
+        r = self.db.execute("SELECT * FROM splits WHERE id=?", (split_id,)).fetchone()
+        return dict(r) if r else None
+
+    def remove_split(self, split_id: int) -> None:
+        with self._write():
+            self.db.execute("DELETE FROM splits WHERE id=?", (split_id,))
+
+    def add_split_finding(self, **f) -> bool:
+        """Store a suspected split once per series and date. Returns True when a new row was written."""
+        with self._write():
+            cur = self.db.execute(
+                "INSERT OR IGNORE INTO split_findings (series, isin, symbol, name, date, ratio, source, found)"
+                " VALUES (:series,:isin,:symbol,:name,:date,:ratio,:source,:found)",
+                {"isin": None, "symbol": None, "name": None, **f})
+            return cur.rowcount == 1
+
+    def split_findings(self) -> list[dict]:
+        return self._rows_or_empty("SELECT * FROM split_findings ORDER BY date, id")
+
+    def split_finding(self, finding_id: int) -> dict | None:
+        r = self.db.execute("SELECT * FROM split_findings WHERE id=?", (finding_id,)).fetchone()
+        return dict(r) if r else None
+
+    def dismiss_split_finding(self, finding_id: int, when: str) -> None:
+        with self._write():
+            self.db.execute("UPDATE split_findings SET dismissed=? WHERE id=?", (when, finding_id))
 
     def update_transaction(self, transaction_id: int, **fields) -> None:
         """Change the given columns of one transaction row (the web edit of a buy, #69)."""

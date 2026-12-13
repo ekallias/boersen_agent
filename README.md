@@ -125,6 +125,30 @@ python3 -m boersen_agent portfolio buy  --isin DE0007164600 --qty 10 --price 180
 python3 -m boersen_agent portfolio sell --isin DE0007164600 --qty 10 --price 191.00 --currency EUR --date 2026-11-12
 ```
 
+### Stock splits (#168)
+
+A split changes the share count, not the money. Record it once; your trades stay as they were and the holdings are
+adjusted from the split date on (a 10:1 split turns 10 shares at 50 into 100 at 5; cost, cash and realized gains do
+not change). Every command is a dry run until you add `--apply`:
+
+```bash
+python3 -m boersen_agent portfolio split --isin DE0007164600 --ratio 10:1 --date 2026-11-03           # preview
+python3 -m boersen_agent portfolio split --isin DE0007164600 --ratio 10:1 --date 2026-11-03 --apply   # record
+python3 -m boersen_agent portfolio split --remove 3 --apply     # remove split #3 (ids: portfolio show)
+python3 -m boersen_agent portfolio split --isin DE0007164600 --date 2026-11-03 --dismiss --apply      # hide a suspected one
+```
+
+- `--ratio new:old`: `10:1` gives ten new shares for each old one, `1:10` is a reverse split.
+- `--date` is the first trading day on the new share count, written `YYYY-MM-DD` (`20260202` is refused). Trades before
+  it are adjusted; trades on it are not. A split typed by ISIN or by symbol is the same security as the holding.
+- A split needs a holding the day before; cash and bonds cannot be split. A sale that the adjusted holding would not
+  cover is refused, and nothing is written.
+- **Suspected splits:** the daily run flags a price jump that looks like a split, and a re-fetch that changes old
+  prices by a split factor. The price-data flag then warns "Suspected unrecorded split". It changes no holding. The
+  warning ends when you record a split for that security within 7 days of the date, or dismiss it with `--dismiss`.
+- The Trades page shows the adjusted holdings and the recorded splits. Splits are recorded and removed only on the
+  command line, not in the web view.
+
 ### Symbols
 
 ISINs are mapped to market-data symbols through the provider's search. Automatic matches are marked
@@ -185,7 +209,7 @@ python3 -m boersen_agent ingest              # pull new issues (+ report)
 python3 -m boersen_agent ingest-file X.pdf   # parse a local PDF
 python3 -m boersen_agent report [2026-22]    # rewrite an issue report
 python3 -m boersen_agent rebuild-charts [K]  # web view charts for an issue run without them (database only)
-python3 -m boersen_agent portfolio import|buy|sell|show
+python3 -m boersen_agent portfolio import|buy|sell|show|split
 python3 -m boersen_agent symbols list|set
 python3 -m boersen_agent backup --dest DIR   # copy agent.db and reports into a new dated folder (see Web view)
 python3 -m boersen_agent history refetch <ISIN or name>      # dry run: says what it would re-fetch

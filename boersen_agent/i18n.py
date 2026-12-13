@@ -513,6 +513,16 @@ DE.update(DE_WEB)
 DE_MORE = {
     "(no reason given)": "(kein Grund angegeben)",
     "Price data:": "Preisdaten:",  # the price-data flag (#155)
+    # stock splits (#168)
+    "Suspected unrecorded split: about {ratio} on {date} ({symbol}). Prices before that date are on the old share count.":
+        "Vermutlich nicht erfasster Aktiensplit: etwa {ratio} am {date} ({symbol}). Kurse vor diesem Datum beziehen sich auf die alte Stückzahl.",
+    "Splits recorded": "Erfasste Splits",
+    "No splits recorded.": "Keine Splits erfasst.",
+    "Ratio": "Verhältnis",
+    "The holdings above are adjusted from each split date on. Recorded buys keep their stored values. Splits are recorded and removed with the portfolio split command.":
+        "Die Bestände oben sind ab jedem Split-Datum angepasst. Erfasste Käufe behalten ihre gespeicherten Werte. Splits werden mit dem Befehl portfolio split erfasst und entfernt.",
+    "The quantity and price are as recorded, before the {ratio} split on {date}.":
+        "Stückzahl und Kurs sind wie erfasst, vor dem Split {ratio} am {date}.",
     "AI is off ([ai] enabled = false in config.toml), so the model choice has no effect.":
         "KI ist aus ([ai] enabled = false in config.toml), daher hat die Modellwahl keine Wirkung.",
     "All": "Alle",

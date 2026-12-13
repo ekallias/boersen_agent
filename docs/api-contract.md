@@ -187,6 +187,12 @@ checked and shown for review, and only the review's Save writes, once.
   review stays so Save can be tried again.
 - Only the two save paths open `agent.db` for writing (`Store.open_existing`: never creates it, waits up to 2 s
   for a lock). Every other page still opens it read-only.
+- Recorded splits (#168, `portfolio split`, command line only): `GET /trades` lists them (date, security, ratio)
+  and shows the holdings adjusted from each split date on. A recorded buy before a split keeps its stored
+  quantity and price and shows a note; its edit form says so. Review pages check sales against the adjusted
+  holding on their date. No web route records, removes or dismisses a split.
+- A suspected unrecorded split (#168) appears only as the price-data flag's reason (read-only, from the
+  findings stored by the daily run). It changes no holding and no trade.
 - Holdings, average prices, cash and realized gains are recalculated from the trades. Snapshots and past reports
   are not recalculated; the page says so. Deleting trades, editing sales or opening positions, cash deposits and
   withdrawals, and CSV import are not part of this.

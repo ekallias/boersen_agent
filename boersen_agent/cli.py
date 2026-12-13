@@ -14,9 +14,76 @@ from .isin import is_valid_isin, looks_like_isin
 from .marketdata import Market, make_provider
 from .newsletter import name_key
 from .paperless import PaperlessClient
-from .portfolio import holdings, import_csv, record_trade
+from .portfolio import (holdings, import_csv, open_findings, plan_dismiss, plan_remove_split, plan_split,
+                        ratio_text, record_split, record_trade)
 from .rebuild import rebuild_issue_charts
 from .store import Store
+
+
+def _lot_line(x: dict) -> str:
+    tag = " (imported)" if x["imported"] else ""
+    return f"  {x['date']}  {x['kind']:<7} {x['quantity']:g} @ {x['price']:.2f}{tag}"
+
+
+def _state_text(s: dict) -> str:
+    return f"{s['quantity']:g} @ avg {s['avg_price']:.2f}"
+
+
+def _split_preview(plan: dict, title: str) -> list[str]:
+    s = plan["split"]
+    who = s.get("name") or s.get("symbol") or s.get("isin")
+    lines = [f"{title}: {who}, {s['ratio_new']:g}:{s['ratio_old']:g} on {s['date']}"]
+    if plan["affected"]:
+        lines.append(f"Trades before {s['date']} (stored as they are; the holding is adjusted from the split on):")
+        lines += [_lot_line(x) for x in plan["affected"]]
+    else:
+        lines.append(f"No trades before {s['date']} for this security.")
+    lines.append(f"Holding: {_state_text(plan['before'])}  ->  {_state_text(plan['after'])}")
+    return lines
+
+
+def _split_command(store, args, today) -> list[str]:
+    """`portfolio split`: a dry run unless --apply. Refusals raise ValueError (the message is shown as the error)."""
+    if args.remove is not None and args.dismiss:
+        raise ValueError("--remove and --dismiss cannot be used together")
+    if args.remove is not None:
+        plan = plan_remove_split(store, args.remove)
+        lines = _split_preview(plan, f"Remove split #{args.remove}")
+        if not args.apply:
+            return lines + ["Dry run: add --apply to remove this split."]
+        store.remove_split(args.remove)
+        return lines + ["Removed."]
+    if args.dismiss:
+        found = plan_dismiss(store, isin=args.isin, symbol=args.symbol, when=args.date or "")["findings"]
+        lines = [f"Suspected split of {f.get('name') or f['symbol']} on {f['date']}, about {ratio_text(f['ratio'])}"
+                 for f in found]
+        if not args.apply:
+            return lines + ["Dry run: add --apply to hide this suspected split."]
+        for f in found:
+            store.dismiss_split_finding(f["id"], today.isoformat())
+        return lines + ["Hidden. Nothing else changed."]
+    plan = plan_split(store, isin=args.isin, symbol=args.symbol, ratio=args.ratio or "", when=args.date or "",
+                      today=today)
+    lines = _split_preview(plan, "Split")
+    if not args.apply:
+        return lines + ["Dry run: add --apply to record this split."]
+    sid = record_split(store, isin=args.isin, symbol=args.symbol, ratio=args.ratio, when=args.date, today=today)
+    return lines + [f"Recorded as split #{sid}."]
+
+
+def _print_splits(store) -> None:
+    splits = store.splits()
+    if splits:
+        print("Recorded splits:")
+        for s in splits:
+            print(f"  #{s['id']}  {s['date']}  {s['ratio_new']:g}:{s['ratio_old']:g}  {s['name'] or s['symbol']}")
+    shown = open_findings(store.split_findings(), splits)
+    if shown:
+        print("Suspected unrecorded splits (record with `portfolio split`, or hide with `portfolio split --dismiss`):")
+        for f in shown:
+            isin = f"  ISIN {f['isin']}" if f.get("isin") else ""
+            print(f"  {f['date']}  about {ratio_text(f['ratio'])}  {f.get('name') or f['symbol']}"
+                  f"  (symbol {f['symbol']}{isin})")
 
 
 def build(args):
@@ -87,6 +154,15 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--fee", type=float, default=0.0)
         p.add_argument("--date", help="YYYY-MM-DD (default today)")
     ps.add_parser("show", help="list holdings")
+    p = ps.add_parser("split", help="record a stock split (#168): a dry run unless --apply; "
+                                    "--remove ID removes one, --dismiss hides a suspected one")
+    p.add_argument("--isin")
+    p.add_argument("--symbol")
+    p.add_argument("--ratio", help="new:old, e.g. 10:1 for ten new shares per old one, 1:10 for a reverse split")
+    p.add_argument("--date", help="first trading day on the new share count, YYYY-MM-DD")
+    p.add_argument("--remove", type=int, metavar="ID", help="remove a recorded split (ids: portfolio show)")
+    p.add_argument("--dismiss", action="store_true", help="hide the suspected unrecorded split on --date")
+    p.add_argument("--apply", action="store_true", help="write (back up data/agent.db first)")
 
     sp = sub.add_parser("symbols", help="ISIN/name -> market symbol mapping")
     ss = sp.add_subparsers(dest="scmd", required=True)
@@ -190,10 +266,14 @@ def main(argv: list[str] | None = None) -> int:
                 record_trade(store, args.pcmd, args.qty, args.price, args.currency, agent.today,
                              isin=args.isin, symbol=args.symbol, name=args.name, fee=args.fee, when=args.date)
                 print("recorded")
+            elif args.pcmd == "split":
+                for line in _split_command(store, args, agent.today):
+                    print(line)
             else:
                 for h in holdings(store):
                     print(f"{h.name:<32} {h.quantity:>12.2f} @ {h.avg_price:>10.2f} {h.currency}  "
                           f"{h.symbol or ''} {h.isin or ''}")
+                _print_splits(store)
         elif args.cmd == "history":
             if args.hcmd == "backfill":
                 if args.apply:

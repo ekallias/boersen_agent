@@ -22,6 +22,19 @@
 <p class="muted">{{ _("No holdings yet.") }}</p>
 {% endif %}
 
+<h2>{{ _("Splits recorded") }}</h2>
+{% if splits %}
+<p class="muted">{{ _("The holdings above are adjusted from each split date on. Recorded buys keep their stored values. Splits are recorded and removed with the portfolio split command.") }}</p>
+<div class="table-wrap"><table class="data-rows stack">
+  <tr><th>{{ _("Date") }}</th><th>{{ _("Security") }}</th><th>{{ _("Ratio") }}</th></tr>
+  {% for s in splits %}
+  <tr><td data-label="{{ _("Date") }}">{{ s.date }}</td><td class="row-title" data-label="{{ _("Security") }}">{{ s.name }}</td><td data-label="{{ _("Ratio") }}">{{ s.ratio }}</td></tr>
+  {% endfor %}
+</table></div>
+{% else %}
+<p class="muted">{{ _("No splits recorded.") }}</p>
+{% endif %}
+
 <h2>{{ _("Recorded buys") }}</h2>
 {% if buys %}
 <div class="table-wrap"><table class="data-rows stack">
@@ -29,7 +42,7 @@
   {% for b in buys %}
   <tr>
     <td data-label="{{ _("Date") }}">{{ b.date }}</td>
-    <td data-label="{{ _("Security") }}">{{ b.name or b.symbol or b.isin }}{{ price_flag(prices.reason(b.name, b.isin)) }}<br><span class="muted">{{ b.isin or "" }} {{ b.symbol or "" }}</span></td>
+    <td data-label="{{ _("Security") }}">{{ b.name or b.symbol or b.isin }}{{ price_flag(prices.reason(b.name or b.symbol, b.isin)) }}<br><span class="muted">{{ b.isin or "" }} {{ b.symbol or "" }}</span>{% if buy_notes.get(b.id) %}<br><span class="muted">{{ buy_notes[b.id] }}</span>{% endif %}</td>
     <td data-label="{{ _("Quantity") }}">{{ b.quantity }}</td>
     <td data-label="{{ _("Price") }}">{{ b.price }}</td>
     <td data-label="{{ _("Fee") }}">{{ b.fee }}</td>

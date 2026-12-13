@@ -142,12 +142,6 @@ class DetailPageBrowserTests(BrowserTestCase):
                 self.assertEqual(seen["errors"], [])
 
 
-if __name__ == "__main__":
-    import unittest
-
-    unittest.main()
-
-
 class StockRsNoteBrowserTests(BrowserTestCase):
     """The calculated relative strength under the newsletter RS (#161) at 390 and 1280 px: the stock has a symbol and
     60 stored closes ending today, so the note shows a value. The page must not scroll sideways on a phone."""
@@ -188,3 +182,8 @@ class StockRsNoteBrowserTests(BrowserTestCase):
                 self.assertLessEqual(scroll, width, f"the stock page is {scroll} px wide at {width}")
                 page.close()
 
+
+if __name__ == "__main__":
+    import unittest
+
+    unittest.main()

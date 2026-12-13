@@ -68,14 +68,14 @@
 </form>
 
 <h2>{{ _("Where each value comes from") }}</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap"><table class="stack">
   <tr><th>{{ _("Setting") }}</th><th>{{ _("Now") }}</th><th>{{ _("From") }}</th><th>{{ _("config.toml value") }}</th><th></th></tr>
   {% for st in s.settings %}
   <tr>
-    <td>{{ st.label }}</td>
-    <td>{{ st.shown }}</td>
-    <td>{{ _("changed in the web view") if st.reset else "config.toml" }}</td>
-    <td>{{ st.base }}</td>
+    <td class="row-title">{{ st.label }}</td>
+    <td data-label="{{ _("Now") }}">{{ st.shown }}</td>
+    <td data-label="{{ _("From") }}">{{ _("changed in the web view") if st.reset else "config.toml" }}</td>
+    <td data-label="{{ _("config.toml value") }}">{{ st.base }}</td>
     <td>{% if st.reset %}
       <form method="post" action="/settings/reset">
         <input type="hidden" name="csrf" value="{{ csrf }}">

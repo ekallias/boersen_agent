@@ -16,10 +16,10 @@
 
 <h2>{{ _("Action cards") }}</h2>
 {% if d.calls %}
-<div class="table-wrap"><table class="data-rows">
+<div class="table-wrap"><table class="data-rows stack">
   <tr><th>{{ _("Security") }}</th><th>{{ _("Call") }}</th><th>{{ _("Rules said") }}</th><th class="num">{{ _("Confidence") }}</th><th>{{ _("Rationale") }}</th></tr>
   {% for c in d.calls %}
-  <tr><td>{{ name_link(c.key, c.name, linkable, prices.reason(c.name, c.key)) }}</td><td>{{ badge(c.action) }}</td><td>{{ c.rule_action | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}{% if c.override_reason %} <span class="muted">({{ c.override_reason }})</span>{% endif %}</td></tr>
+  <tr><td class="row-title">{{ name_link(c.key, c.name, linkable, prices.reason(c.name, c.key)) }}</td><td data-label="{{ _("Call") }}">{{ badge(c.action) }}</td><td data-label="{{ _("Rules said") }}">{{ c.rule_action | label }}</td><td class="num" data-label="{{ _("Confidence") }}">{{ c.confidence | number(0) }}</td><td data-label="{{ _("Rationale") }}">{{ c.rationale }}{% if c.override_reason %} <span class="muted">({{ c.override_reason }})</span>{% endif %}</td></tr>
   {% endfor %}
 </table></div>
 {% else %}
@@ -29,10 +29,10 @@
 {{ price_charts(d.calls, true, linkable, prices) }}
 
 <h2>{{ _("Market regime") }}</h2>
-<div class="table-wrap"><table class="data-rows">
+<div class="table-wrap"><table class="data-rows stack">
   <tr><th>{{ _("Component") }}</th><th>{{ _("Computed") }}</th><th>{{ _("Newsletter") }}</th><th>{{ _("Source") }}</th><th>{{ _("Diverges") }}</th></tr>
   {% for r in d.regime %}
-  <tr><td>{{ r.label | plain }}</td><td>{{ r.now | signal }}</td><td>{{ r.newsletter | signal }}</td><td>{{ r.source_label | plain }}</td><td>{{ _("Yes") if r.diverges else _("No") }}</td></tr>
+  <tr><td class="row-title">{{ r.label | plain }}</td><td data-label="{{ _("Computed") }}">{{ r.now | signal }}</td><td data-label="{{ _("Newsletter") }}">{{ r.newsletter | signal }}</td><td data-label="{{ _("Source") }}">{{ r.source_label | plain }}</td><td data-label="{{ _("Diverges") }}">{{ _("Yes") if r.diverges else _("No") }}</td></tr>
   {% endfor %}
 </table></div>
 

@@ -11,11 +11,11 @@
 
 <h2>{{ _("Holdings now") }}</h2>
 {% if held %}
-<div class="table-wrap"><table class="data-rows">
+<div class="table-wrap"><table class="data-rows stack">
   <tr><th>{{ _("Security") }}</th><th>{{ _("Quantity") }}</th><th>{{ _("Average price") }}</th><th>{{ _("Currency") }}</th></tr>
   {% for h in held %}
-  <tr><td>{{ h.name }}{{ price_flag(prices.reason(h.name, h.isin)) }}<br><span class="muted">{{ h.isin or "" }} {{ h.symbol or "" }}</span></td>
-    <td>{{ "%.4f"|format(h.quantity) }}</td><td>{{ "%.4f"|format(h.avg_price) }}</td><td>{{ h.currency }}</td></tr>
+  <tr><td class="row-title">{{ h.name }}{{ price_flag(prices.reason(h.name, h.isin)) }}<br><span class="muted">{{ h.isin or "" }} {{ h.symbol or "" }}</span></td>
+    <td data-label="{{ _("Quantity") }}">{{ "%.4f"|format(h.quantity) }}</td><td data-label="{{ _("Average price") }}">{{ "%.4f"|format(h.avg_price) }}</td><td data-label="{{ _("Currency") }}">{{ h.currency }}</td></tr>
   {% endfor %}
 </table></div>
 {% else %}
@@ -24,16 +24,16 @@
 
 <h2>{{ _("Recorded buys") }}</h2>
 {% if buys %}
-<div class="table-wrap"><table class="data-rows">
+<div class="table-wrap"><table class="data-rows stack">
   <tr><th>{{ _("Date") }}</th><th>{{ _("Security") }}</th><th>{{ _("Quantity") }}</th><th>{{ _("Price") }}</th><th>{{ _("Fee") }}</th><th>{{ _("Currency") }}</th><th></th></tr>
   {% for b in buys %}
   <tr>
-    <td>{{ b.date }}</td>
-    <td>{{ b.name or b.symbol or b.isin }}{{ price_flag(prices.reason(b.name, b.isin)) }}<br><span class="muted">{{ b.isin or "" }} {{ b.symbol or "" }}</span></td>
-    <td>{{ b.quantity }}</td>
-    <td>{{ b.price }}</td>
-    <td>{{ b.fee }}</td>
-    <td>{{ b.currency }}</td>
+    <td data-label="{{ _("Date") }}">{{ b.date }}</td>
+    <td data-label="{{ _("Security") }}">{{ b.name or b.symbol or b.isin }}{{ price_flag(prices.reason(b.name, b.isin)) }}<br><span class="muted">{{ b.isin or "" }} {{ b.symbol or "" }}</span></td>
+    <td data-label="{{ _("Quantity") }}">{{ b.quantity }}</td>
+    <td data-label="{{ _("Price") }}">{{ b.price }}</td>
+    <td data-label="{{ _("Fee") }}">{{ b.fee }}</td>
+    <td data-label="{{ _("Currency") }}">{{ b.currency }}</td>
     <td><a href="/trades/edit/{{ b.id }}">{{ _("Edit") }}<span class="sr-only"> {{ _("buy of {name} on {date}").format(name=b.name or b.symbol or b.isin, date=b.date) }}</span></a></td>
   </tr>
   {% endfor %}

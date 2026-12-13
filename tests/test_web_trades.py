@@ -215,8 +215,8 @@ class EditFlowTests(TradeWebBase):
                                         "price": "5", "currency": "EUR", "fee": "0", "date": "2026-10-01"})
         self.assertEqual(review.status_code, 200)
         self.assertIn("Stored (old)", review.text)
-        self.assertIn("<td>10.0</td>", review.text)  # stored quantity
-        self.assertIn("<td>12.0</td>", review.text)  # new quantity
+        self.assertRegex(review.text, r"<td[^>]*>10\.0</td>")  # stored quantity
+        self.assertRegex(review.text, r"<td[^>]*>12\.0</td>")  # new quantity
         self.assertIn("50.00 EUR", review.text)  # stored total: 10 x 5
         self.assertIn("60.00 EUR", review.text)  # new total: 12 x 5
 

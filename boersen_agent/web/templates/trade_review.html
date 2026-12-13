@@ -14,17 +14,17 @@
 
 {% if old %}
 <h2>{{ _("Old and new values") }}</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap"><table class="stack">
   <tr><th></th><th>{{ _("Stored (old)") }}</th><th>{{ _("New") }}</th></tr>
-  <tr><th>{{ _("Name") }}</th><td>{{ old.name }}</td><td>{{ lines.name }}</td></tr>
-  <tr><th>ISIN</th><td>{{ old.isin }}</td><td>{{ lines.isin }}</td></tr>
-  <tr><th>Symbol</th><td>{{ old.symbol }}</td><td>{{ lines.symbol }}</td></tr>
-  <tr><th>{{ _("Date") }}</th><td>{{ old.date }}</td><td>{{ lines.date }}</td></tr>
-  <tr><th>{{ _("Quantity") }}</th><td>{{ old.quantity }}</td><td>{{ lines.quantity }}</td></tr>
-  <tr><th>{{ _("Price") }}</th><td>{{ old.price }} {{ old.currency }}</td><td>{{ lines.price }} {{ lines.currency }}</td></tr>
-  <tr><th>{{ _("Fee") }}</th><td>{{ old.fee }} {{ old.currency }}</td><td>{{ lines.fee }} {{ lines.currency }}</td></tr>
-  <tr><th>{{ _("Currency") }}</th><td>{{ old.currency }}</td><td>{{ lines.currency }}</td></tr>
-  <tr><th>{{ _("Total") }}</th><td>{{ "%.2f"|format(old.total) }} {{ old.currency }}</td><td>{{ "%.2f"|format(lines.total) }} {{ lines.currency }}</td></tr>
+  <tr><th class="row-title">{{ _("Name") }}</th><td data-label="{{ _("Stored (old)") }}">{{ old.name }}</td><td data-label="{{ _("New") }}">{{ lines.name }}</td></tr>
+  <tr><th class="row-title">ISIN</th><td data-label="{{ _("Stored (old)") }}">{{ old.isin }}</td><td data-label="{{ _("New") }}">{{ lines.isin }}</td></tr>
+  <tr><th class="row-title">{{ _("Symbol") }}</th><td data-label="{{ _("Stored (old)") }}">{{ old.symbol }}</td><td data-label="{{ _("New") }}">{{ lines.symbol }}</td></tr>
+  <tr><th class="row-title">{{ _("Date") }}</th><td data-label="{{ _("Stored (old)") }}">{{ old.date }}</td><td data-label="{{ _("New") }}">{{ lines.date }}</td></tr>
+  <tr><th class="row-title">{{ _("Quantity") }}</th><td data-label="{{ _("Stored (old)") }}">{{ old.quantity }}</td><td data-label="{{ _("New") }}">{{ lines.quantity }}</td></tr>
+  <tr><th class="row-title">{{ _("Price") }}</th><td data-label="{{ _("Stored (old)") }}">{{ old.price }} {{ old.currency }}</td><td data-label="{{ _("New") }}">{{ lines.price }} {{ lines.currency }}</td></tr>
+  <tr><th class="row-title">{{ _("Fee") }}</th><td data-label="{{ _("Stored (old)") }}">{{ old.fee }} {{ old.currency }}</td><td data-label="{{ _("New") }}">{{ lines.fee }} {{ lines.currency }}</td></tr>
+  <tr><th class="row-title">{{ _("Currency") }}</th><td data-label="{{ _("Stored (old)") }}">{{ old.currency }}</td><td data-label="{{ _("New") }}">{{ lines.currency }}</td></tr>
+  <tr><th class="row-title">{{ _("Total") }}</th><td data-label="{{ _("Stored (old)") }}">{{ "%.2f"|format(old.total) }} {{ old.currency }}</td><td data-label="{{ _("New") }}">{{ "%.2f"|format(lines.total) }} {{ lines.currency }}</td></tr>
 </table></div>
 {% else %}
 <div class="table-wrap"><table>
@@ -39,13 +39,13 @@
 {% endif %}
 
 <h2>{{ _("Effect on the holding") }}</h2>
-<div class="table-wrap"><table>
+<div class="table-wrap"><table class="stack">
   <tr><th></th><th>{{ _("Before") }}</th><th>{{ _("After") }}</th></tr>
-  <tr><th>Quantity</th><td>{{ "%.4f"|format(preview.before.quantity) }}</td><td>{{ "%.4f"|format(preview.after.quantity) }}</td></tr>
-  <tr><th>{{ _("Average price") }}</th><td>{{ "%.4f"|format(preview.before.avg_price) }}</td><td>{{ "%.4f"|format(preview.after.avg_price) }}</td></tr>
-  <tr><th>{{ _("Cash") }} ({{ lines.currency }})</th>
-    <td>{% if preview.before.cash is none %}{{ _("not tracked") }}{% else %}{{ "%.2f"|format(preview.before.cash) }}{% endif %}</td>
-    <td>{% if preview.after.cash is none %}{{ _("not tracked") }}{% else %}{{ "%.2f"|format(preview.after.cash) }}{% endif %}</td></tr>
+  <tr><th class="row-title">{{ _("Quantity") }}</th><td data-label="{{ _("Before") }}">{{ "%.4f"|format(preview.before.quantity) }}</td><td data-label="{{ _("After") }}">{{ "%.4f"|format(preview.after.quantity) }}</td></tr>
+  <tr><th class="row-title">{{ _("Average price") }}</th><td data-label="{{ _("Before") }}">{{ "%.4f"|format(preview.before.avg_price) }}</td><td data-label="{{ _("After") }}">{{ "%.4f"|format(preview.after.avg_price) }}</td></tr>
+  <tr><th class="row-title">{{ _("Cash") }} ({{ lines.currency }})</th>
+    <td data-label="{{ _("Before") }}">{% if preview.before.cash is none %}{{ _("not tracked") }}{% else %}{{ "%.2f"|format(preview.before.cash) }}{% endif %}</td>
+    <td data-label="{{ _("After") }}">{% if preview.after.cash is none %}{{ _("not tracked") }}{% else %}{{ "%.2f"|format(preview.after.cash) }}{% endif %}</td></tr>
 </table></div>
 
 <form method="post" action="{{ action }}" class="card">

@@ -15,11 +15,12 @@ from . import pricechart
 from .config import DEFAULT_MARKET_ITEMS
 from .i18n import _, action, date_long, date_short, num, reason
 from .names import nice_name
-from .stop_view import shown_stop
+from .stop_view import recovery_shown, shown_stop
 
 # --- design tokens -----------------------------------------------------------------
 PAPER, INK, MUTED, RULE, TRACK = "#F6F4EE", "#14171C", "#5B616B", "#CFCABB", "#E4E0D5"
 BODY = "#2A2F37"
+RECOVERY_BG, RECOVERY_FG = "#DCEBE2", "#14502F"  # the green "back at the level" pill (#174)
 NAVY, RED, AMBER, GREEN = "#1F3A5F", "#B3261E", "#B97A00", "#1E6B4A"
 STOP_GREY = "#8A8F98"
 PAGE_W, PAGE_H = 1000, 2025
@@ -100,6 +101,16 @@ def stop_distance(value) -> tuple[float | None, str]:
     return pct, f"{'+' if pct >= 0 else '−'}{abs(pct):g}%"
 
 
+def recovery_text(live: dict) -> str | None:
+    """The provisional-recovery pill (#174): the breach is still active and the open week is back at or above
+    the broken level. The rule still says SELL; only a completed weekly close at or above the level ends it."""
+    if not recovery_shown(live):
+        return None
+    level = num(live["breach_level"], 2)
+    return _("↺ Back at or above {level} (provisional) · signal ends on a weekly close at or above {level}").format(
+        level=level)
+
+
 def action_row(a: dict, labels: dict) -> str:
     is_sell = a["action"].upper() == "SELL"
     broken = bool(a.get("stop_broken"))  # a broken 9-month low (#173): red distance, unfilled bar
@@ -138,7 +149,9 @@ def action_row(a: dict, labels: dict) -> str:
         f'<div style="font-size: 12px; color: {MUTED}">{esc(fmt_minus(a["sub"]))}</div>'
         + (f'<div style="color: {RED}; font-size: 12px; font-weight: 600">⚠ {esc(a["override"])}</div>' if a.get("override") else "")
         + f'<div style="color: {BODY}">{esc(a["text"])}</div>'
-        f"</div>"
+        + (f'<div style="align-self: flex-start; padding: 0 8px; line-height: 1.4; background: {RECOVERY_BG}; color: {RECOVERY_FG}; '
+           f'font-size: 11px; font-weight: 600">{esc(a["recovery_text"])}</div>' if a.get("recovery_text") else "")
+        + f"</div>"
         f'<div style="display: flex; flex-direction: column; gap: 6px">'
         f"{spark}"
         f'<div style="display: flex; justify-content: space-between; font-size: 12px">'
@@ -412,7 +425,7 @@ def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total
         actions.append({
             "action": code, "confidence": confidence, "name": nice_name(s.name), "sub": sub,
             "text": text, "override": override, "above_stop_pct": round(dist, 1) if dist is not None else None,
-            "stop_broken": view["stop_broken"],
+            "stop_broken": view["stop_broken"], "recovery_text": recovery_text(live),
             "caption": caption, "today": price if closes else None,
             "closes": closes, "stops": stops, "dates": dates, "averages": pricechart.window_averages(full, CHART_WEEKS) if full else None, "key": s.key,
         })

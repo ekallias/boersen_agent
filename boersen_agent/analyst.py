@@ -41,6 +41,7 @@ company news. If something you would need is missing, say so and lower your conf
 nuance, or override it, and say which in `rule_agreement`. An override of a rule marked [V] (stated by \
 the newsletter) needs a concrete reason in `override_reason`; the 9-month-low sell rule is the \
 newsletter's most important rule, so override it only with a very good reason.
+- `live.recovery_provisional` true means: the 9-month-low SELL is still active, and the price is only provisionally back at or above `live.breach_level` in the open week. Only a completed weekly close at or above that level ends the signal this way. Say so in the rationale, do not call the recovery confirmed, and do not override SELL because of this flag alone.
 - Confidence is 0-100 and means how strongly the evidence supports the call. Use 70+ only when the \
 rules, live data and the newsletter point the same way and the data is complete. Without live price \
 data, stay at 50 or below. Disagreement between sources should pull confidence down.
@@ -177,6 +178,7 @@ def live_facts(lv: dict) -> dict | None:
     if not lv:
         return None
     out = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in lv.items()}
+    out["recovery_provisional"] = bool(lv.get("recovery_provisional", False))  # #174, for every live security
     view = shown_stop(lv)
     if view["stop_broken"]:
         out["stop"] = round(view["stop"], 4)

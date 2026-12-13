@@ -21,6 +21,22 @@ from .rules import Series
 
 USER_AGENT = "boersen-agent/0.1"  # FRED stalls on longer UA strings with parentheses
 NO_DATA = "provider returned no data"  # the reason the no-data list shows (#154)
+SPLIT_TOLERANCE = 0.01  # a stored close that moves by more than 1% on the same date means a split or similar (#162)
+FULL_REFETCH_SLACK = timedelta(days=10)  # a full re-fetch may start this much later than the first stored date (#162)
+
+
+def closes_changed(stored: Series, fetched: Series) -> bool:
+    """True when a freshly fetched close differs by more than SPLIT_TOLERANCE from the stored close on the same date.
+    The newest stored date is left out: it may be an intraday price (#162)."""
+    if not stored:
+        return False
+    old, newest = dict(stored), stored[-1][0]
+    for day, close in fetched:
+        if day == newest or day not in old or not old[day]:
+            continue
+        if abs(close - old[day]) / abs(old[day]) > SPLIT_TOLERANCE:
+            return True
+    return False
 
 
 class DataError(RuntimeError):
@@ -278,6 +294,7 @@ class Market:
         self.live, self.refresh = live, refresh
         self.start = self.today - timedelta(days=365 * history_years + 30)
         self.errors: list[str] = []
+        self.notes: list[str] = []  # re-fetches, named for the run notes (#162)
         self._quotes: dict[str, Quote | None] = {}
         self._allocations: dict[str, dict[str, float] | None] = {}
 
@@ -293,8 +310,10 @@ class Market:
     def series_key(self, symbol: str) -> str:
         return f"{self.provider.name}:{symbol}"
 
-    def _refresh(self, series: str, fetch, track: bool = False) -> None:
-        """Forward-only daily refresh of one series. track=True also records the outcome in price_status (#154)."""
+    def _refresh(self, series: str, fetch, track: bool = False, split_check: bool = False) -> None:
+        """Forward-only daily refresh of one series. track=True also records the outcome in price_status (#154).
+        split_check=True (stock histories only, #162) compares the overlap with the stored closes; a change above
+        SPLIT_TOLERANCE starts a full re-fetch instead of a plain save."""
         if self.store.price_status_accepted(series):
             return  # the owner accepted that this series has no data: never retried (#154)
         if not self.refresh and self.store.fetched_on(series) == self.today.isoformat():
@@ -310,9 +329,51 @@ class Market:
             if track:
                 self.store.price_status_set(series, f"provider error: {e}", self.today.isoformat())
             return
+        if split_check and closes_changed(have, pts):
+            self._full_refetch(series, fetch, have, "stored closes changed: split or similar")
+            return
         self.store.save_prices(series, pts, self.today.isoformat())
         if track:
             self._record_outcome(series)
+
+    def _full_refetch(self, series: str, fetch, have: Series, reason: str) -> bool:
+        """Re-fetch the whole series and replace the stored rows (#162). Starts at the earlier of Market.start and
+        the first stored date. If the result is missing, empty or starts more than 10 days after that first date,
+        the stored rows stay exactly as they were and the reason is recorded in price_status."""
+        today = self.today.isoformat()
+        first = date.fromisoformat(have[0][0])
+        self.notes.append(f"full re-fetch of {series} ({reason})")
+        try:
+            full = fetch(min(self.start, first))
+        except DataError as e:
+            return self._keep_rows(series, f"full re-fetch failed: {e}")
+        except Exception as e:  # noqa: BLE001 - any other failure still leaves a reason on the series (#162)
+            return self._keep_rows(series, f"full re-fetch failed: {type(e).__name__}: {e}")
+        if not full:
+            return self._keep_rows(series, "full re-fetch returned no data")
+        if date.fromisoformat(full[0][0]) > first + FULL_REFETCH_SLACK:
+            return self._keep_rows(series, f"full re-fetch starts {full[0][0]}, after the first stored date {first}")
+        self.store.replace_prices(series, full, today)
+        self._record_outcome(series)
+        return True
+
+    def _keep_rows(self, series: str, why: str) -> bool:
+        self.errors.append(f"{series}: {why}; stored prices kept")
+        self.store.save_prices(series, [], self.today.isoformat())  # remembers the attempt for today
+        self.store.price_status_set(series, f"split check: {why}", self.today.isoformat())
+        return False
+
+    def refetch(self, symbol: str) -> str:
+        """Owner-requested full re-fetch of one stock or fund (#162, `history refetch`). Same rules as the split check.
+        Returns 'accepted' | 'no stored prices' | 'fetched' | 'kept' (the stored rows stayed as they were)."""
+        series = self.series_key(symbol)
+        if self.store.price_status_accepted(series):
+            return "accepted"
+        have = self.store.prices(series)
+        if not have:
+            return "no stored prices"
+        ok = self._full_refetch(series, lambda s: self.provider.history(symbol, s), have, "owner requested")
+        return "fetched" if ok else "kept"
 
     def _record_outcome(self, series: str) -> None:
         if self.store.prices(series):
@@ -351,7 +412,7 @@ class Market:
 
     def history(self, symbol: str) -> Series:
         key = self.series_key(symbol)
-        self._refresh(key, lambda s: self.provider.history(symbol, s), track=True)
+        self._refresh(key, lambda s: self.provider.history(symbol, s), track=True, split_check=True)
         return self.store.prices(key, self.start.isoformat())
 
     def rate(self, series: str) -> Series:

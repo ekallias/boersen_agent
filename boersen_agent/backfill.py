@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .isin import is_valid_isin
-from .marketdata import NO_DATA
+from .marketdata import NO_DATA, RATE_SOURCES
 from .newsletter import name_key
 from .portfolio import holdings
 
@@ -201,6 +201,60 @@ def accept(agent, text: str) -> str:
     return matches[0].name
 
 
+def refetch(agent, text: str, apply: bool = False) -> tuple[str, str]:
+    """Owner command `history refetch <ISIN or name>` (#162): re-fetch one stock's or fund's full history, with the
+    split-check rules of Market.refetch. Only symbols already stored are used: no search, no lookup.
+    Without apply it makes no provider call and no write, the same as `--all`."""
+    matches = [i for i in tracked_items(agent, lookup=False) if _matches(i, text)]
+    if not matches:
+        raise ValueError(f"no stock or fund with ISIN or name {text!r} on the backfill list, "
+                         "the no-data list or in the portfolio")
+    item = matches[0]
+    if not item.symbol:
+        raise ValueError(f"{item.name} has no market symbol yet, so there is no history to re-fetch")
+    if not apply:  # the same skips as Market.refetch, named now so the dry run does not list them as would-fetch
+        series = agent.market.series_key(item.symbol)
+        if agent.store.price_status_accepted(series):
+            return item.name, "skipped: the owner accepted that it has no data, so it is never re-fetched"
+        if not agent.store.prices(series):
+            return item.name, "skipped: no stored prices to re-fetch"
+        return item.name, "dry run: would re-fetch; nothing fetched or written, add --apply to fetch"
+    outcome = agent.market.refetch(item.symbol)
+    write_no_data(agent)
+    return item.name, outcome
+
+
+def refetch_all_plan(agent) -> tuple[list[str], list[str]]:
+    """Stored provider price series that `history refetch --all` would re-fetch, and the ones skipped because the
+    owner accepted them. Store reads only: no provider call, no write (#162)."""
+    market, store = agent.market, agent.store
+    prefix = f"{market.provider.name}:"
+    todo, accepted = [], []
+    for series in store.price_series():
+        if not series.startswith(prefix) or series in RATE_SOURCES:
+            continue  # other providers' series, and interest-rate series are never re-fetched (#162)
+        (accepted if store.price_status_accepted(series) else todo).append(series[len(prefix):])
+    return todo, accepted
+
+
+def refetch_all(agent, apply: bool) -> dict:
+    """`history refetch --all` (#162). Without apply it only lists what it would fetch."""
+    todo, accepted = refetch_all_plan(agent)
+    if not apply:
+        return {"dry_run": True, "would_fetch": todo, "accepted": accepted}
+    counts: Counter = Counter()
+    kept_symbols = []
+    for symbol in todo:
+        outcome = agent.market.refetch(symbol)
+        counts[outcome] += 1
+        if outcome == "kept":
+            kept_symbols.append(symbol)
+    write_no_data(agent)
+    status = agent.store.price_status_rows()  # read after the writes: the reasons the kept series were flagged with
+    kept = {s: status.get(agent.market.series_key(s), {}).get("reason", "") for s in kept_symbols}
+    return {"dry_run": False, "counts": dict(counts), "accepted": accepted, "kept": kept}
+
+
 def watchlist_add(store, isin: str, symbol: str, name: str | None, today) -> None:
     isin = isin.strip().upper()
     if not is_valid_isin(isin):
@@ -258,6 +312,8 @@ def write_no_data(agent) -> Path:
     today = agent.today.isoformat()
     items = tracked_items(agent, lookup=False)
     keep: set[str] = set()
+    # A series whose full re-fetch failed keeps its split-check flag even when it is not on the list (#162).
+    keep.update(s for s, row in store.price_status_rows().items() if row["reason"].startswith("split check:"))
     for item in items:
         series = _series(market, item)
         keep.add(series)

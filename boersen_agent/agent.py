@@ -222,7 +222,7 @@ class Agent:
                 add("name:" + name_key(r["name"]), r["name"], None, False, None, candidate=True, uni=r, match=1.0)
 
         prev = self.store.previous_suggestions("daily", self.today.isoformat())
-        return Context(iss, dash, mstate, sug, port, prev, self.notes + self.market.errors, rows)
+        return Context(iss, dash, mstate, sug, port, prev, self.notes + self.market.errors + self.market.notes, rows)
 
     def _resolve_holding(self, h, lookup: bool = True):
         if h.symbol:
@@ -585,7 +585,7 @@ class Agent:
                       "output": str(out / "daily_analysis.json")})
         Path(tasks[-1]["facts"]).write_text(json.dumps(facts, ensure_ascii=False, indent=1, default=str), "utf-8")
         manifest = {"prompt": str(out / "prompt.md"), "schema": str(out / "schema.json"), "tasks": tasks,
-                    "notes": list(dict.fromkeys(self.notes + self.market.errors))}
+                    "notes": list(dict.fromkeys(self.notes + self.market.errors + self.market.notes))}
         (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), "utf-8")
         return manifest
 

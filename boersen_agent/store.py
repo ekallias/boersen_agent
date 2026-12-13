@@ -202,6 +202,16 @@ class Store:
                                 [(series, d, c) for d, c in points])
             self.db.execute("INSERT OR REPLACE INTO fetch_log VALUES (?,?)", (series, fetched_on))
 
+    def replace_prices(self, series: str, points: list[tuple[str, float]], fetched_on: str) -> None:
+        """Replace every stored close of one series in one transaction (#162: a full re-fetch after a split)."""
+        with self.db:
+            self.db.execute("DELETE FROM prices WHERE series=?", (series,))
+            self.db.executemany("INSERT INTO prices VALUES (?,?,?)", [(series, d, c) for d, c in points])
+            self.db.execute("INSERT OR REPLACE INTO fetch_log VALUES (?,?)", (series, fetched_on))
+
+    def price_series(self) -> list[str]:
+        return [r[0] for r in self.db.execute("SELECT DISTINCT series FROM prices ORDER BY series")]
+
     def prices(self, series: str, start: str | None = None) -> list[tuple[str, float]]:
         q, args = "SELECT date, close FROM prices WHERE series=?", [series]
         if start:

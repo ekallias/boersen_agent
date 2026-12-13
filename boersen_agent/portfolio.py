@@ -10,6 +10,12 @@ Two CSV layouts are accepted:
             - CASH rows: symbol=CASH, quantity=amount, avg_price=1, currency=EUR
   broker:   German "Bestandsaufstellung" export, semicolon-separated:
             Bezeichnung;WKN;ISIN;Währung;Einstandskurs;Bestand (German number format, no buy dates)
+Number rules (quantity and avg_price, both layouts):
+  broker:   a dot is a thousands separator in groups of three: 1.200 = 1200, 1.200.000, 1.200,50 = 1200.5;
+            a comma is the decimal separator; 12.5 and 0.500 are refused; 1,200 = 1.2 (no dot, as before)
+  generic:  1200, 12.5, 12,5, 41.50, 1.2000 and 1.200,50 are read as written; 1.200, 1,200 and 12.345 are
+            refused as ambiguous (write 1200, or 1.2 for the decimal)
+  both:     a comma before a dot (1,200.50) is refused. A refused value stops the import before anything is written.
 Asset classes: stock | fund | bond | cash (detected from ISIN/name unless given). Bonds are quoted in
 percent of nominal (quantity = nominal) and counted as cash-like, as the newsletter does with its
 Bund position.
@@ -59,16 +65,47 @@ def classify(name: str, isin: str | None, symbol: str | None) -> str:
     return "stock"
 
 
-def parse_number(v) -> float:
+class NumberError(ValueError):
+    """A number that is refused on purpose (not just unparsable); `hint` says how to write it."""
+
+    def __init__(self, reason: str, hint: str):
+        super().__init__(reason)
+        self.hint = hint
+
+
+# Broker layout: a dot is a thousands separator in groups of three (1.200, 1.200.000, 1.200,50).
+BROKER_DOT = re.compile(r"[+-]?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?")
+# Generic layout: one separator and exactly three digits after 1 to 3 digits (1.200, 1,200, 12.345).
+AMBIGUOUS = re.compile(r"[+-]?[1-9]\d{0,2}[.,]\d{3}")
+
+
+def parse_number(v, broker: bool = False) -> float:
+    """Read a CSV number. Broker layout: German numbers, a dot is only a thousands separator.
+    Generic layout: `1.2` or `1,2` for decimals, and ambiguous `1.200` / `1,200` is refused."""
     s = str(v).strip().replace("\u00a0", "").replace(" ", "")
+    if re.search(r",.*\.", s):         # 1,200.50 mixes both separators in the wrong order
+        raise NumberError("has a comma before a dot",
+                          "Write it as 1.200,50." if broker else "Write it as 1200.50.")
+    if broker:
+        if "." in s:
+            if not BROKER_DOT.fullmatch(s):
+                raise NumberError("must use a dot only as a thousands separator, in groups of three",
+                                  "Write 12,5 for a decimal, or 12500 for a whole number.")
+            s = s.replace(".", "")     # 1.200,50 -> 1200,50
+        return float(s.replace(",", "."))
+    if AMBIGUOUS.fullmatch(s):
+        raise NumberError("is ambiguous",
+                          "Write 1200 for the large number, or 1.2 or 1.2000 for the decimal.")
     if "," in s:                       # German format: 1.200,50
         s = s.replace(".", "").replace(",", ".")
     return float(s)
 
 
-def _f(v: str | None, field: str, line: int) -> float:
+def _f(v: str | None, field: str, line: int, broker: bool = False) -> float:
     try:
-        return parse_number(v)
+        return parse_number(v, broker)
+    except NumberError as e:
+        raise ValueError(f"line {line}: {field} {e}, got {v!r}. {e.hint}") from None
     except (TypeError, ValueError):
         raise ValueError(f"line {line}: {field} must be a number, got {v!r}") from None
 
@@ -77,7 +114,8 @@ BROKER_COLS = {"bezeichnung": "name", "wkn": "wkn", "isin": "isin", "währung": 
                "einstandskurs": "avg_price", "bestand": "quantity"}
 
 
-def _read_rows(path: Path) -> list[dict]:
+def _read_rows(path: Path) -> tuple[list[dict], bool]:
+    """Returns the rows and whether the file is the broker layout."""
     text = Path(path).read_text(encoding="utf-8-sig")
     first = text.splitlines()[0] if text else ""
     delim = ";" if first.count(";") > first.count(",") else ","
@@ -94,7 +132,7 @@ def _read_rows(path: Path) -> list[dict]:
         missing = REQUIRED - set(fields)
         if missing:
             raise ValueError(f"CSV is missing columns: {', '.join(sorted(missing))}")
-    return rows
+    return rows, broker
 
 
 def import_csv(store, path: Path, today: date, replace: bool = False) -> int:
@@ -102,7 +140,8 @@ def import_csv(store, path: Path, today: date, replace: bool = False) -> int:
     if existing and not replace:
         raise ValueError("portfolio already imported; use --replace to start over (drops all transactions)")
     rows = []
-    for i, r in enumerate(_read_rows(path), start=2):
+    raw_rows, broker = _read_rows(path)
+    for i, r in enumerate(raw_rows, start=2):
         isin = r.get("isin") or None
         symbol = r.get("symbol") or None
         if not isin and not symbol:
@@ -113,8 +152,8 @@ def import_csv(store, path: Path, today: date, replace: bool = False) -> int:
         note = "import" + ("" if r.get("buy_date") else "; buy date unknown") + (f"; WKN {r['wkn']}" if r.get("wkn") else "")
         rows.append(dict(
             date=r.get("buy_date") or today.isoformat(), kind="cash" if cash else "initial", isin=isin,
-            symbol=symbol, name=name, quantity=_f(r.get("quantity"), "quantity", i),
-            price=1.0 if cash else _f(r.get("avg_price"), "avg_price", i),
+            symbol=symbol, name=name, quantity=_f(r.get("quantity"), "quantity", i, broker),
+            price=1.0 if cash else _f(r.get("avg_price"), "avg_price", i, broker),
             currency=(r.get("currency") or "EUR").upper(), fee=0.0, note=note, asset=asset))
     if replace:
         store.db.execute("DELETE FROM transactions")

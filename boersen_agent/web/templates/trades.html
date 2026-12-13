@@ -42,7 +42,7 @@
   {% for b in buys %}
   <tr>
     <td data-label="{{ _("Date") }}">{{ b.date }}</td>
-    <td data-label="{{ _("Security") }}">{{ b.name or b.symbol or b.isin }}{{ price_flag(prices.reason(b.name, b.isin)) }}<br><span class="muted">{{ b.isin or "" }} {{ b.symbol or "" }}</span>{% if buy_notes.get(b.id) %}<br><span class="muted">{{ buy_notes[b.id] }}</span>{% endif %}</td>
+    <td data-label="{{ _("Security") }}">{{ b.name or b.symbol or b.isin }}{{ price_flag(prices.reason(b.name or b.symbol, b.isin)) }}<br><span class="muted">{{ b.isin or "" }} {{ b.symbol or "" }}</span>{% if buy_notes.get(b.id) %}<br><span class="muted">{{ buy_notes[b.id] }}</span>{% endif %}</td>
     <td data-label="{{ _("Quantity") }}">{{ b.quantity }}</td>
     <td data-label="{{ _("Price") }}">{{ b.price }}</td>
     <td data-label="{{ _("Fee") }}">{{ b.fee }}</td>

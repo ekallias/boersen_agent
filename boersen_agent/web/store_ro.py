@@ -287,11 +287,13 @@ class PriceFlags:
 
     def _split_series(self, name: str | None, isin: str | None) -> set[str]:
         """Series a suspected split may be stored under: the stored symbol mapping, plus the symbol of a holding
-        recorded by symbol only (no symbol-map row, so the mapping above does not know it; #168)."""
+        recorded by symbol only (no symbol-map row, so the mapping above does not know it; #168). A buy recorded
+        without a name has a NULL name, so it is matched by its symbol (COALESCE(name, symbol))."""
         out = {self.series(name, isin)}
-        if self.store.has_table("transactions") and name:
+        if self.store.has_table("transactions"):
             for r in self.store._rows("SELECT DISTINCT symbol FROM transactions WHERE symbol IS NOT NULL"
-                                      " AND (name = ? OR (? IS NOT NULL AND isin = ?))", (name, isin, isin)):
+                                      " AND (COALESCE(name, symbol) = ? OR (? IS NOT NULL AND isin = ?))",
+                                      (name, isin, isin)):
                 out.add(f"{self.provider}:{r['symbol']}")
         return out
 

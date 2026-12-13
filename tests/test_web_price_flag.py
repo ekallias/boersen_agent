@@ -321,6 +321,23 @@ class SplitWarningFlagTests(unittest.TestCase):
                    (f"{pfs.PROVIDER}:ZETA", None, "ZETA", "Zeta Only", self.day, 10.0, "jump", self.day))
         self.assertIn("10:1", self.flags().reason("Zeta Only", None))
 
+    def test_symbol_only_buy_with_no_name_shows_its_warning_under_recorded_buys(self):
+        # recorded with `portfolio buy --symbol ZETA` and no --name: transactions.name is NULL (#168, review round 2)
+        store = Store(self.path)
+        store.add_transaction(date=self.day, kind="buy", isin=None, symbol="ZETA", name=None,
+                              quantity=5, price=20, currency="EUR", asset="stock")
+        store.close()
+        self.write("INSERT INTO split_findings (series, isin, symbol, name, date, ratio, source, found)"
+                   " VALUES (?,?,?,?,?,?,?,?)",
+                   (f"{pfs.PROVIDER}:ZETA", None, "ZETA", None, self.day, 10.0, "jump", self.day))
+        client = TestClient(ws.make_app(self.root))
+        client.post("/login", data={"password": ws.PASSWORD})
+        r = client.get("/trades")
+        self.assertEqual(r.status_code, 200)
+        sections = r.text.split("<h2>Recorded buys</h2>", 1)
+        self.assertEqual(len(sections), 2, "the Recorded buys section is missing")
+        self.assertIn("10:1", sections[1])
+
     def test_web_connection_reads_findings_and_writes_nothing(self):
         c = self.finding("D")
         flags = self.flags()

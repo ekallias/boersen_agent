@@ -100,12 +100,21 @@ class ReportCellsTests(unittest.TestCase):
                 self.assertNotIn("Above stop", html)
                 self.assertRegex(html, rf'color: {brief.RED}">[^<]*−3\.4%<')
                 self.assertIn("Price 96.60 · low broken at 100.00", html)
-                self.assertNotIn("height: 8px; background: " + brief.NAVY, html)  # no filled bar
+                self.assertNotIn("height: 8px; background: " + brief.NAVY, html)  # no filled bar (brief)
+                self.assertNotIn(f'bgcolor="{brief.NAVY}"', html)  # no filled bar (e-mail: no navy cell)
 
     def test_markdown_cell_shows_the_broken_low_and_distance(self):
         stop, dist = report._live_cell(SimpleNamespace(live=BROKEN))[1:]
         self.assertEqual(stop, "100.00 (broken)")
-        self.assertRegex(dist, r"−?3\.4%")
+        self.assertEqual(dist, "-3.4%")
+
+    def test_markdown_cell_signs_a_positive_broken_distance(self):
+        up = dict(BROKEN, price=101.0)  # back above the broken low within the week
+        self.assertEqual(report._live_cell(SimpleNamespace(live=up))[2], "+1.0%")
+        self.assertEqual(report._live_cell(SimpleNamespace(live=dict(BROKEN, price=100.0)))[2], "0.0%")
+
+    def test_markdown_cell_keeps_the_unsigned_distance_for_a_security_that_is_not_broken(self):
+        self.assertEqual(report._live_cell(SimpleNamespace(live=NEAR))[2], "2.9%")
 
     def test_fact_pack_reads_the_broken_low_and_distance(self):
         facts = analyst.live_facts(BROKEN)
@@ -165,6 +174,38 @@ class WebBrokenStopTests(unittest.TestCase):
         self.assertNotIn("No stop price yet", self.client().get("/positions").text)
 
 
+class WebSignedBrokenDistanceTests(unittest.TestCase):
+    """A positive distance from a broken low carries its '+' on each page, like the other signed figures."""
+
+    def setUp(self):
+        self.root = ws.make_root()
+        self.addCleanup(ws.cleanup, self.root)
+
+    def client(self):
+        client = TestClient(ws.make_app(self.root))
+        self.assertEqual(client.post("/login", data={"password": ws.PASSWORD}).status_code, 200)
+        return client
+
+    def test_overview_positions_and_security_card_sign_a_positive_broken_distance(self):
+        up = dict(BROKEN, price=101.0)  # back above the broken low, still broken (criterion 11)
+        ps.seed_positions(self.root, calls=[(ps.ALPHA, "Alpha", "SELL", 70, up)])  # one run feeds all pages
+        client = self.client()
+        row = {r["key"]: r for r in client.get("/api/overview").json()["attention"]}[ps.ALPHA]
+        self.assertTrue(row["stop_broken"])
+        self.assertAlmostEqual(row["dist_to_stop_pct"], 1.0, places=6)
+        self.assertRegex(client.get("/").text, r"\+1\.0\u2009% from broken low")
+
+        prow = {r["key"]: r for r in client.get("/api/positions").json()["rows"]}[ps.ALPHA]
+        self.assertTrue(prow["stop_broken"])
+        self.assertRegex(client.get("/positions").text, r"Broken · \+1\.0\u2009%")
+
+        card = client.get(f"/api/securities/{ps.ALPHA}").json()["call"]
+        self.assertTrue(card["stop_broken"])
+        self.assertEqual(card["stop"], 100.0)
+        self.assertAlmostEqual(card["dist_to_stop_pct"], 1.0, places=6)
+        self.assertRegex(client.get(f"/securities/{ps.ALPHA}").text, r"\+1\.0\u2009% from broken low")
+
+
 class GermanBrokenStopTests(unittest.TestCase):
     def test_german_labels(self):
         i18n.set_lang("de")
@@ -175,6 +216,7 @@ class GermanBrokenStopTests(unittest.TestCase):
             self.assertEqual(i18n._("From broken low"), "Zum gebrochenen Tief")
             self.assertEqual(i18n._("Broken"), "Gebrochen")
             self.assertEqual(i18n._("All lows broken"), "Alle Tiefs gebrochen")
+            self.assertEqual(i18n._("(broken)"), "(gebrochen)")
         finally:
             i18n.set_lang("en")
 

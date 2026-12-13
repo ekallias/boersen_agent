@@ -96,6 +96,7 @@ DE = {
     "Confidence": "Konfidenz",
     "Above stop": "Abstand über Stopp",
     "From broken low": "Zum gebrochenen Tief",
+    "(broken)": "(gebrochen)",
     "low broken at": "Tief gebrochen bei",
     "Market picture": "Marktbild",
     "Rule results only": "Nur Regelergebnisse",

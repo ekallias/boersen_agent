@@ -394,7 +394,7 @@ def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total
         price = live.get("price")
         view = shown_stop(live)
         dist, stop = view["dist_to_stop_pct"], view["stop"]
-        sub =" · ".join(x for x in (s.symbol, s.isin) if x)
+        sub = " · ".join(x for x in (s.symbol, s.isin) if x)
         override = None
         if call:
             text = call["rationale"]

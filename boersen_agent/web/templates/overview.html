@@ -88,7 +88,7 @@
       {% endif %}
       <span class="attn-conf"><span class="conf-num">{{ a.confidence | number(0) }}</span><progress class="conf-bar" max="100" value="{{ a.confidence or 0 }}" aria-hidden="true"></progress></span>
       {% if a.stop_broken %}
-      <span class="attn-dist">{{ a.dist_to_stop_pct | pct }} {{ _("from broken low") }}</span>
+      <span class="attn-dist">{{ a.dist_to_stop_pct | signed_pct }} {{ _("from broken low") }}</span>
       {% else %}
       {% set zone = a.dist_to_stop_pct | stop_zone %}
       <span class="attn-dist{% if zone %} stop-{{ zone }}{% endif %}">{% if zone == "near" %}{{ _("Near") }} · {% elif zone == "caution" %}{{ _("Caution") }} · {% endif %}{{ a.dist_to_stop_pct | pct }}{% if a.dist_to_stop_pct is not none %} {{ _("to stop") }}{% endif %}</span>

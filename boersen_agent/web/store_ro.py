@@ -91,6 +91,15 @@ class ReadOnlyStore:
             return None
         return self._one("SELECT command, started_at, finished_at, ok FROM runs ORDER BY id DESC LIMIT 1")
 
+    def successful_run_started_on(self, run_date: str) -> str | None:
+        """Start time of the newest successful run or finish recorded on this date, None when there is none
+        (or the database has no runs table). Used for the run time of a rules-only day (#177)."""
+        if self._one("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='runs'") is None:
+            return None
+        r = self._one("SELECT started_at FROM runs WHERE ok=1 AND started_at LIKE ? ORDER BY id DESC LIMIT 1",
+                      (f"{run_date}%",))
+        return r["started_at"] if r else None
+
     # ---------------------------------------------------------------- analyses
     def analysis(self, run_date: str, scope: str) -> dict | None:
         return _decode(self._one("SELECT run_date, scope, model, data, created_at FROM analyses "

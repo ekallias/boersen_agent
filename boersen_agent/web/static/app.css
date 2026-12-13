@@ -183,6 +183,7 @@ input:focus, select:focus, .input:focus { border-color: var(--link); }
 .notice.stale { border-left-color: var(--amber); color: var(--amber-ink); }
 .notice.error { border-left-color: var(--red); color: var(--red); }
 .notice.ok { border-left-color: var(--green); color: var(--green); }
+.notice.rules-only { border-left-color: var(--rule); color: var(--body); }
 
 /* Price-data flag (issue 155): an amber warning icon beside a stock whose price history is unreliable. The icon is a
    details block (a tap shows the reason without JavaScript); the static form is for a row that is itself a link.

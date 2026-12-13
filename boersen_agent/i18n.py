@@ -516,6 +516,16 @@ DE_WEB = {
     "{n} of {total} positive": "{n} von {total} positiv",
     "{typed} is ambiguous. Write {large} for the large number, or {decimal} for the decimal.":
         "{typed} ist mehrdeutig. Schreiben Sie {large} für die große Zahl oder {decimal} für die Dezimalzahl.",
+    # Rules-only day (#177): the run has no AI analysis, the page shows the run's rules values.
+    "Rules only today.": "Heute nur Regelwerte.",
+    "The run of {when} has no AI analysis. The calls below are the rules values of that run.":
+        "Der Lauf vom {when} hat keine KI-Analyse. Die Empfehlungen unten sind die Regelwerte dieses Laufs.",
+    ("The run of {when} has no AI analysis. The calls below are the rules values of that run; market view, "
+     "questions and daily brief come from the AI analysis of {date}."):
+        ("Der Lauf vom {when} hat keine KI-Analyse. Die Empfehlungen unten sind die Regelwerte dieses Laufs; "
+         "Marktsicht, Fragen und Tagesbrief stammen aus der KI-Analyse vom {date}."),
+    "AI analysis of {date}": "KI-Analyse vom {date}",
+    "No AI analysis yet.": "Noch keine KI-Analyse.",
 }
 DE.update(DE_WEB)
 

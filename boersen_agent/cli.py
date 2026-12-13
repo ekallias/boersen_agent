@@ -111,10 +111,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("id", help="ISIN, or the name when the row has no ISIN")
     p = hs.add_parser("refetch", help="re-fetch the full history of one stock or fund after a split (#162); "
                                       "give an ISIN or name, or --all for every stored price series "
-                                      "(writes data/agent.db; --all is a dry run unless --apply)")
+                                      "(writes data/agent.db only with --apply; without it, a dry run)")
     p.add_argument("id", nargs="?", help="ISIN, or the name when the row has no ISIN")
     p.add_argument("--all", action="store_true", help="every stored provider price series (not interest rates)")
-    p.add_argument("--apply", action="store_true", help="with --all: fetch and write (back up data/agent.db first)")
+    p.add_argument("--apply", action="store_true", help="fetch and write (back up data/agent.db first)")
 
     wp = sub.add_parser("watchlist", help="stocks added by hand to the backfill list (#154)")
     wsub = wp.add_subparsers(dest="wcmd", required=True)
@@ -155,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
                     "headline": last.get("headline"),
                     "alerts": [f"{c['key']}: {c['action']} ({c['confidence']})" for c in last.get("position_calls", [])
                                if c["action"] in ("SELL", "REDUCE", "WATCH")],
-                    "notes": agent.notes,
+                    "notes": agent.notes + agent.market.notes,
                 }, ensure_ascii=False))
             else:
                 for path in paths:
@@ -226,9 +226,11 @@ def main(argv: list[str] | None = None) -> int:
                     else:
                         c = res["counts"]
                         print(f"refetch: fetched {c.get('fetched', 0)}, kept as before {c.get('kept', 0)}, "
-                              f"no stored prices {c.get('no stored prices', 0)}, accepted {c.get('accepted', 0)}")
+                              f"no stored prices {c.get('no stored prices', 0)}, accepted {len(res['accepted'])}")
+                        for symbol, reason in res["kept"].items():
+                            print(f"kept as before {symbol}: {reason or 'no reason recorded'}")
                 else:
-                    name, outcome = backfill.refetch(agent, args.id)
+                    name, outcome = backfill.refetch(agent, args.id, args.apply)
                     print(f"refetch {name}: {outcome}")
                 for note in agent.market.notes:
                     print(note)

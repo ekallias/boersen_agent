@@ -188,14 +188,16 @@ python3 -m boersen_agent rebuild-charts [K]  # web view charts for an issue run 
 python3 -m boersen_agent portfolio import|buy|sell|show
 python3 -m boersen_agent symbols list|set
 python3 -m boersen_agent backup --dest DIR   # copy agent.db and reports into a new dated folder (see Web view)
-python3 -m boersen_agent history refetch <ISIN or name>      # full re-fetch of one stock or fund (writes agent.db)
+python3 -m boersen_agent history refetch <ISIN or name>      # dry run: says what it would re-fetch
+python3 -m boersen_agent history refetch <ISIN or name> --apply  # full re-fetch of one stock or fund (writes agent.db)
 python3 -m boersen_agent history refetch --all               # dry run: lists the stored series it would re-fetch
 python3 -m boersen_agent history refetch --all --apply       # re-fetch every stored provider series (writes agent.db)
 ```
 
 `history refetch` replaces a stored series with a full re-fetch, using the same rules as the daily check
-above. Accepted series (`history accept`) and interest-rate series are never re-fetched. Back up
-`data/agent.db` before `--all --apply`: it calls the provider for every stored series.
+above. Without `--apply` it makes no provider call and no write. Accepted series (`history accept`) and
+interest-rate series are never re-fetched. Back up `data/agent.db` before any `--apply`: it calls the provider
+for each series it re-fetches.
 
 ## Web view
 

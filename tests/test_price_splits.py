@@ -41,7 +41,8 @@ def closes(start: date, end: date, scale: float = 1.0, offset: float = 0.0):
 
 class ScriptedProvider(Provider):
     """Returns the series from the requested start on. `plan` gives the behaviour of each call in turn:
-    'ok' (default when the plan is used up), 'raise', 'empty' or 'late' (rows start after late_from)."""
+    'ok' (default when the plan is used up), 'raise', 'empty', 'late' (rows start after late_from) or 'crash'
+    (an error that is not a DataError)."""
     name = "fake"
 
     def __init__(self, series, plan=(), late_from=None):
@@ -55,6 +56,8 @@ class ScriptedProvider(Provider):
         mode = self.plan.pop(0) if self.plan else "ok"
         if mode == "raise":
             raise DataError("provider down")
+        if mode == "crash":
+            raise ValueError("bad response")
         if mode == "empty":
             return []
         rows = [p for p in self.series if p[0] >= start.isoformat()]
@@ -120,6 +123,20 @@ class SplitRefreshTests(StoreFixture):
         self.assertEqual(rules.relative_strength(history, 15),
                          rules.relative_strength(closes(FIRST, TODAY, 10.0), 15))
 
+    def test_the_nine_month_rule_sees_no_break_after_the_repair(self):
+        """Criterion 10: with the 2:1 case, the next run gives no 9-month-low break and the unsplit result."""
+        history = self.market(self.split_case(2.0, 1.0)).history("ALPHA")
+        clean = closes(FIRST, TODAY, 1.0)
+        unrepaired = closes(FIRST, TODAY - timedelta(days=20), 2.0) + closes(TODAY - timedelta(days=19), TODAY, 1.0)
+
+        def weekly(rows):  # one close per five weekdays, the last row included
+            return [c for _, c in rows[::-1][::5][::-1]]
+
+        self.assertTrue(rules.nine_month(weekly(unrepaired)).confirmed_breach,
+                        "the unrepaired series should show the false break this ticket fixes")
+        self.assertFalse(rules.nine_month(weekly(history)).confirmed_breach)
+        self.assertEqual(rules.nine_month(weekly(history)), rules.nine_month(weekly(clean)))
+
     def test_a_change_of_exactly_one_percent_does_not_refetch(self):
         self.store.save_prices("fake:ALPHA", constant(FIRST, TODAY - timedelta(days=20), 100.0), "2026-10-01")
         provider = ScriptedProvider(constant(FIRST, TODAY, 101.0))  # exactly 1.0% on every overlapping date
@@ -129,8 +146,8 @@ class SplitRefreshTests(StoreFixture):
         self.assertEqual(market.notes, [])
 
     def test_a_change_just_above_one_percent_refetches(self):
-        self.store.save_prices("fake:ALPHA", closes(FIRST, TODAY - timedelta(days=20), 1.0), "2026-10-01")
-        provider = ScriptedProvider(closes(FIRST, TODAY, 1.015))
+        self.store.save_prices("fake:ALPHA", constant(FIRST, TODAY - timedelta(days=20), 100.0), "2026-10-01")
+        provider = ScriptedProvider(constant(FIRST, TODAY, 101.01))  # 1.01% on every overlapping date
         market = self.market(provider)
         market.history("ALPHA")
         self.assertEqual(len(provider.calls), 2)
@@ -208,6 +225,10 @@ class FailedFullRefetchTests(StoreFixture):
     def test_empty_result_keeps_the_rows_and_records_the_reason(self):
         self.assert_kept_and_flagged(["empty"])
 
+    def test_an_unexpected_error_keeps_the_rows_and_records_the_reason(self):
+        self.assert_kept_and_flagged(["crash"])
+        self.assertIn("ValueError: bad response", self.store.price_status_rows()["fake:ALPHA"]["reason"])
+
     def test_result_starting_too_late_keeps_the_rows_and_records_the_reason(self):
         self.assert_kept_and_flagged(["late"], late_from=FIRST + timedelta(days=11))
 
@@ -234,17 +255,29 @@ class RefetchCommandTests(StoreFixture):
         self.add_stock(ISIN_A, "ALPHA", "Alpha AG", closes(FIRST, TODAY, 2.0))
         provider = ScriptedProvider(closes(FIRST, TODAY, 1.0))
         agent = self.agent(provider)
-        self.assertEqual(backfill.refetch(agent, ISIN_A), ("Alpha AG", "fetched"))
+        self.assertEqual(backfill.refetch(agent, ISIN_A, True), ("Alpha AG", "fetched"))
         self.assertEqual(self.stored("fake:ALPHA"), closes(FIRST, TODAY, 1.0))
         self.add_stock(ISIN_BETA, "BETA", "Beta AG", closes(FIRST, TODAY, 2.0))
-        self.assertEqual(backfill.refetch(agent, "Beta AG"), ("Beta AG", "fetched"))
+        self.assertEqual(backfill.refetch(agent, "Beta AG", True), ("Beta AG", "fetched"))
         self.assertEqual(self.stored("fake:BETA"), closes(FIRST, TODAY, 1.0))
+
+    def test_single_refetch_without_apply_makes_no_call_and_no_write(self):
+        self.add_stock(ISIN_A, "ALPHA", "Alpha AG", closes(FIRST, TODAY, 2.0))
+        provider = ScriptedProvider(closes(FIRST, TODAY, 1.0))
+        before = (self.stored("fake:ALPHA"), self.store.fetched_on("fake:ALPHA"), self.store.price_status_rows())
+        name, outcome = backfill.refetch(self.agent(provider), ISIN_A)  # no apply
+        self.assertEqual(name, "Alpha AG")
+        self.assertIn("dry run", outcome)
+        self.assertEqual(provider.calls, [])
+        after = (self.stored("fake:ALPHA"), self.store.fetched_on("fake:ALPHA"), self.store.price_status_rows())
+        self.assertEqual(before, after)
+        self.assertFalse((self.cfg.reports_dir / backfill.FILE_NAME).exists())
 
     def test_henkel_does_not_refetch_henkel_vz(self):
         self.add_stock(ISIN_HENKEL, "HEN", "Henkel", closes(FIRST, TODAY, 2.0))
         self.add_stock(ISIN_HENKEL_VZ, "HVZ", "Henkel Vz", closes(FIRST, TODAY, 2.0))
         provider = ScriptedProvider(closes(FIRST, TODAY, 1.0))
-        backfill.refetch(self.agent(provider), "Henkel")
+        backfill.refetch(self.agent(provider), "Henkel", True)
         self.assertEqual([symbol for symbol, _ in provider.calls], ["HEN"])
         self.assertEqual(self.stored("fake:HVZ"), closes(FIRST, TODAY, 2.0))
 
@@ -265,6 +298,19 @@ class RefetchCommandTests(StoreFixture):
                  self.store.price_status_rows())
         self.assertEqual(before, after)
 
+    def test_refetch_all_apply_names_the_kept_series_and_keeps_an_untracked_flag(self):
+        self.store.save_prices("fake:ALPHA", closes(FIRST, TODAY, 2.0), "2026-10-01")  # not on the backfill list
+        self.store.save_prices("fake:GAMMA", closes(FIRST, TODAY, 2.0), "2026-10-01")
+        self.store.price_status_accept("fake:GAMMA", NO_DATA, "2026-10-01")
+        provider = ScriptedProvider(closes(FIRST, TODAY, 1.0), plan=["raise"])
+        res = backfill.refetch_all(self.agent(provider), apply=True)
+        self.assertEqual(res["counts"], {"kept": 1})
+        self.assertEqual(res["accepted"], ["GAMMA"])
+        self.assertEqual(res["kept"], {"ALPHA": "split check: full re-fetch failed: provider down"})
+        self.assertEqual(self.stored("fake:ALPHA"), closes(FIRST, TODAY, 2.0))
+        self.assertEqual(self.store.price_status_rows()["fake:ALPHA"]["reason"],
+                         "split check: full re-fetch failed: provider down")  # write_no_data did not drop it
+
     def test_refetch_all_with_apply_skips_accepted_and_rate_series(self):
         self.store.save_prices("fake:ALPHA", closes(FIRST, TODAY, 2.0), "2026-10-01")
         self.store.save_prices("fake:GAMMA", closes(FIRST, TODAY, 2.0), "2026-10-01")
@@ -276,6 +322,26 @@ class RefetchCommandTests(StoreFixture):
         self.assertEqual(res["counts"], {"fetched": 1})
         self.assertEqual(self.stored("fake:ALPHA"), closes(FIRST, TODAY, 1.0))
         self.assertEqual(self.stored("fake:GAMMA"), closes(FIRST, TODAY, 2.0))
+
+
+class HandoffNotesTests(StoreFixture):
+    """An automatic re-fetch while `prepare` builds its context is named in the hand-off manifest (#162, criterion 8)."""
+
+    def test_an_automatic_refetch_during_prepare_is_named_in_the_manifest(self):
+        self.cfg.ai_mode = "handoff"
+        self.store.save_prices("fake:ALPHA", closes(FIRST, TODAY - timedelta(days=20), 2.0), "2026-10-01")
+        agent = Agent(self.cfg, self.store, self.market(ScriptedProvider(closes(FIRST, TODAY, 1.0))), None,
+                      datetime(2026, 11, 5, 18, 0))
+        real_context = Agent.context
+
+        def context_after_the_split_check(this, *args, **kwargs):
+            this.market.history("ALPHA")  # the automatic split check runs while the context is built
+            return real_context(this, *args, **kwargs)
+
+        with mock.patch.object(Agent, "context", context_after_the_split_check):
+            manifest = agent.prepare(self.cfg.data_dir / "handoff")
+        self.assertEqual(self.stored(), closes(FIRST, TODAY, 1.0))
+        self.assertIn("full re-fetch of fake:ALPHA (stored closes changed: split or similar)", manifest["notes"])
 
 
 if __name__ == "__main__":

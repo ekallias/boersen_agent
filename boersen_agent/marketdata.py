@@ -347,6 +347,8 @@ class Market:
             full = fetch(min(self.start, first))
         except DataError as e:
             return self._keep_rows(series, f"full re-fetch failed: {e}")
+        except Exception as e:  # noqa: BLE001 - any other failure still leaves a reason on the series (#162)
+            return self._keep_rows(series, f"full re-fetch failed: {type(e).__name__}: {e}")
         if not full:
             return self._keep_rows(series, "full re-fetch returned no data")
         if date.fromisoformat(full[0][0]) > first + FULL_REFETCH_SLACK:

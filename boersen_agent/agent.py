@@ -585,7 +585,7 @@ class Agent:
                       "output": str(out / "daily_analysis.json")})
         Path(tasks[-1]["facts"]).write_text(json.dumps(facts, ensure_ascii=False, indent=1, default=str), "utf-8")
         manifest = {"prompt": str(out / "prompt.md"), "schema": str(out / "schema.json"), "tasks": tasks,
-                    "notes": list(dict.fromkeys(self.notes + self.market.errors))}
+                    "notes": list(dict.fromkeys(self.notes + self.market.errors + self.market.notes))}
         (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), "utf-8")
         return manifest
 

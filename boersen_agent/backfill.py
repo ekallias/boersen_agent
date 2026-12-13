@@ -201,9 +201,10 @@ def accept(agent, text: str) -> str:
     return matches[0].name
 
 
-def refetch(agent, text: str) -> tuple[str, str]:
+def refetch(agent, text: str, apply: bool = False) -> tuple[str, str]:
     """Owner command `history refetch <ISIN or name>` (#162): re-fetch one stock's or fund's full history, with the
-    split-check rules of Market.refetch. Only symbols already stored are used: no search, no lookup."""
+    split-check rules of Market.refetch. Only symbols already stored are used: no search, no lookup.
+    Without apply it makes no provider call and no write, the same as `--all`."""
     matches = [i for i in tracked_items(agent, lookup=False) if _matches(i, text)]
     if not matches:
         raise ValueError(f"no stock or fund with ISIN or name {text!r} on the backfill list, "
@@ -211,6 +212,8 @@ def refetch(agent, text: str) -> tuple[str, str]:
     item = matches[0]
     if not item.symbol:
         raise ValueError(f"{item.name} has no market symbol yet, so there is no history to re-fetch")
+    if not apply:
+        return item.name, "dry run: would re-fetch; nothing fetched or written, add --apply to fetch"
     outcome = agent.market.refetch(item.symbol)
     write_no_data(agent)
     return item.name, outcome
@@ -235,10 +238,16 @@ def refetch_all(agent, apply: bool) -> dict:
     if not apply:
         return {"dry_run": True, "would_fetch": todo, "accepted": accepted}
     counts: Counter = Counter()
+    kept_symbols = []
     for symbol in todo:
-        counts[agent.market.refetch(symbol)] += 1
+        outcome = agent.market.refetch(symbol)
+        counts[outcome] += 1
+        if outcome == "kept":
+            kept_symbols.append(symbol)
     write_no_data(agent)
-    return {"dry_run": False, "counts": dict(counts), "accepted": accepted}
+    status = agent.store.price_status_rows()  # read after the writes: the reasons the kept series were flagged with
+    kept = {s: status.get(agent.market.series_key(s), {}).get("reason", "") for s in kept_symbols}
+    return {"dry_run": False, "counts": dict(counts), "accepted": accepted, "kept": kept}
 
 
 def watchlist_add(store, isin: str, symbol: str, name: str | None, today) -> None:
@@ -298,6 +307,8 @@ def write_no_data(agent) -> Path:
     today = agent.today.isoformat()
     items = tracked_items(agent, lookup=False)
     keep: set[str] = set()
+    # A series whose full re-fetch failed keeps its split-check flag even when it is not on the list (#162).
+    keep.update(s for s, row in store.price_status_rows().items() if row["reason"].startswith("split check:"))
     for item in items:
         series = _series(market, item)
         keep.add(series)

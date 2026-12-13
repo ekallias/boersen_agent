@@ -6,10 +6,11 @@ from argparse import Namespace
 from contextlib import redirect_stdout
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 from boersen_agent.cli import _print_splits, _split_command
-from boersen_agent.portfolio import (holdings_from, import_csv, parse_ratio, plan_remove_split, plan_split,
-                                     record_split, sale_problems)
+from boersen_agent.portfolio import (holdings, holdings_from, import_csv, parse_ratio, plan_remove_split, plan_split,
+                                     record_split, record_trade, sale_problems, valuation)
 from boersen_agent.store import Store
 
 TODAY = date(2026, 12, 13)
@@ -249,6 +250,44 @@ class SplitTests(unittest.TestCase):
     def test_remove_unknown_id_is_refused(self):
         with self.assertRaisesRegex(ValueError, "no split with id 99"):
             plan_remove_split(self.store, 99)
+
+    # ---- criterion 6: a sale through record_trade is checked against the adjusted count
+    def test_sale_through_record_trade_uses_the_adjusted_count(self):
+        self.buy("2026-01-05", 10, 50)
+        self.split("10:1", "2026-02-02")
+        sale = dict(isin=ISIN, symbol="ALPHA", name="Alpha Corp")
+        with self.assertRaisesRegex(ValueError, "cannot sell 101"):
+            record_trade(self.store, "sell", 101, 6, "EUR", TODAY, when="2026-02-10", **sale)
+        with self.assertRaisesRegex(ValueError, "sale of 100"):  # before the split the old count is 10
+            record_trade(self.store, "sell", 100, 6, "EUR", TODAY, when="2026-01-20", **sale)
+        self.assertEqual(len(self.store.transactions()), 1)  # neither refused sale was written
+        record_trade(self.store, "sell", 100, 6, "EUR", TODAY, when="2026-02-10", **sale)
+        self.assertEqual([h for h in holdings(self.store) if h.key == ISIN], [])  # the whole adjusted holding is sold
+
+    # ---- cash and position value
+    def test_split_leaves_cash_unchanged(self):
+        self.store.add_transaction(date="2026-01-01", kind="cash", isin=None, symbol=None, name="Cash EUR",
+                                   quantity=1000, price=1, currency="EUR", asset="cash")
+        self.buy("2026-01-05", 10, 50)
+
+        def cash_eur():
+            return [h.quantity for h in holdings_from(self.store.transactions(), self.store.splits()) if h.is_cash]
+
+        before = cash_eur()
+        self.assertEqual(before, [500])  # 1000 less the 500 paid
+        self.split("10:1", "2026-02-02")
+        self.assertEqual(cash_eur(), before)
+
+    def test_position_value_uses_the_adjusted_count_and_average_price(self):
+        self.buy("2026-01-05", 10, 50)
+        self.split("10:1", "2026-02-02")
+        market = SimpleNamespace(quote=lambda symbol: SimpleNamespace(price=6.0, currency="EUR"))
+        result = valuation(holdings_from(self.store.transactions(), self.store.splits()), market, SimpleNamespace(),
+                           lambda h: (h.symbol, True))
+        row = next(r for r in result["rows"] if r["key"] == ISIN)
+        self.assertAlmostEqual(row["quantity"], 100)
+        self.assertAlmostEqual(row["value_eur"], 600.0)  # 100 shares at 6
+        self.assertAlmostEqual(row["cost_eur"], 500.0)   # cost is unchanged: 100 shares at 5
 
     # ---- import --replace drops split entries
     def test_import_replace_drops_splits(self):

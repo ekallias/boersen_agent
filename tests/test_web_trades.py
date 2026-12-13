@@ -389,8 +389,6 @@ class TradeContractTests(unittest.TestCase):
             self.assertIn(path, contract)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 def _value(html: str, name: str) -> str:
@@ -434,8 +432,8 @@ class WebNumberTests(TradeWebBase):
 
     def test_german_message_names_the_field_and_both_readings(self):
         client = self.german_client()
-        r = client.post("/trades/record/review", data=dict(NEW_BUY, quantity="1,234",
-                                                           csrf=self.csrf()))
+        csrf = _field(client.get("/trades/record").text, "csrf")  # the German client's own token (review #176)
+        r = client.post("/trades/record/review", data=dict(NEW_BUY, quantity="1,234", csrf=csrf))
         self.assertEqual(r.status_code, 400)
         self.assertIn("ist mehrdeutig", r.text)
         self.assertIn("1234", r.text)
@@ -467,3 +465,7 @@ class WebNumberTests(TradeWebBase):
                 self.assertEqual(save.headers["location"], "/trades?notice=edited")
                 after = next(r for r in self.rows() if r["id"] == bid)
                 self.assertEqual((after["quantity"], after["price"], after["fee"]), (12.345, 1.234, 1.125))
+
+
+if __name__ == "__main__":
+    unittest.main()

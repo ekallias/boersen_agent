@@ -134,12 +134,25 @@ class FakeAI:
 _REAL_WEASYPRINT_FETCH = weasy_urls.URLFetcher.fetch
 
 
+REMOTE_FETCHES: list[str] = []  # every remote address WeasyPrint asked for in the current test (#178)
+
+
 def _refuse_remote_fetch(self, url, headers=None):
-    """The brief's HTML links the Google Fonts stylesheet and WeasyPrint fetches it while rendering the PDF.
-    A test must not reach the network: a remote URL fails here, and WeasyPrint carries on without it."""
+    """A test must not reach the network. The brief's HTML has no remote links since #178, so any remote address
+    is a regression: it is recorded here, the fetch fails, and the fixture fails the test when it ends (WeasyPrint
+    itself would carry on without the resource and hide the problem)."""
     if url.startswith(("http://", "https://")):
+        REMOTE_FETCHES.append(url)
         raise ValueError(f"a test must not fetch {url}")
     return _REAL_WEASYPRINT_FETCH(self, url, headers)
+
+
+def assert_no_remote_fetch() -> None:
+    """Fails when the test just ended asked for a remote address. Called at the end of each fixture (a plain helper
+    object such as test_unpriced's _Run has no addCleanup, so the check is not a cleanup callback)."""
+    asked, REMOTE_FETCHES[:] = list(REMOTE_FETCHES), []
+    if asked:
+        raise AssertionError(f"a test fetched a remote address: {asked}")
 
 
 class AgentFixture(unittest.TestCase):
@@ -147,6 +160,7 @@ class AgentFixture(unittest.TestCase):
     so the subclasses below run only their own tests and do not repeat AgentEndToEnd's."""
 
     def setUp(self):
+        REMOTE_FETCHES.clear()
         self.fetch_patch = mock.patch.object(weasy_urls.URLFetcher, "fetch", _refuse_remote_fetch)
         self.fetch_patch.start()
         self.tmp = tempfile.TemporaryDirectory()
@@ -178,6 +192,7 @@ class AgentFixture(unittest.TestCase):
         self.fetch_patch.stop()
         self.store.close()
         self.tmp.cleanup()
+        assert_no_remote_fetch()
 
     def run_agent(self, ai=None, hour=18, day=5):
         with mock.patch.dict(marketdata.RATE_SOURCES, rates()), \

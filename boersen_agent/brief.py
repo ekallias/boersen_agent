@@ -6,6 +6,7 @@ i18n, so the brief follows the configured report language.
 """
 from __future__ import annotations
 
+import base64
 import html
 import shutil
 import subprocess
@@ -27,6 +28,10 @@ PAGE_W, PAGE_H = 1000, 2025
 
 SERIF = "'Fraunces', Georgia, serif"
 SANS = "'Inter', system-ui, sans-serif"
+# The two families the brief sets in (#178): the repo's own font files, written into the page as data: URIs,
+# so no page or PDF render fetches a font from another server. The same files serve the web view.
+FONT_DIR = Path(__file__).resolve().parent / "web" / "static" / "fonts"
+FONT_FACES = (("Fraunces", "fraunces-500-600.woff2", "500 600"), ("Inter", "inter-400-600.woff2", "400 600"))
 
 TONES = {"ink": INK, "green": GREEN, "red": RED}
 from .report import MAX_DAILY_ACTIONS as MAX_ACTIONS  # noqa: E402 - one source for the cap
@@ -193,9 +198,20 @@ def h2(text: str, extra: str = "") -> str:
 
 
 # --- page --------------------------------------------------------------------------
+def font_faces() -> str:
+    """@font-face rules for the two families, each font's bytes inline as a data: URI (#178)."""
+    rules = []
+    for family, name, weight in FONT_FACES:
+        data = base64.b64encode((FONT_DIR / name).read_bytes()).decode("ascii")
+        rules.append(f"@font-face {{ font-family: '{family}'; font-style: normal; font-weight: {weight}; "
+                     f"src: url(data:font/woff2;base64,{data}) format('woff2') }}")
+    return "\n".join(rules)
+
+
 def render(d: dict) -> str:
     m = d["meta"]
     labels = d["labels"]
+    fonts = font_faces()
     kpis = "".join(kpi(k, i == 0, i == len(d["kpis"]) - 1) for i, k in enumerate(d["kpis"]))
     chips = "".join(chip(c) for c in d["summary"]["chips"])
     rows = "".join(action_row(a, labels) for a in d["actions"])
@@ -209,9 +225,8 @@ def render(d: dict) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width={PAGE_W}">
 <title>{esc(m["eyebrow"])} · {esc(m["date"])}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&amp;family=Inter:wght@400;500;600&amp;display=swap">
 <style>
+{fonts}
 @page {{ size: {PAGE_W}px {PAGE_H}px; margin: 0 }}
 html, body {{ margin: 0; background: {PAPER}; -webkit-print-color-adjust: exact; print-color-adjust: exact }}
 </style>

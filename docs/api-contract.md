@@ -335,6 +335,11 @@ Streams the file. `name` must match
 anything else is `404 not_found` (no path traversal, no listing). `Content-Type` from the extension;
 PDFs `Content-Disposition: inline`.
 
+For `.html` (#178), the response is the file with every `<link>` whose `href` is an `http(s)` address removed
+(briefs written before the fonts were embedded still link Google Fonts), and the header
+`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:`.
+The file on disk is not changed. PDF and Markdown responses carry no CSP header.
+
 ## Phase 3: positions and detail (shapes final at the start of Phase 3)
 
 ### `GET /api/positions?asset=stock|fund|bond|cash`

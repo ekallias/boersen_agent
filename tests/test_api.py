@@ -207,6 +207,35 @@ class ReportFileTests(ApiTestCase):
         self.login()
         self.assert_error(self.client.get("/api/reports/2030-01-01_daily-brief.pdf"), 404, "not_found")
 
+    def test_old_brief_html_is_served_without_remote_links_and_with_csp(self):
+        # A brief written before #178 still links Google Fonts; the served copy drops those links (#178).
+        old = ('<!doctype html><html><head>'
+               '<link rel="preconnect" href="https://fonts.googleapis.com">'
+               '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter&amp;display=swap">'
+               '<style>body { font-family: Inter }</style></head><body>Brief</body></html>')
+        name = f"{ws.DAILY_DATE}_daily-brief.html"
+        path = self.root / "reports" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(old, encoding="utf-8")
+        self.login()
+        r = self.client.get(f"/api/reports/{name}")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.headers["content-type"], "text/html; charset=utf-8")
+        self.assertNotIn("googleapis", r.text)
+        self.assertNotIn("<link", r.text)
+        self.assertIn("<style>body { font-family: Inter }</style>", r.text)
+        self.assertEqual(r.headers["content-security-policy"],
+                         "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:")
+        self.assertEqual(path.read_text(encoding="utf-8"), old, "the file on disk must not change")
+
+    def test_pdf_and_markdown_reports_carry_no_csp_header(self):
+        ws.write_reports(self.root)
+        self.login()
+        for name in (f"{ws.DAILY_DATE}_daily-brief.pdf", f"{ws.DAILY_DATE}_daily-brief.md"):
+            r = self.client.get(f"/api/reports/{name}")
+            self.assertEqual(r.status_code, 200, name)
+            self.assertNotIn("content-security-policy", r.headers, name)
+
 
 class IssueNewsletterRecTests(ApiTestCase):
     """The issue's newsletter recommendation (stored K/H/V) next to the AI call (issue #44)."""

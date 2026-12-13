@@ -27,6 +27,11 @@ FILE_KINDS = ("pdf", "html", "md")
 OPEN_ACTIONS = ("SELL", "REDUCE", "REVIEW", "BUY")
 CONTENT_TYPES = {"pdf": "application/pdf", "html": "text/html; charset=utf-8",
                  "md": "text/markdown; charset=utf-8"}
+# Report HTML (#178): a brief written before its fonts were embedded still links Google Fonts. Those links are
+# removed when the file is served; the file on disk is not changed. The header lets the page load only its own
+# inline styles and data: fonts and images.
+REMOTE_LINK = re.compile(r"<link\b[^>]*\bhref=[\"']https?://[^>]*>\s*", re.IGNORECASE)
+REPORT_HTML_CSP = "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:"
 
 
 class ApiError(Exception):
@@ -854,6 +859,9 @@ def report(name: str, reports: Path = Depends(reports_dir)):
     if not path.is_file():
         raise ApiError("not_found", "No such report.")
     kind = name.rsplit(".", 1)[1]
+    if kind == "html":
+        body = REMOTE_LINK.sub("", path.read_text(encoding="utf-8"))
+        return Response(body, media_type=CONTENT_TYPES[kind], headers={"Content-Security-Policy": REPORT_HTML_CSP})
     headers = {"Content-Disposition": f'inline; filename="{name}"'} if kind == "pdf" else None
     return FileResponse(path, media_type=CONTENT_TYPES[kind], headers=headers)
 

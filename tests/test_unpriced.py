@@ -70,6 +70,7 @@ class _Run:
         self.fetch_patch.stop()
         self.store.close()
         self.tmp.cleanup()
+        ta.assert_no_remote_fetch()
 
     run_agent = ta.AgentEndToEnd.run_agent
 

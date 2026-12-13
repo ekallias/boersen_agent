@@ -403,7 +403,7 @@ table.stocks td.c-isin { white-space: nowrap; }
   .price-flag summary { min-width: 44px; min-height: 44px; justify-content: center; box-sizing: border-box; }
   .table-wrap:not(.positions-wrap) > table:not(.stocks) td:has(> a) { padding-top: 0; padding-bottom: 0; }
   .table-wrap:not(.positions-wrap) > table:not(.stocks) td > a { display: inline-flex; align-items: center;
-    min-height: 44px; }
+    min-height: 44px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
   details.all-values summary { box-sizing: border-box; min-height: 44px; padding-top: 12px; padding-bottom: 12px; }
   /* The Plotly toolbar buttons of the price and weekly charts (charts.js is unchanged). Plotly injects its own
      height rule for them with the selector .js-plotly-plot .plotly .modebar-btn, so this one is more specific. */
@@ -423,9 +423,6 @@ table.stocks td.c-isin { white-space: nowrap; }
     overflow: visible; clip: auto; white-space: normal; font-size: 13px; color: var(--ink); }
   table.market-strip input, table.market-strip select { width: 100%; }
 }
-@media (max-width: 640px) {
-}
-
 /* Narrow screens (issue 70). At 767 px and below the nine stacked tables (daily action cards and market regime, the
    issue's positions, newsletter picks and new ideas, the security history, the settings sources and the trades holdings
    and buys) show each row as a block: the row title first, then each value with its column name above it. The header
@@ -463,7 +460,7 @@ table.stocks td.c-isin { white-space: nowrap; }
   main p > a:only-child, main p > strong > a:only-child, main .chart-title > strong > a:only-child
     { display: inline-flex; align-items: center; min-height: 44px; }
   .table-wrap:not(.positions-wrap) > table:not(.stocks) td > a { display: inline-flex; align-items: center;
-    min-height: 44px; }
+    min-height: 44px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
   table.positions td, table.stocks td { padding-top: 12px; padding-bottom: 12px; }
   .price-flag summary { min-width: 44px; min-height: 44px; justify-content: center; box-sizing: border-box; }
   details.all-values summary { box-sizing: border-box; min-height: 44px; padding-top: 12px; padding-bottom: 12px; }

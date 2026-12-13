@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from .i18n import _, action, reason
+from .stop_view import shown_stop
 
 DISCLAIMER = ("_Rule results from the Börsensignale methods (docs/METHODS.md); calls from the AI analyst "
               "reading those facts. Confidence = strength of evidence, not a probability of gain. "
@@ -64,8 +65,17 @@ def market_section(ms, dash) -> list[str]:
 
 def _live_cell(s):
     lv = s.live or {}
-    return (_fmt(lv.get("price")), _fmt(lv.get("stop")),
-            _fmt(lv.get("dist_to_stop_pct"), 1, "%") if lv.get("dist_to_stop_pct") is not None else "–")
+    view = shown_stop(lv)  # a broken 9-month low shows the broken level, marked, and the distance from it (#173)
+    broken = view["stop_broken"]
+    stop = _fmt(view["stop"]) + (f" ({_('broken')})" if broken else "")
+    dist = view["dist_to_stop_pct"]
+    if dist is None:
+        shown = "–"
+    elif broken:  # a broken low carries its sign: +1.0%, -3.4% (zero has no sign)
+        shown = f"{'+' if dist > 0 else ''}{_fmt(dist, 1, '%')}"
+    else:
+        shown = _fmt(dist, 1, "%")
+    return (_fmt(lv.get("price")), stop, shown)
 
 
 def suggestion_table(items, with_rec=True) -> list[str]:

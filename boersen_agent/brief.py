@@ -15,6 +15,7 @@ from . import pricechart
 from .config import DEFAULT_MARKET_ITEMS
 from .i18n import _, action, date_long, date_short, num, reason
 from .names import nice_name
+from .stop_view import shown_stop
 
 # --- design tokens -----------------------------------------------------------------
 PAPER, INK, MUTED, RULE, TRACK = "#F6F4EE", "#14171C", "#5B616B", "#CFCABB", "#E4E0D5"
@@ -101,17 +102,20 @@ def stop_distance(value) -> tuple[float | None, str]:
 
 def action_row(a: dict, labels: dict) -> str:
     is_sell = a["action"].upper() == "SELL"
+    broken = bool(a.get("stop_broken"))  # a broken 9-month low (#173): red distance, unfilled bar
     pct, shown = stop_distance(a.get("above_stop_pct"))
     if is_sell:
         fill, tone = RED, RED
         badge_bg, badge_fg = RED, "#FFFFFF"
-    elif pct is not None and pct < 15:
+    elif pct is not None and pct < 15 and not broken:
         fill, tone = AMBER, "#8A5700"
         badge_bg, badge_fg = "#F1DFB8", "#5E3C00"
     else:
         fill, tone = NAVY, INK
         badge_bg, badge_fg = "#F1DFB8", "#5E3C00"
-    if pct is None:
+    if broken:
+        tone, bar = RED, ""
+    elif pct is None:
         tone, bar = MUTED, ""
     else:
         width = max(2.0, min(pct / 40 * 100, 100))
@@ -138,7 +142,7 @@ def action_row(a: dict, labels: dict) -> str:
         f'<div style="display: flex; flex-direction: column; gap: 6px">'
         f"{spark}"
         f'<div style="display: flex; justify-content: space-between; font-size: 12px">'
-        f'<span style="color: {MUTED}">{esc(labels["above_stop"])}</span><span style="font-weight: 600; color: {tone}">{shown}</span></div>'
+        f'<span style="color: {MUTED}">{esc(labels["from_broken_low"] if broken else labels["above_stop"])}</span><span style="font-weight: 600; color: {tone}">{shown}</span></div>'
         f'<div style="height: 8px; background: {TRACK}; border-radius: 4px; overflow: hidden">'
         f'{bar}</div>'
         f'<div style="font-size: 12px; color: {MUTED}">{esc(a["caption"])}</div>'
@@ -280,6 +284,7 @@ def _labels() -> dict:
     return {
         "confidence": _("Confidence"),
         "above_stop": _("Above stop"),
+        "from_broken_low": _("From broken low"),
         "action_items": _("Action items"),
         "watch": _("What to watch today"),
         "allocation": _("Allocation"),
@@ -387,8 +392,8 @@ def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total
         dates_full = dates_for(s.symbol) if dates_for and closes else None
         dates = _chart_dates(dates_full, len(closes)) if dates_full else None
         price = live.get("price")
-        dist = live.get("dist_to_stop_pct")
-        stop = live.get("stop")
+        view = shown_stop(live)
+        dist, stop = view["dist_to_stop_pct"], view["stop"]
         sub = " · ".join(x for x in (s.symbol, s.isin) if x)
         override = None
         if call:
@@ -401,11 +406,13 @@ def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total
         else:
             text = reason(s.reasons[0]["text"]) if s.reasons else ""
             confidence = s.confidence
-        caption = (f"{_('Price')} {num(price, 2)} · {_('stop')} {num(stop, 2)}"
+        stop_word = _("low broken at") if view["stop_broken"] else _("stop")
+        caption = (f"{_('Price')} {num(price, 2)} · {stop_word} {num(stop, 2)}"
                    if price is not None and stop is not None else _("No live price"))
         actions.append({
             "action": code, "confidence": confidence, "name": nice_name(s.name), "sub": sub,
             "text": text, "override": override, "above_stop_pct": round(dist, 1) if dist is not None else None,
+            "stop_broken": view["stop_broken"],
             "caption": caption, "today": price if closes else None,
             "closes": closes, "stops": stops, "dates": dates, "averages": pricechart.window_averages(full, CHART_WEEKS) if full else None, "key": s.key,
         })

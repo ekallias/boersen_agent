@@ -22,6 +22,7 @@ from boersen_agent.marketdata import CSVProvider, Market, Match
 from boersen_agent.newsletter import Issue
 from boersen_agent.portfolio import import_csv
 from boersen_agent.rebuild import CachedMarket, rebuild_issue_charts
+from boersen_agent.stop_view import shown_stop
 from boersen_agent.store import Store
 from boersen_agent.web.api import daily_payload, issue_payload, positions_payload
 from boersen_agent.web.store_ro import ReadOnlyStore
@@ -460,10 +461,12 @@ class WebDistanceToStop(unittest.TestCase):
         self.run_agent(FakeAI())
         day = "2026-11-05"
         html = (self.cfg.reports_dir / f"{day}_daily-brief.html").read_text()
-        # one "Above stop" value per action card, in card order; the minus is U+2212
+        # one distance per action card, in card order; the minus is U+2212. A broken low (#173) is labelled
+        # "From broken low" and shows the distance from the broken low, the others "Above stop".
         shown = [float(v.replace("\u2212", "-"))
-                 for v in re.findall(r">Above stop</span><span[^>]*>([^<]+)%</span>", html)]
+                 for v in re.findall(r">(?:Above stop|From broken low)</span><span[^>]*>([^<]+)%</span>", html)]
         live = {s["key"]: s["live"] or {} for s in self.store.suggestion_details(day, "daily")}
+        expected = {k: shown_stop(lv) for k, lv in live.items()}  # what the pages and reports show (#173)
         store = ReadOnlyStore.open(self.cfg.db_path)
         try:
             calls = daily_payload(store, self.cfg.reports_dir, day)["calls"]
@@ -473,11 +476,12 @@ class WebDistanceToStop(unittest.TestCase):
         self.assertTrue(shown)
         self.assertEqual([round(c["dist_to_stop_pct"], 1) for c in calls], shown)
         for c in calls:
-            self.assertEqual(c["dist_to_stop_pct"], live[c["key"]]["dist_to_stop_pct"])
-        priced = [r for r in rows if live.get(r["key"], {}).get("dist_to_stop_pct") is not None]
+            self.assertEqual(c["dist_to_stop_pct"], expected[c["key"]]["dist_to_stop_pct"])
+            self.assertEqual(c["stop_broken"], expected[c["key"]]["stop_broken"])
         for r in rows:
-            self.assertEqual(r["dist_to_stop_pct"], live.get(r["key"], {}).get("dist_to_stop_pct"), r["name"])
-            self.assertEqual(r["stop"], live.get(r["key"], {}).get("stop"), r["name"])
+            self.assertEqual(r["dist_to_stop_pct"], expected.get(r["key"], {}).get("dist_to_stop_pct"), r["name"])
+            self.assertEqual(r["stop"], expected.get(r["key"], {}).get("stop"), r["name"])
+            self.assertEqual(r["stop_broken"], expected.get(r["key"], {}).get("stop_broken", False), r["name"])
 
 
 DE_ORD, DE_PREF = "DE0006048408", "DE0006048432"

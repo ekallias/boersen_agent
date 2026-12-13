@@ -189,10 +189,10 @@ def parse(form: dict, kind: str, today: date, held: dict[str, Holding], *, edit:
     A sale, or a buy of a holding already held, takes the holding's ISIN, symbol and name. An edit always
     takes the fields shown on its form. `held` maps each holding's key to its Holding.
     """
-    if kind not in ("buy", "sell"):
-        raise TradeError("", "Choose Buy or Sell.")
     values: dict = {}
     errors: list[TradeError] = []
+    if kind not in ("buy", "sell"):  # an altered request: a reason in the list, like every other rule (#182)
+        errors.append(TradeError("", "Choose Buy or Sell."))
 
     def take(name: str, fn) -> None:
         try:

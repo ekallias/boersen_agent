@@ -147,6 +147,35 @@ class RecordFlowTests(TradeWebBase):
         self.assertIn('value="0"', page)
         self.assertIn(f'value="{date.today().isoformat()}"', page)
 
+    def test_unknown_kind_shows_the_form_with_a_reason_not_a_crash(self):  # #182
+        for kind in ("foo", "", "BUY", "initial", "split"):
+            with self.subTest(kind=kind):
+                r = self.review(dict(NEW_BUY, kind=kind))
+                self.assertEqual(r.status_code, 400)
+                self.assertEqual(r.headers["content-type"].split(";")[0], "text/html")
+                self.assertIn("Choose Buy or Sell.", r.text)
+                self.assertNotIn('name="token"', r.text)
+                self.assertEqual(len(self.rows()), 1)
+
+    def test_unknown_kind_keeps_the_typed_values(self):  # #182
+        r = self.review(dict(NEW_BUY, kind="foo", quantity="x"))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("Choose Buy or Sell.", r.text)
+        self.assertIn("Quantity must be a number.", r.text)
+        for value in ('value="Neuwert"', 'value="DE0000000009"', 'value="NEU.DE"', 'value="x"', 'value="10"',
+                      'value="EUR"', 'value="1"', 'value="2026-10-02"'):
+            with self.subTest(value=value):
+                self.assertIn(value, r.text)
+        self.assertNotIn('name="token"', r.text)
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_missing_kind_still_counts_as_a_buy(self):  # #182
+        form = {k: v for k, v in NEW_BUY.items() if k != "kind"}
+        r = self.review(form)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Save trade", r.text)
+        self.assertEqual(len(self.rows()), 1)
+
 
 class StaleAndTokenTests(TradeWebBase):
     def test_each_review_saves_once_and_unknown_tokens_write_nothing(self):

@@ -4,6 +4,7 @@ Every response is built from the same payload functions the HTML pages use, so t
 """
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime
 from pathlib import Path
@@ -680,6 +681,8 @@ WHATIF_TOTAL_TOLERANCE = 0.05  # percentage points that stocks + bonds + cash ma
 def whatif_payload(store: ReadOnlyStore, stocks: float, bonds: float, cash: float) -> dict:
     """Display only: the shares that the given stocks/bonds/cash targets would replace, against the latest
     snapshot's actual shares. Nothing is stored. Funds are shown as they are; they are not a target."""
+    if not all(math.isfinite(v) for v in (stocks, bonds, cash)):  # nan and inf: not numbers (#181)
+        raise ApiError("bad_request", "stocks, bonds and cash must be numbers.")
     if min(stocks, bonds, cash) < 0:
         raise ApiError("bad_request", "Targets cannot be negative.")
     if abs(stocks + bonds + cash - 100) > WHATIF_TOTAL_TOLERANCE:

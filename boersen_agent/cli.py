@@ -109,6 +109,12 @@ def main(argv: list[str] | None = None) -> int:
     p = hs.add_parser("accept", help="accept that a stock has no data: it is never retried "
                                      "(writes data/agent.db)")
     p.add_argument("id", help="ISIN, or the name when the row has no ISIN")
+    p = hs.add_parser("refetch", help="re-fetch the full history of one stock or fund after a split (#162); "
+                                      "give an ISIN or name, or --all for every stored price series "
+                                      "(writes data/agent.db; --all is a dry run unless --apply)")
+    p.add_argument("id", nargs="?", help="ISIN, or the name when the row has no ISIN")
+    p.add_argument("--all", action="store_true", help="every stored provider price series (not interest rates)")
+    p.add_argument("--apply", action="store_true", help="with --all: fetch and write (back up data/agent.db first)")
 
     wp = sub.add_parser("watchlist", help="stocks added by hand to the backfill list (#154)")
     wsub = wp.add_subparsers(dest="wcmd", required=True)
@@ -208,6 +214,24 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"dropped {backfill.drop(agent, args.id)}")
             elif args.hcmd == "accept":
                 print(f"accepted {backfill.accept(agent, args.id)}")
+            elif args.hcmd == "refetch":
+                if args.all == bool(args.id):
+                    raise SystemExit("history refetch: give one ISIN or name, or --all (not both)")
+                if args.all:
+                    res = backfill.refetch_all(agent, args.apply)
+                    if res["dry_run"]:
+                        print(f"dry run: would re-fetch {len(res['would_fetch'])} series: "
+                              f"{', '.join(res['would_fetch']) or 'none'}. accepted (not fetched): "
+                              f"{len(res['accepted'])}. Nothing fetched or written; add --apply to fetch.")
+                    else:
+                        c = res["counts"]
+                        print(f"refetch: fetched {c.get('fetched', 0)}, kept as before {c.get('kept', 0)}, "
+                              f"no stored prices {c.get('no stored prices', 0)}, accepted {c.get('accepted', 0)}")
+                else:
+                    name, outcome = backfill.refetch(agent, args.id)
+                    print(f"refetch {name}: {outcome}")
+                for note in agent.market.notes:
+                    print(note)
         elif args.cmd == "watchlist":
             backfill.watchlist_add(store, args.isin, args.symbol, args.name, agent.today)
             print("saved")

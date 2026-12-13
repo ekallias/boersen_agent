@@ -222,7 +222,7 @@ class Agent:
                 add("name:" + name_key(r["name"]), r["name"], None, False, None, candidate=True, uni=r, match=1.0)
 
         prev = self.store.previous_suggestions("daily", self.today.isoformat())
-        return Context(iss, dash, mstate, sug, port, prev, self.notes + self.market.errors, rows)
+        return Context(iss, dash, mstate, sug, port, prev, self.notes + self.market.errors + self.market.notes, rows)
 
     def _resolve_holding(self, h, lookup: bool = True):
         if h.symbol:

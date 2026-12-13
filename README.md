@@ -164,6 +164,16 @@ completed weeks: a stop broken intraweek shows as WATCH until the Friday close c
 If you pay for a subscription, EODHD is the one this code supports. Check that the index and
 commodity symbols in `config.py` match their catalogue.
 
+**Stock splits.** When a stock or fund splits, the stored closes must move to the new scale too. The daily
+refresh does this by itself when the overlap with the stored closes moves by more than 1%: it re-fetches the
+whole series and replaces the stored rows (the new scale wins). If the re-fetch fails, returns nothing, or
+starts more than 10 days after the first stored date, the old rows stay as they were and the stock is flagged
+on the no-data list until a later run repairs it. Splits older than the last 10 days of stored history are
+not seen by the daily check; use the command below for them.
+
+**EODHD closes are not split-adjusted.** The `close` field that the code reads stays on the old scale after a
+split, so a re-fetch does not repair an EODHD series. Split adjustment for EODHD is not implemented.
+
 ## Commands
 
 ```
@@ -178,7 +188,14 @@ python3 -m boersen_agent rebuild-charts [K]  # web view charts for an issue run 
 python3 -m boersen_agent portfolio import|buy|sell|show
 python3 -m boersen_agent symbols list|set
 python3 -m boersen_agent backup --dest DIR   # copy agent.db and reports into a new dated folder (see Web view)
+python3 -m boersen_agent history refetch <ISIN or name>      # full re-fetch of one stock or fund (writes agent.db)
+python3 -m boersen_agent history refetch --all               # dry run: lists the stored series it would re-fetch
+python3 -m boersen_agent history refetch --all --apply       # re-fetch every stored provider series (writes agent.db)
 ```
+
+`history refetch` replaces a stored series with a full re-fetch, using the same rules as the daily check
+above. Accepted series (`history accept`) and interest-rate series are never re-fetched. Back up
+`data/agent.db` before `--all --apply`: it calls the provider for every stored series.
 
 ## Web view
 

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .isin import is_valid_isin
-from .marketdata import NO_DATA
+from .marketdata import NO_DATA, RATE_SOURCES
 from .newsletter import name_key
 from .portfolio import holdings
 
@@ -199,6 +199,46 @@ def accept(agent, text: str) -> str:
         agent.store.price_status_accept(series, reason, today)
     write_no_data(agent)
     return matches[0].name
+
+
+def refetch(agent, text: str) -> tuple[str, str]:
+    """Owner command `history refetch <ISIN or name>` (#162): re-fetch one stock's or fund's full history, with the
+    split-check rules of Market.refetch. Only symbols already stored are used: no search, no lookup."""
+    matches = [i for i in tracked_items(agent, lookup=False) if _matches(i, text)]
+    if not matches:
+        raise ValueError(f"no stock or fund with ISIN or name {text!r} on the backfill list, "
+                         "the no-data list or in the portfolio")
+    item = matches[0]
+    if not item.symbol:
+        raise ValueError(f"{item.name} has no market symbol yet, so there is no history to re-fetch")
+    outcome = agent.market.refetch(item.symbol)
+    write_no_data(agent)
+    return item.name, outcome
+
+
+def refetch_all_plan(agent) -> tuple[list[str], list[str]]:
+    """Stored provider price series that `history refetch --all` would re-fetch, and the ones skipped because the
+    owner accepted them. Store reads only: no provider call, no write (#162)."""
+    market, store = agent.market, agent.store
+    prefix = f"{market.provider.name}:"
+    todo, accepted = [], []
+    for series in store.price_series():
+        if not series.startswith(prefix) or series in RATE_SOURCES:
+            continue  # other providers' series, and interest-rate series are never re-fetched (#162)
+        (accepted if store.price_status_accepted(series) else todo).append(series[len(prefix):])
+    return todo, accepted
+
+
+def refetch_all(agent, apply: bool) -> dict:
+    """`history refetch --all` (#162). Without apply it only lists what it would fetch."""
+    todo, accepted = refetch_all_plan(agent)
+    if not apply:
+        return {"dry_run": True, "would_fetch": todo, "accepted": accepted}
+    counts: Counter = Counter()
+    for symbol in todo:
+        counts[agent.market.refetch(symbol)] += 1
+    write_no_data(agent)
+    return {"dry_run": False, "counts": dict(counts), "accepted": accepted}
 
 
 def watchlist_add(store, isin: str, symbol: str, name: str | None, today) -> None:

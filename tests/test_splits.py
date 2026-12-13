@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from boersen_agent.cli import _print_splits, _split_command
 from boersen_agent.portfolio import (holdings, holdings_from, import_csv, parse_ratio, plan_remove_split, plan_split,
                                      record_split, record_trade, sale_problems, valuation)
+from boersen_agent.splits import scan
 from boersen_agent.store import Store
 
 TODAY = date(2026, 12, 13)
@@ -360,6 +361,27 @@ class SplitCommandTests(unittest.TestCase):
     def test_remove_and_dismiss_together_are_refused(self):
         with self.assertRaisesRegex(ValueError, "cannot be used together"):
             _split_command(self.store, self.args(remove=1, dismiss=True, apply=True), TODAY)
+
+
+class ScanWatchlistTests(unittest.TestCase):
+    """The split warning covers every stock in the symbol map, held or not (owner decision on #168)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.tmp.name) / "a.db")
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def test_jump_on_a_symbol_never_held_is_a_finding(self):
+        self.store.set_symbol("DE0000000002", "GAMMA", "Gamma Ltd", "EUR", "user", True)
+        self.store.save_prices("fake:GAMMA", [("2026-01-02", 100.0), ("2026-01-05", 10.0), ("2026-01-06", 10.1)],
+                               "2026-01-06")
+        self.assertEqual(scan(self.store, "fake", TODAY), 1)
+        self.assertEqual([(f["series"], f["symbol"], f["date"], f["ratio"]) for f in self.store.split_findings()],
+                         [("fake:GAMMA", "GAMMA", "2026-01-05", 10.0)])
+        self.assertEqual(self.store.transactions(), [])  # never held: no holding changed
 
 
 if __name__ == "__main__":

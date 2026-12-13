@@ -65,6 +65,14 @@ class RecordRuleTests(TradeTestBase):
                 trades.record(self.store, kind, values, TODAY)
         self.assertEqual(self.store.transactions(), before)
 
+    def test_unknown_kind_is_a_reason_in_the_list_not_an_exception(self):  # #182
+        before = self.store.transactions()
+        for kind in ("foo", "", "BUY", "initial", "split"):
+            with self.subTest(kind=kind):
+                _values, errors = self.entry(kind)  # must not raise
+                self.assertIn("Choose Buy or Sell.", [e.reason for e in errors])
+        self.assertEqual(self.store.transactions(), before)
+
     def test_quantity_must_be_finite_and_positive(self):
         for bad in ("0", "-2", "nan", "inf", "abc", ""):
             with self.subTest(quantity=bad):

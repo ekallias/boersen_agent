@@ -1,6 +1,7 @@
-"""Issue #87: newsletter issues analysed on the same date share one stored analysis. An issue on such a date shows
-the rules values of its own suggestions and no AI text, and an interrupted second run never leaks into the first.
-Synthetic data only: generated portfolio and prices, a fake AI client, no live run and no real database."""
+"""Issue #87 and #179: newsletter issues analysed on the same date each keep their own analysis (#179). An issue shows
+its own text, and an issue on a shared date with no own analysis shows the rules values only (#87). An interrupted
+second run never leaks into the first. Synthetic data only: generated portfolio and prices, a fake AI client, no live
+run and no real database."""
 import json
 import tempfile
 import unittest
@@ -100,6 +101,16 @@ class SharedIssueDateBase(unittest.TestCase):
     def stored_suggestions(self, key: str) -> dict:
         return {row["key"]: row for row in self.read_store().suggestions(SHARED_RUN, f"issue:{key}")}
 
+    def as_old_row(self, key: str) -> None:
+        """Turn this issue's stored analysis into the single per-date row an older version wrote (scope 'issue')."""
+        with self.store.db:
+            self.store.db.execute("UPDATE analyses SET scope='issue' WHERE run_date=? AND scope=?",
+                                  (SHARED_RUN, f"issue:{key}"))
+
+    def drop_analysis(self, key: str) -> None:
+        with self.store.db:
+            self.store.db.execute("DELETE FROM analyses WHERE run_date=? AND scope=?", (SHARED_RUN, f"issue:{key}"))
+
     def clear_runs(self) -> None:
         """Drop the suggestions and analyses of the shared date (generated rows only), for the next subtest."""
         with self.store.db:
@@ -107,13 +118,47 @@ class SharedIssueDateBase(unittest.TestCase):
             self.store.db.execute("DELETE FROM analyses WHERE run_date = ?", (SHARED_RUN,))
             self.store.db.execute("DELETE FROM chart_inputs WHERE run_date = ?", (SHARED_RUN,))
 
+    def write_analysis(self, out: Path, headline: str) -> None:
+        """What a Claude session would write for the issue in this hand-off folder, from its own facts file."""
+        manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+        task = next(t for t in manifest["tasks"] if t["scope"] == "issue")
+        facts = json.loads(Path(task["facts"]).read_text(encoding="utf-8"))
+        calls = [{"key": p["key"], "action": p["rule_engine"]["action"], "confidence": 64, "rationale": "ok",
+                  "rule_agreement": "agrees", "override_reason": ""} for p in facts["portfolio"]["positions"]]
+        Path(task["output"]).write_text(json.dumps({
+            "headline": headline, "summary": "Zweiter Lauf.", "position_calls": calls,
+            "market_view": {"stance": "neutral", "confidence": 50, "reasoning": "r"}}), encoding="utf-8")
+
 
 class SharedDateView(SharedIssueDateBase):
-    """Two issue scopes on one date, both with stored suggestions and a stored analysis."""
+    """Two issue scopes on one date, both with stored suggestions."""
 
-    def test_both_issues_show_rules_values_and_no_analysis_text(self):
+    def test_each_issue_shows_its_own_analysis_on_a_shared_date(self):
         self.run_biweekly(FIRST)
         self.run_biweekly(SECOND, ai=LabelledAI(SECOND_HEADLINE))
+        self.assertEqual(sorted(self.read_store().issue_scopes_on(SHARED_RUN)), [f"issue:{FIRST}", f"issue:{SECOND}"])
+        client = self.client()
+        for key, own, other in ((FIRST, AI_HEADLINE, SECOND_HEADLINE), (SECOND, SECOND_HEADLINE, AI_HEADLINE)):
+            body = client.get(f"/api/issues/{key}").json()
+            stored = self.read_store().issue_analysis(SHARED_RUN, key)
+            self.assertFalse(body["rules_only"])
+            self.assertEqual(body["analysis"]["headline"], own)
+            self.assertEqual(body["model"], stored["model"])
+            self.assertEqual(body["created_at"], stored["created_at"])
+            self.assertEqual(body["run_date"], SHARED_RUN)
+            self.assertNotIn(other, json.dumps(body, ensure_ascii=False))
+            self.assertTrue(body["position_calls"])
+            self.assertTrue(all(r["source"] == "ai" for t in TABLES for r in body[t]))
+            page = client.get(f"/issues/{key}").text
+            self.assertIn(own, page)
+            self.assertNotIn(other, page)
+            self.assertNotIn(NOTICE, page)
+
+    def test_old_row_of_a_shared_date_is_not_shown(self):
+        self.run_biweekly(FIRST)
+        self.run_biweekly(SECOND, ai=LabelledAI(SECOND_HEADLINE))
+        self.as_old_row(FIRST)  # the one per-date row an older version wrote (FIRST's text) ...
+        self.drop_analysis(SECOND)  # ... and SECOND has no analysis of its own
         self.assertEqual(sorted(self.read_store().issue_scopes_on(SHARED_RUN)), [f"issue:{FIRST}", f"issue:{SECOND}"])
         client = self.client()
         for key in (FIRST, SECOND):
@@ -155,6 +200,32 @@ class SharedDateView(SharedIssueDateBase):
             self.assertEqual(body["new_ideas"][0]["source"], "rules")
             self.assertIn(NOTICE, client.get(f"/issues/{key}").text)
 
+    def test_a_second_issue_without_ai_leaves_the_first_issue_its_analysis(self):
+        self.run_biweekly(FIRST)
+        items = [{"key": "name:second-x", "name": "Testwert", "action": "WATCH", "confidence": 55,
+                  "isin": None, "symbol": None, "in_portfolio": False, "newsletter_rec": None}]
+        self.store.save_issue_run(SHARED_RUN, f"issue:{SECOND}", None, "2026-11-05T18:00:00+01:00", items)
+        client = self.client()
+        first = client.get(f"/api/issues/{FIRST}").json()
+        self.assertFalse(first["rules_only"])
+        self.assertEqual(first["analysis"]["headline"], AI_HEADLINE)
+        self.assertNotIn(NOTICE, client.get(f"/issues/{FIRST}").text)
+        second = client.get(f"/api/issues/{SECOND}").json()
+        self.assertTrue(second["rules_only"])
+        self.assertIsNone(second["analysis"])
+        self.assertIn(NOTICE, client.get(f"/issues/{SECOND}").text)
+
+    def test_a_same_issue_run_twice_replaces_only_its_own_analysis(self):
+        self.run_biweekly(SECOND, ai=LabelledAI(SECOND_HEADLINE))
+        self.run_biweekly(FIRST, ai=LabelledAI("Erster Lauf Text"))
+        self.run_biweekly(FIRST, ai=LabelledAI("Erster Lauf, wiederholt"))
+        ro = self.read_store()
+        self.assertEqual(ro.issue_analysis(SHARED_RUN, FIRST)["data"]["headline"], "Erster Lauf, wiederholt")
+        self.assertEqual(ro.issue_analysis(SHARED_RUN, SECOND)["data"]["headline"], SECOND_HEADLINE)
+        scopes = [r[0] for r in self.store.db.execute(
+            "SELECT scope FROM analyses WHERE run_date=? ORDER BY scope", (SHARED_RUN,))]
+        self.assertEqual(scopes, [f"issue:{FIRST}", f"issue:{SECOND}"])
+
     def test_the_three_tables_follow_the_issue_suggestions(self):
         self.run_biweekly(FIRST)
         self.run_biweekly(SECOND)
@@ -193,6 +264,17 @@ class SingleScopeUnchanged(SharedIssueDateBase):
         self.assertNotIn(NOTICE, page)
         self.assertIn(AI_HEADLINE, page)
 
+    def test_old_row_of_a_one_issue_date_is_shown_as_before(self):
+        self.run_biweekly(FIRST)  # the only issue with suggestions on this date
+        self.as_old_row(FIRST)
+        client = self.client()
+        body = client.get(f"/api/issues/{FIRST}").json()
+        self.assertFalse(body["rules_only"])
+        self.assertEqual(body["analysis"]["headline"], AI_HEADLINE)
+        page = client.get(f"/issues/{FIRST}").text
+        self.assertIn(AI_HEADLINE, page)
+        self.assertNotIn(NOTICE, page)
+
 
 class SecurityHistoryParity(SharedIssueDateBase):
     def test_issue_table_and_security_history_give_the_same_call_per_issue_run(self):
@@ -211,6 +293,27 @@ class SecurityHistoryParity(SharedIssueDateBase):
         self.assertGreater(checked, 0)
 
 
+class HandOffRounds(SharedIssueDateBase):
+    """Two hand-off rounds (prepare --issue, then finish) on one date keep both analyses."""
+
+    def test_two_prepare_and_finish_rounds_keep_both_analyses(self):
+        for key, headline in ((FIRST, AI_HEADLINE), (SECOND, SECOND_HEADLINE)):
+            out = self.root / "handoff" / key
+            with mock.patch.dict(marketdata.RATE_SOURCES, rates()):
+                self.agent(None).prepare(out, issue_key=key)
+            self.write_analysis(out, headline)
+            with mock.patch.dict(marketdata.RATE_SOURCES, rates()):
+                self.agent(None).finish(out)
+        client = self.client()
+        ro = self.read_store()
+        self.assertEqual(ro.issue_analysis(SHARED_RUN, FIRST)["data"]["headline"], AI_HEADLINE)
+        self.assertEqual(ro.issue_analysis(SHARED_RUN, SECOND)["data"]["headline"], SECOND_HEADLINE)
+        for key, own in ((FIRST, AI_HEADLINE), (SECOND, SECOND_HEADLINE)):
+            body = client.get(f"/api/issues/{key}").json()
+            self.assertFalse(body["rules_only"])
+            self.assertEqual(body["analysis"]["headline"], own)
+
+
 class InterruptedSecondRun(SharedIssueDateBase):
     """The first issue's run is complete. The second issue's run is stopped by an injected failure between its two
     writes (suggestions, then analysis). Neither the issue page nor security History may show the second run."""
@@ -218,7 +321,7 @@ class InterruptedSecondRun(SharedIssueDateBase):
     def assert_first_issue_unchanged(self):
         client = self.client()
         body = client.get(f"/api/issues/{FIRST}").json()
-        self.assertFalse(body["rules_only"])  # only one issue scope is stored on the date now
+        self.assertFalse(body["rules_only"])  # the first issue keeps its own stored analysis
         self.assertEqual(body["analysis"]["headline"], AI_HEADLINE)
         self.assertNotIn(SECOND_HEADLINE, json.dumps(body, ensure_ascii=False) + client.get(f"/issues/{FIRST}").text)
         self.assertEqual(sorted(self.read_store().issue_scopes_on(SHARED_RUN)), [f"issue:{FIRST}"])
@@ -248,24 +351,13 @@ class InterruptedSecondRun(SharedIssueDateBase):
                 out = self.root / "handoff" / stage
                 with mock.patch.dict(marketdata.RATE_SOURCES, rates()):
                     self.agent(None).prepare(out, issue_key=SECOND)
-                self.write_second_analysis(out)
+                self.write_analysis(out, SECOND_HEADLINE)
                 with mock.patch.object(Store, stage, side_effect=RuntimeError("stopped")), \
                      mock.patch.dict(marketdata.RATE_SOURCES, rates()), \
                      self.assertRaises(RuntimeError):
                     self.agent(None).finish(out)
                 self.assert_first_issue_unchanged()
                 self.clear_runs()
-
-    def write_second_analysis(self, out: Path) -> None:
-        """What a Claude session would write for the second issue, from its own facts file."""
-        manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
-        task = next(t for t in manifest["tasks"] if t["scope"] == "issue")
-        facts = json.loads(Path(task["facts"]).read_text(encoding="utf-8"))
-        calls = [{"key": p["key"], "action": p["rule_engine"]["action"], "confidence": 64, "rationale": "ok",
-                  "rule_agreement": "agrees", "override_reason": ""} for p in facts["portfolio"]["positions"]]
-        Path(task["output"]).write_text(json.dumps({
-            "headline": SECOND_HEADLINE, "summary": "Zweiter Lauf.", "position_calls": calls,
-            "market_view": {"stance": "neutral", "confidence": 50, "reasoning": "r"}}), encoding="utf-8")
 
 
 if __name__ == "__main__":

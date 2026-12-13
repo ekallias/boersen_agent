@@ -15,7 +15,7 @@ from ..backfill import is_isin
 from ..newsletter import name_key
 from ..portfolio import open_findings
 from ..splits import warning_text
-from ..store import SCHEMA
+from ..store import SCHEMA, issue_analysis_of
 from ..symbols import stored_symbol
 
 # A stock whose stored history starts this many days after Market.start is not flagged: a provider's first day is
@@ -105,6 +105,16 @@ class ReadOnlyStore:
         return _decode(self._one("SELECT run_date, scope, model, data, created_at FROM analyses "
                                  "WHERE run_date=? AND scope=?", (run_date, scope)))
 
+    def issue_analysis(self, run_date: str, issue_key: str) -> dict | None:
+        """The analysis an issue shows on a date: its own row, else the old row on a one-issue date (#179)."""
+        return issue_analysis_of(self, run_date, issue_key)
+
+    def issue_analysis_time_on(self, run_date: str) -> str | None:
+        """The newest analysis time of any issue on this date (the sort time of a shared-date issue, #179)."""
+        r = self._one("SELECT MAX(created_at) AS at FROM analyses WHERE run_date=? AND scope LIKE 'issue%'",
+                      (run_date,))
+        return r["at"] if r else None
+
     def analysis_runs(self, scope: str) -> list[dict]:
         return [_decode(r) for r in self._rows(
             "SELECT run_date, scope, model, data, created_at FROM analyses WHERE scope=? "
@@ -124,7 +134,7 @@ class ReadOnlyStore:
         return out
 
     def issue_scopes_on(self, run_date: str) -> list[str]:
-        """The issue scopes that have suggestions on this date. Their analyses share one stored row per date."""
+        """The issue scopes that have suggestions on this date (a shared date has two or more)."""
         return [r["scope"] for r in self._rows(
             "SELECT DISTINCT scope FROM suggestions WHERE run_date=? AND scope LIKE 'issue:%'", (run_date,))]
 

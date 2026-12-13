@@ -169,8 +169,8 @@ def seed_long_text(root):
                                   "rationale": "Pick mit einem langen Satz. Noch ein Satz über den Kurs.",
                                   "verdict": "questionable"}],
         }
-        store.save_analysis(ws.ISSUE_RUN, "issue", SimpleNamespace(model="test-model", data=issue, usage={}),
-                            "2026-05-30T09:00:00+02:00")
+        store.save_analysis(ws.ISSUE_RUN, f"issue:{ws.ISSUE_KEY}",
+                            SimpleNamespace(model="test-model", data=issue, usage={}), "2026-05-30T09:00:00+02:00")
         record_trade(store, "buy", 4, 20, "EUR", date(2026, 11, 5), isin=LONG_ISIN, symbol=None,
                      name=f"{LONG_WORD} Donaudampfschifffahrt AG", when="2026-10-01")
         record_trade(store, "buy", 10, 5, "EUR", date(2026, 11, 5), isin=STOCK_ISIN, symbol="BSP.DE",

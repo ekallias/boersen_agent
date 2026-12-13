@@ -106,6 +106,18 @@ CREATE TABLE IF NOT EXISTS split_findings (        -- suspected unrecorded split
 """
 
 
+def issue_analysis_of(store, run_date: str, issue_key: str) -> dict | None:
+    """The AI analysis an issue shows on a date (#179). Its own row (scope `issue:<key>`) when it has one. Otherwise
+    the old single-issue row (scope `issue`), but only when this issue is the one issue with suggestions on that
+    date; on a shared date with no own row there is none. Works for Store and ReadOnlyStore."""
+    own = store.analysis(run_date, f"issue:{issue_key}")
+    if own is not None:
+        return own
+    if store.issue_scopes_on(run_date) == [f"issue:{issue_key}"]:
+        return store.analysis(run_date, "issue")
+    return None
+
+
 class Store:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -116,7 +128,22 @@ class Store:
         if "asset" not in cols:  # databases created before v0.1.1
             self.db.execute("ALTER TABLE transactions ADD COLUMN asset TEXT NOT NULL DEFAULT 'stock'")
             self.db.commit()
+        self._copy_old_issue_analyses()
         self._batching = False
+
+    def _copy_old_issue_analyses(self) -> None:
+        """Copy each old single-issue analysis (scope `issue`, one per date) to its issue's own row (#179).
+
+        Only for a date with exactly one issue that has suggestions. INSERT OR IGNORE: an own row is never
+        overwritten and the copy adds nothing on the next opening. No old row is changed or deleted. Runs when the
+        database is opened for writing; the read-only web view cannot copy, so it uses issue_analysis_of's fallback."""
+        self.db.execute(
+            "INSERT OR IGNORE INTO analyses (run_date, scope, model, data, usage, created_at) "
+            "SELECT a.run_date, s.scope, a.model, a.data, a.usage, a.created_at FROM analyses a "
+            "JOIN (SELECT run_date, MIN(scope) AS scope FROM suggestions WHERE scope LIKE 'issue:%' "
+            "GROUP BY run_date HAVING COUNT(DISTINCT scope) = 1) s ON s.run_date = a.run_date "
+            "WHERE a.scope = 'issue'")
+        self.db.commit()
 
     @classmethod
     def open_existing(cls, path: Path, timeout: float = 2.0) -> "Store":
@@ -428,12 +455,12 @@ class Store:
 
     def save_issue_run(self, run_date: str, scope: str, analysis, created_at: str, items: list[dict]) -> None:
         """One issue run's suggestions and its AI analysis (None when the run has none), in one transaction
-        (issue #87). The analysis is stored under the "issue" scope, one per date, as analyses always were.
-        A run stopped part-way leaves neither, so no other issue on the date can pick up a half-written analysis."""
+        (issue #87). The analysis is stored under the issue's own scope, `issue:<key>` (#179), so an issue run replaces
+        only its own row. A run stopped part-way leaves neither, so no other issue can pick up a half-written one."""
         with self.db:
             self._write_suggestions(run_date, scope, items)
             if analysis is not None:
-                self._write_analysis(run_date, "issue", analysis, created_at)
+                self._write_analysis(run_date, scope, analysis, created_at)
 
     def previous_suggestions(self, scope: str, before: str) -> dict[str, dict]:
         r = self.db.execute("SELECT MAX(run_date) FROM suggestions WHERE scope=? AND run_date < ?",
@@ -452,7 +479,7 @@ class Store:
         return self.db.execute("SELECT MAX(run_date) FROM suggestions WHERE scope=?", (scope,)).fetchone()[0]
 
     def issue_scopes_on(self, run_date: str) -> list[str]:
-        """The issue scopes that have suggestions on this date. Their analyses share one stored row per date (#87)."""
+        """The issue scopes that have suggestions on this date (a shared date has two or more)."""
         return [r[0] for r in self.db.execute(
             "SELECT DISTINCT scope FROM suggestions WHERE run_date=? AND scope LIKE 'issue:%'", (run_date,))]
 
@@ -460,6 +487,10 @@ class Store:
         r = self.db.execute("SELECT model, data, created_at FROM analyses WHERE run_date=? AND scope=?",
                             (run_date, scope)).fetchone()
         return None if r is None else {"model": r[0], "data": json.loads(r[1]), "created_at": r[2]}
+
+    def issue_analysis(self, run_date: str, issue_key: str) -> dict | None:
+        """The analysis an issue shows on a date (see issue_analysis_of, #179)."""
+        return issue_analysis_of(self, run_date, issue_key)
 
     def snapshot_rows(self, date: str) -> list[dict]:
         r = self.db.execute("SELECT detail FROM snapshots WHERE date=?", (date,)).fetchone()

@@ -42,8 +42,8 @@ class BrokerNameTests(ApiTestCase):
                  "new_ideas": [],
                  "newsletter_picks": [{"key": PICK_KEY, "name": BROKER, "action": "SELL", "confidence": 60,
                                        "rationale": "Testpick-Begründung", "verdict": "confirmed"}]}
-        store.save_analysis(ws.ISSUE_RUN, "issue", SimpleNamespace(model="test-model", data=issue, usage={}),
-                            "2026-05-30T09:00:00+02:00")
+        store.save_analysis(ws.ISSUE_RUN, f"issue:{ws.ISSUE_KEY}",
+                            SimpleNamespace(model="test-model", data=issue, usage={}), "2026-05-30T09:00:00+02:00")
         store.save_suggestions(ws.ISSUE_RUN, f"issue:{ws.ISSUE_KEY}", [
             {"key": PICK_KEY, "name": BROKER, "action": "SELL", "confidence": 60, "isin": None, "symbol": None}])
         store.close()

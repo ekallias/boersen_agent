@@ -180,7 +180,7 @@ def _issue_ideas(store: Store) -> None:
         "newsletter_picks": [{"key": "name:testpick", "name": "Testpick", "action": "SELL", "confidence": 60,
                               "rationale": "Testpick-Begründung", "verdict": "confirmed"}],
     }
-    store.save_analysis(ws.ISSUE_RUN, "issue", SimpleNamespace(model="test-model", data=data, usage={}),
+    store.save_analysis(ws.ISSUE_RUN, f"issue:{ws.ISSUE_KEY}", SimpleNamespace(model="test-model", data=data, usage={}),
                         "2026-05-30T09:00:00+02:00")
     items = [{"key": c["isin"], "name": c["name"], "action": "WATCH", "confidence": 55, "isin": c["isin"],
               "symbol": c["symbol"]} for c in CASES]

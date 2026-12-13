@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from boersen_agent import i18n
 from boersen_agent.agent import Agent
 from boersen_agent.newsletter import name_key
+from boersen_agent.store import Store
 from boersen_agent.symbols import stored_symbol
 from boersen_agent.web import pages
 from boersen_agent.web.store_ro import HISTORY_START_TOLERANCE_DAYS, SHORT_HISTORY, PriceFlags, ReadOnlyStore
@@ -308,6 +309,17 @@ class SplitWarningFlagTests(unittest.TestCase):
     def test_dismissed_finding_is_not_shown(self):
         c = self.finding("D", dismissed=self.day)
         self.assertIsNone(self.flags().reason(c["name"], c["isin"]))
+
+    def test_symbol_only_holding_shows_its_warning(self):
+        # a holding recorded by symbol only: no ISIN, no symbol-map row, so the finding is under its trade symbol (#168)
+        store = Store(self.path)
+        store.add_transaction(date=self.day, kind="buy", isin=None, symbol="ZETA", name="Zeta Only",
+                              quantity=5, price=20, currency="EUR", asset="stock")
+        store.close()
+        self.write("INSERT INTO split_findings (series, isin, symbol, name, date, ratio, source, found)"
+                   " VALUES (?,?,?,?,?,?,?,?)",
+                   (f"{pfs.PROVIDER}:ZETA", None, "ZETA", "Zeta Only", self.day, 10.0, "jump", self.day))
+        self.assertIn("10:1", self.flags().reason("Zeta Only", None))
 
     def test_web_connection_reads_findings_and_writes_nothing(self):
         c = self.finding("D")

@@ -145,10 +145,26 @@ class SplitTests(unittest.TestCase):
 
     def test_bad_or_future_dates_are_refused(self):
         self.buy("2026-01-05", 10, 50)
-        for bad in ["2026-02-30", "02/02/2026", "", "2026-12-14"]:
+        for bad in ["2026-02-30", "02/02/2026", "", "2026-12-14", "20260202", "2026-W06-1"]:
             with self.assertRaises(ValueError, msg=bad):
                 plan_split(self.store, isin=ISIN, ratio="10:1", when=bad, today=TODAY)
         self.assertEqual(self.store.splits(), [])
+
+    def test_duplicate_is_refused_when_typed_with_the_other_identifier(self):
+        # the split was recorded by ISIN; the same split typed by symbol is the same security (#168 blocking 4)
+        self.buy("2026-01-05", 10, 50)
+        self.split("10:1", "2026-02-02", isin=ISIN, symbol=None)
+        with self.assertRaisesRegex(ValueError, "already recorded"):
+            plan_split(self.store, symbol="ALPHA", ratio="2:1", when="2026-02-02", today=TODAY)
+        self.assertEqual(len(self.store.splits()), 1)
+
+    def test_symbol_typed_split_finds_an_isin_holding_through_the_symbol_map(self):
+        self.store.add_transaction(date="2026-01-05", kind="buy", isin=ISIN, symbol=None, name="Alpha Corp",
+                                   quantity=10, price=50, currency="EUR", asset="stock")
+        self.store.set_symbol(ISIN, "ALPHA", "Alpha Corp", "EUR", "user", True)
+        self.split("10:1", "2026-02-02", isin=None, symbol="ALPHA")
+        self.assertAlmostEqual(self.held().quantity, 100)
+        self.assertEqual(self.store.splits()[0]["isin"], ISIN)  # stored with the holding's own ISIN
 
     def test_not_held_the_day_before_is_refused(self):
         self.buy("2026-02-02", 10, 50)  # bought on the split day itself
@@ -295,6 +311,16 @@ class SplitCommandTests(unittest.TestCase):
     def test_dismiss_needs_a_suspected_split(self):
         with self.assertRaisesRegex(ValueError, "no open suspected split"):
             _split_command(self.store, self.args(dismiss=True, apply=True), TODAY)
+
+    def test_other_date_forms_are_refused_and_nothing_written(self):
+        for bad in ["20260202", "2026-W06-1"]:
+            with self.assertRaises(ValueError, msg=bad):
+                _split_command(self.store, self.args(date=bad, apply=True), TODAY)
+        self.assertEqual(self.store.splits(), [])
+
+    def test_remove_and_dismiss_together_are_refused(self):
+        with self.assertRaisesRegex(ValueError, "cannot be used together"):
+            _split_command(self.store, self.args(remove=1, dismiss=True, apply=True), TODAY)
 
 
 if __name__ == "__main__":

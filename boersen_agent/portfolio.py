@@ -20,6 +20,7 @@ import csv
 import re
 from dataclasses import dataclass
 from datetime import date, timedelta
+from fractions import Fraction
 from pathlib import Path
 
 REQUIRED = {"quantity", "currency"}
@@ -241,8 +242,18 @@ def parse_ratio(text: str | None) -> tuple[float, float]:
 
 
 def ratio_text(factor: float) -> str:
-    """Share-count factor (new per old) as text: 10.0 -> '10:1', 0.1 -> '1:10'."""
-    return f"{round(factor)}:1" if factor >= 1 else f"1:{round(1 / factor)}"
+    """Share-count factor (new per old) as text: 10 -> '10:1', 0.1 -> '1:10', 1.5 -> '3:2'. A value within 1% of a
+    whole number reads as that number; anything else reads as the nearest simple fraction (#168)."""
+    if factor >= 1:
+        whole = round(factor)
+        if whole >= 2 and abs(factor - whole) / whole <= 0.01:
+            return f"{whole}:1"
+    else:
+        whole = round(1 / factor)
+        if whole >= 2 and abs(1 / factor - whole) / whole <= 0.01:
+            return f"1:{whole}"
+    frac = Fraction(factor).limit_denominator(20)
+    return f"{frac.numerator}:{frac.denominator}"
 
 
 def _security(isin: str | None, symbol: str | None) -> dict:
@@ -260,10 +271,28 @@ def _find(holdings_list: list[Holding], sec: dict) -> Holding | None:
 
 
 def _day(text: str) -> date:
+    """A real date written YYYY-MM-DD. Other forms (20260202, 2026-W06-1) are refused (#168)."""
+    message = "date must be a real date written YYYY-MM-DD, e.g. 2026-02-02"
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text or ""):
+        raise ValueError(message)
     try:
         return date.fromisoformat(text)
-    except (TypeError, ValueError):
-        raise ValueError("date must be a real date, YYYY-MM-DD") from None
+    except ValueError:
+        raise ValueError(message) from None
+
+
+def _complete_identity(store, sec: dict) -> dict:
+    """Fills the missing ISIN or symbol from the symbol map, so `--symbol` finds a holding stored by ISIN (#168)."""
+    out = dict(sec)
+    if out["isin"] and not out["symbol"]:
+        r = store.db.execute("SELECT symbol FROM symbols WHERE isin=? ORDER BY verified DESC LIMIT 1",
+                             (out["isin"],)).fetchone()
+        out["symbol"] = r[0] if r else None
+    elif out["symbol"] and not out["isin"]:
+        r = store.db.execute("SELECT isin FROM symbols WHERE symbol=? ORDER BY verified DESC LIMIT 1",
+                             (out["symbol"],)).fetchone()
+        out["isin"] = r[0] if r else None
+    return out
 
 
 def _lots(rows, sec: dict) -> list[dict]:
@@ -288,14 +317,16 @@ def plan_split(store, *, isin: str | None = None, symbol: str | None = None, rat
     if (sec["symbol"] or "").upper() == "CASH" or (sec["isin"] or "").upper().startswith("CASH:"):
         raise ValueError("cash and bonds cannot be split")
     rows, splits = store.transactions(), store.splits()
-    if any(s["date"] == when and _same_identity(s, sec) for s in splits):
-        raise ValueError(f"a split of this security on {when} is already recorded")
     earlier = holdings_from([t for t in rows if t["date"] < when], [s for s in splits if s["date"] < when])
-    held = _find(earlier, sec)
+    held = _find(earlier, _complete_identity(store, sec))
     if held is None:
         raise ValueError(f"not held on {(day - timedelta(days=1)).isoformat()}: a split needs a holding the day before")
     if held.is_cash or held.asset == "bond":
         raise ValueError("cash and bonds cannot be split")
+    # The held position's own ISIN and symbol, so the same split typed either way is one security (#168).
+    sec = {"isin": held.isin or sec["isin"], "symbol": held.symbol or sec["symbol"]}
+    if any(s["date"] == when and _same_identity(s, sec) for s in splits):
+        raise ValueError(f"a split of this security on {when} is already recorded")
     entry = {"isin": sec["isin"], "symbol": sec["symbol"], "name": held.name, "ratio_new": new, "ratio_old": old,
              "date": when}
     after_splits = splits + [entry]
@@ -338,7 +369,7 @@ def plan_dismiss(store, *, isin: str | None, symbol: str | None, when: str) -> d
                if f["date"] == when and not f["dismissed"] and _same_identity(f, sec)]
     if not matches:
         raise ValueError(f"no open suspected split for this security on {when}")
-    return {"finding": matches[0]}
+    return {"finding": matches[0], "findings": matches}
 
 
 def open_findings(findings: list[dict], splits: list[dict]) -> list[dict]:

@@ -341,7 +341,16 @@ class Store:
             return cur.lastrowid
 
     def splits(self) -> list[dict]:
-        return [dict(r) for r in self.db.execute("SELECT * FROM splits ORDER BY date, id")]
+        return self._rows_or_empty("SELECT * FROM splits ORDER BY date, id")
+
+    def _rows_or_empty(self, sql: str) -> list[dict]:
+        """Rows of a split table; [] when an older agent.db has no such table yet, so a web save still works (#168)."""
+        try:
+            return [dict(r) for r in self.db.execute(sql)]
+        except sqlite3.OperationalError as e:
+            if "no such table" in str(e):
+                return []
+            raise
 
     def split(self, split_id: int) -> dict | None:
         r = self.db.execute("SELECT * FROM splits WHERE id=?", (split_id,)).fetchone()
@@ -361,7 +370,7 @@ class Store:
             return cur.rowcount == 1
 
     def split_findings(self) -> list[dict]:
-        return [dict(r) for r in self.db.execute("SELECT * FROM split_findings ORDER BY date, id")]
+        return self._rows_or_empty("SELECT * FROM split_findings ORDER BY date, id")
 
     def split_finding(self, finding_id: int) -> dict | None:
         r = self.db.execute("SELECT * FROM split_findings WHERE id=?", (finding_id,)).fetchone()

@@ -17,7 +17,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from .. import i18n, trades
-from ..portfolio import holdings_from, ratio_text, same_security
+from ..portfolio import holdings_from, same_security
 from ..store import Store
 from . import auth, pages
 from .store_ro import ReadOnlyStore

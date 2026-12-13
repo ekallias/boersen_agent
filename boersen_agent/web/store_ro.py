@@ -285,6 +285,16 @@ class PriceFlags:
         return (f"{self.provider}:{symbol}" if symbol
                 else f"nosymbol:{isin or 'name:' + name_key(name or '')}")
 
+    def _split_series(self, name: str | None, isin: str | None) -> set[str]:
+        """Series a suspected split may be stored under: the stored symbol mapping, plus the symbol of a holding
+        recorded by symbol only (no symbol-map row, so the mapping above does not know it; #168)."""
+        out = {self.series(name, isin)}
+        if self.store.has_table("transactions") and name:
+            for r in self.store._rows("SELECT DISTINCT symbol FROM transactions WHERE symbol IS NOT NULL"
+                                      " AND (name = ? OR (? IS NOT NULL AND isin = ?))", (name, isin, isin)):
+                out.add(f"{self.provider}:{r['symbol']}")
+        return out
+
     def reason(self, name: str | None, isin: str | None = None) -> str | None:
         """The reason this stock's price data is unreliable, or None. isin may be any key: only an ISIN is used.
         A suspected unrecorded split (#168) comes first: it is the most likely cause of a price jump."""
@@ -293,9 +303,9 @@ class PriceFlags:
         if self._open_splits is None:
             self._open_splits = open_findings(self.store.split_findings(), self.store.split_records())
         if self._open_splits:
-            series = self.series(name, isin)
+            series = self._split_series(name, isin)
             for finding in self._open_splits:
-                if finding["series"] == series:
+                if finding["series"] in series:
                     return warning_text(finding)
         if not self.enabled:
             return None

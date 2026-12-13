@@ -139,7 +139,8 @@ python3 -m boersen_agent portfolio split --isin DE0007164600 --date 2026-11-03 -
 ```
 
 - `--ratio new:old`: `10:1` gives ten new shares for each old one, `1:10` is a reverse split.
-- `--date` is the first trading day on the new share count. Trades before it are adjusted; trades on it are not.
+- `--date` is the first trading day on the new share count, written `YYYY-MM-DD` (`20260202` is refused). Trades before
+  it are adjusted; trades on it are not. A split typed by ISIN or by symbol is the same security as the holding.
 - A split needs a holding the day before; cash and bonds cannot be split. A sale that the adjusted holding would not
   cover is refused, and nothing is written.
 - **Suspected splits:** the daily run flags a price jump that looks like a split, and a re-fetch that changes old

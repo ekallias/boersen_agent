@@ -351,6 +351,25 @@ class SplitWebTests(TradeWebBase):
         self.assertEqual(len(self.rows()), 1)
 
 
+class OlderDatabaseWebTests(TradeWebBase):
+    """An agent.db from before the split tables (#168): a trade can still be reviewed and saved."""
+
+    def setUp(self):
+        super().setUp()
+        db = sqlite3.connect(self.db)
+        try:
+            db.execute("DROP TABLE splits")
+            db.execute("DROP TABLE split_findings")
+            db.commit()
+        finally:
+            db.close()
+
+    def test_trade_is_saved_without_the_split_tables(self):
+        token = self.token_from(self.review(NEW_BUY))
+        self.assertEqual(self.save(token).headers["location"], "/trades?notice=recorded")
+        self.assertEqual(len(self.rows()), 2)
+
+
 class TradeContractTests(unittest.TestCase):
     def test_documented_trade_routes_are_the_only_trade_writes(self):
         from pathlib import Path

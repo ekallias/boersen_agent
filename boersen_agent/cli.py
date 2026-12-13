@@ -44,6 +44,8 @@ def _split_preview(plan: dict, title: str) -> list[str]:
 
 def _split_command(store, args, today) -> list[str]:
     """`portfolio split`: a dry run unless --apply. Refusals raise ValueError (the message is shown as the error)."""
+    if args.remove is not None and args.dismiss:
+        raise ValueError("--remove and --dismiss cannot be used together")
     if args.remove is not None:
         plan = plan_remove_split(store, args.remove)
         lines = _split_preview(plan, f"Remove split #{args.remove}")
@@ -52,11 +54,13 @@ def _split_command(store, args, today) -> list[str]:
         store.remove_split(args.remove)
         return lines + ["Removed."]
     if args.dismiss:
-        f = plan_dismiss(store, isin=args.isin, symbol=args.symbol, when=args.date or "")["finding"]
-        lines = [f"Suspected split of {f.get('name') or f['symbol']} on {f['date']}, about {ratio_text(f['ratio'])}"]
+        found = plan_dismiss(store, isin=args.isin, symbol=args.symbol, when=args.date or "")["findings"]
+        lines = [f"Suspected split of {f.get('name') or f['symbol']} on {f['date']}, about {ratio_text(f['ratio'])}"
+                 for f in found]
         if not args.apply:
             return lines + ["Dry run: add --apply to hide this suspected split."]
-        store.dismiss_split_finding(f["id"], today.isoformat())
+        for f in found:
+            store.dismiss_split_finding(f["id"], today.isoformat())
         return lines + ["Hidden. Nothing else changed."]
     plan = plan_split(store, isin=args.isin, symbol=args.symbol, ratio=args.ratio or "", when=args.date or "",
                       today=today)
@@ -77,7 +81,9 @@ def _print_splits(store) -> None:
     if shown:
         print("Suspected unrecorded splits (record with `portfolio split`, or hide with `portfolio split --dismiss`):")
         for f in shown:
-            print(f"  {f['date']}  about {ratio_text(f['ratio'])}  {f.get('name') or f['symbol']}")
+            isin = f"  ISIN {f['isin']}" if f.get("isin") else ""
+            print(f"  {f['date']}  about {ratio_text(f['ratio'])}  {f.get('name') or f['symbol']}"
+                  f"  (symbol {f['symbol']}{isin})")
 
 
 def build(args):

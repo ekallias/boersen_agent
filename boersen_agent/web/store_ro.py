@@ -233,8 +233,19 @@ class ReadOnlyStore:
         return {r["series"]: r["reason"] for r in self._rows("SELECT series, reason FROM price_status")}
 
     def first_price_date(self, series: str) -> str | None:
+        if not self.has_table("prices"):
+            return None
         r = self._one("SELECT MIN(date) AS d FROM prices WHERE series=?", (series,))
         return r["d"] if r else None
+
+    def price_closes(self, series: str) -> list[tuple[str, float]]:
+        """Every stored close of a series as (date, close), oldest first (#160). Read-only. [] when the table is missing
+        (an older agent.db)."""
+        if not self.has_table("prices"):
+            return []
+        return [(r["date"], r["close"]) for r in
+                self._rows("SELECT date, close FROM prices WHERE series=? AND close IS NOT NULL ORDER BY date",
+                           (series,))]
 
 
 class PriceFlags:
@@ -253,16 +264,23 @@ class PriceFlags:
         self.enabled = store.has_table("price_status")
         self._reasons: dict[str, str] | None = None
 
+    def series(self, name: str | None, isin: str | None = None) -> str:
+        """The stored price series of this stock (#160): 'provider:SYMBOL', else 'nosymbol:...'. isin may be any key:
+        only an ISIN is used."""
+        isin = isin if isin and is_isin(isin) else None
+        symbol = None
+        if self.store.has_table("symbols") and self.store.has_table("name_symbols"):  # an older agent.db may lack them
+            symbol, _ = stored_symbol(self.store.db, isin, name)
+        return (f"{self.provider}:{symbol}" if symbol
+                else f"nosymbol:{isin or 'name:' + name_key(name or '')}")
+
     def reason(self, name: str | None, isin: str | None = None) -> str | None:
         """The reason this stock's price data is unreliable, or None. isin may be any key: only an ISIN is used."""
         if not self.enabled or not (name or isin):
             return None
         if self._reasons is None:
             self._reasons = self.store.price_status_reasons()
-        isin = isin if isin and is_isin(isin) else None
-        symbol, _ = stored_symbol(self.store.db, isin, name)
-        series = (f"{self.provider}:{symbol}" if symbol
-                  else f"nosymbol:{isin or 'name:' + name_key(name or '')}")
+        series = self.series(name, isin)
         if self._reasons.get(series):
             return self._reasons[series]
         first = self.store.first_price_date(series)

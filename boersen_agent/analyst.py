@@ -333,8 +333,8 @@ def validate(data: dict, facts: dict) -> tuple[dict, list[str]]:
     allowed = {"position_calls": pos, "newsletter_picks": picks, "new_ideas": cands}
 
     def clamp(v):
-        try:
-            return max(0, min(100, int(v)))
+        try:  # a numeric string such as "64.5" is a number too (#172), not a 0
+            return max(0, min(100, int(float(v))))
         except (TypeError, ValueError, OverflowError):
             return 0
 

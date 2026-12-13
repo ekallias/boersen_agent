@@ -467,8 +467,9 @@ class Agent:
 
     def biweekly(self, issue_key: str | None = None, pdf: Path | None = None, precomputed=None,
                  after_render=None) -> Path:
-        """after_render (hand-off finish, #172) is called with the store write, once the PDF exists; it runs the write
-        (so a caller can see a failed write) and is the only place the write happens when given."""
+        """after_render (hand-off finish, #172) gets the store write once the PDF exists, and runs it: a failed write
+        then stops this report, and the caller sees the error. Without it the write happens before the report, as it
+        always did (#87), so the run and API paths keep their order."""
         ctx = self.context(issue_key, with_candidates=True, newsletter_scope=True)
         if not ctx.issue:
             raise RuntimeError("no newsletter ingested yet")
@@ -482,6 +483,14 @@ class Agent:
         figs["idea_series"] = self._idea_series(ctx, analysis)
         self._save_chart_inputs(self.today.isoformat(), "issue:" + key, ctx, figs=figs)
         ctx.notes = list(dict.fromkeys(ctx.notes + self.notes))
+
+        def store_run() -> None:
+            # Suggestions and the analysis go in one transaction (issue #87).
+            self.store.save_issue_run(self.today.isoformat(), "issue:" + key, analysis,
+                                      self.now.isoformat(timespec="seconds"), [s.as_dict() for s in ctx.suggestions])
+
+        if after_render is None:
+            store_run()
         self.cfg.reports_dir.mkdir(parents=True, exist_ok=True)
         if self.cfg.keep_markdown:
             (self.cfg.reports_dir / f"{key}_newsletter-report.md").write_text(
@@ -489,13 +498,8 @@ class Agent:
         figs["conclusion"] = self._conclusion(key)
         out = weekly.render_issue(ctx, analysis, err, self.now, changes, figs, ctx.notes, pdfreport.DISCLAIMER,
                                   self.cfg.reports_dir / f"{key}_newsletter-report.pdf")
-        def store_run() -> None:
-            # Suggestions and the analysis go in one transaction (issue #87), stored once the PDF exists, so a failed
-            # render leaves neither (#172). Before the upload, so a failed upload or e-mail keeps them.
-            self.store.save_issue_run(self.today.isoformat(), "issue:" + key, analysis,
-                                      self.now.isoformat(timespec="seconds"), [s.as_dict() for s in ctx.suggestions])
-
-        (after_render or (lambda write: write()))(store_run)
+        if after_render is not None:
+            after_render(store_run)  # after the PDF, before the upload, so a failed upload keeps the analysis (#172)
         self._publish(out, f"Börsen-Agent Bericht Ausgabe {key}")
         return out
 
@@ -618,11 +622,12 @@ class Agent:
         from .analyst import complete_calls
         manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
         reports, problems, failed, done = [], [], [], {}
-        store_failed: list[Exception] = []
+        store_failed: list[Exception] = []  # the store error of the task being run, if its write failed
+        store_errors: list[Exception] = []  # kept until the other tasks have run, then raised (#172)
 
         def store_guard(write) -> None:
-            """Runs a store write for a report that has its PDF. A failed write stops the run, as before (#87), so it
-            is re-raised and not counted as a failed report."""
+            """Runs a store write for a report that has its PDF. A failed write is recorded and re-raised, so the
+            task stops here and the other tasks still run."""
             try:
                 write()
             except Exception as e:
@@ -631,6 +636,7 @@ class Agent:
 
         for t in manifest["tasks"]:
             scope = t["scope"]
+            store_failed.clear()
             try:
                 facts = json.loads(Path(t["facts"]).read_text(encoding="utf-8"))
                 analysis, problem = self._handoff_analysis(t, facts, model)
@@ -640,15 +646,19 @@ class Agent:
                     path = self.biweekly(t["issue"], precomputed=(analysis, problem), after_render=store_guard)
                 else:
                     path = self.daily(precomputed=(analysis, problem), after_render=store_guard)
-            except Exception as e:  # noqa: BLE001 - one task's report failing must not stop the other tasks (#172)
-                if store_failed:
-                    raise
+            except Exception as e:  # noqa: BLE001 - one task's failure must not stop the other tasks (#172)
                 failed.append(scope)
-                problems.append(f"{scope}: report not written: {type(e).__name__}: {e}")
+                if store_failed:  # the report's PDF was written; only its store write failed (#87)
+                    store_errors.append(store_failed[0])
+                    problems.append(f"{scope}: analysis not stored: {type(e).__name__}: {e}")
+                else:
+                    problems.append(f"{scope}: report not written: {type(e).__name__}: {e}")
                 continue
             reports.append(str(path))
             if analysis is not None:
                 done[scope] = analysis.data
+        if store_errors:  # raised after the other tasks ran, so the run still stops with an error
+            raise store_errors[0]
         last = done.get("daily") or done.get("issue") or {}
         return {"reports": reports, "problems": problems, "failed": failed, "headline": last.get("headline"),
                 "alerts": [f"{c['key']}: {c['action']} ({c['confidence']})" for c in complete_calls(last)
@@ -665,6 +675,8 @@ class Agent:
             raw = json.loads(outp.read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
             return None, f"analysis file invalid: {e}"
+        if isinstance(raw, dict):  # a null section counts as absent, so the report never gets None for a list (#172)
+            raw = {k: v for k, v in raw.items() if v is not None}
         problems = check(raw)
         if problems:
             return None, "analysis not used, the report is rules-only: " + "; ".join(problems)

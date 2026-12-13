@@ -859,6 +859,47 @@ class HandoffChecks(AgentFixture):
         self.assertIn("report not written for: issue", err.getvalue())
         self.assertEqual(self.analysis_scopes(), ["daily"])
 
+    def test_finish_null_sections_are_absent_not_a_crash(self):
+        out = self.prepare_handoff()
+        self.write("issue", good_daily(position_calls=self.calls("issue"), market_news=None, risks=None,
+                                       questions_for_user=None, newsletter_picks=None, new_ideas=None,
+                                       newsletter_summary=None, company_profiles=None))
+        self.write("daily", good_daily(position_calls=self.calls("daily"), market_news=None,
+                                       newsletter_picks=None, new_ideas=None))
+        res = self.finish(out)
+        self.assertEqual(res["problems"], [])
+        self.assertEqual(len(res["reports"]), 2)
+        self.assertEqual(res["headline"], "Session headline")
+        self.assertIn("Session headline", self.daily_md())
+        self.assertEqual(self.analysis_scopes(), ["daily", "issue"])
+
+    def test_finish_store_failure_in_issue_still_writes_the_daily_report(self):
+        out = self.prepare_handoff()
+        self.write("issue", good_daily(position_calls=self.calls("issue")))
+        self.write("daily", good_daily(position_calls=self.calls("daily")))
+        real_write = Store._write_suggestions
+
+        def fail_only_the_issue(run_date, scope, items):  # the daily task writes suggestions too, and must not fail
+            if scope.startswith("issue:"):
+                raise RuntimeError("stopped")
+            return real_write(self.store, run_date, scope, items)
+
+        with mock.patch.object(Store, "_write_suggestions", side_effect=fail_only_the_issue), \
+             self.assertRaises(RuntimeError):
+            self.finish(out)
+        self.assertTrue((self.cfg.reports_dir / "2026-11-05_daily-brief.pdf").exists())
+        self.assertEqual(self.analysis_scopes(), ["daily"])  # the issue's write was rolled back
+        self.assertEqual(self.stored("daily")["headline"], "Session headline")
+
+    def test_finish_numeric_string_confidence_keeps_its_value(self):
+        out = self.prepare_handoff()
+        calls = self.calls("daily")
+        for c in calls:
+            c["confidence"] = "64.5"
+        self.write("daily", good_daily(position_calls=calls))
+        self.finish(out)
+        self.assertEqual({c["confidence"] for c in self.stored("daily")["position_calls"]}, {64})
+
     def test_finish_upload_failure_keeps_the_stored_analyses(self):
         out = self.prepare_handoff()
         self.write("issue", good_daily(position_calls=self.calls("issue")))

@@ -938,6 +938,93 @@ class HandoffChecks(AgentFixture):
         self.assertFalse(any(a.startswith(f"{keys[0]}:") for a in alerts))
 
 
+class HandoffFolderChecks(AgentFixture):
+    """`prepare` removes only the hand-off's own file names from `--out` (#188). Folders, other files and links
+    to files elsewhere are left alone. Generated data only, as in HandoffChecks."""
+
+    def out_dir(self) -> Path:
+        out = self.cfg.data_dir / "handoff"
+        out.mkdir(parents=True, exist_ok=True)
+        return out
+
+    def prepare_in(self, out: Path, day: int = 5) -> dict:
+        self.cfg.ai_mode = "handoff"
+        with mock.patch.dict(marketdata.RATE_SOURCES, rates()), \
+             mock.patch.object(agent_mod, "parse_pdf", return_value=issue()):
+            return Agent(self.cfg, self.store, self.market, self.pl, datetime(2026, 11, day, 18, 0)).prepare(out)
+
+    def finish_in(self, out: Path) -> dict:
+        return Agent(self.cfg, self.store, self.market, self.pl, datetime(2026, 11, 5, 18, 5)).finish(out)
+
+    def test_subfolders_are_left_alone_and_prepare_completes(self):
+        out = self.out_dir()
+        (out / "filled" / "inner").mkdir(parents=True)
+        (out / "filled" / "inner" / "prompt.md").write_text("keep", encoding="utf-8")
+        (out / "empty").mkdir()
+        (out / "issue-2026-01_facts.json").mkdir()
+        (out / "issue-2026-01_facts.json" / "x.txt").write_text("keep", encoding="utf-8")
+        (out / "daily_analysis.json").mkdir()  # a folder with a listed name is never removed either
+        (out / "daily_analysis.json" / "daily_analysis.json").write_text("keep", encoding="utf-8")
+        man = self.prepare_in(out)
+        self.assertEqual([t["scope"] for t in man["tasks"]], ["issue", "daily"])
+        self.assertTrue((out / "prompt.md").is_file())
+        self.assertEqual((out / "filled" / "inner" / "prompt.md").read_text(encoding="utf-8"), "keep")
+        self.assertTrue((out / "empty").is_dir())
+        self.assertEqual((out / "issue-2026-01_facts.json" / "x.txt").read_text(encoding="utf-8"), "keep")
+        self.assertEqual((out / "daily_analysis.json" / "daily_analysis.json").read_text(encoding="utf-8"), "keep")
+
+    def test_files_with_other_names_are_unchanged(self):
+        out = self.out_dir()
+        others = {"notes.txt": "n", ".hidden": "h", "my_analysis.json": "m", "data_facts.json": "d",
+                  "daily_analysis.json.bak": "b", "agent.db": "not a database"}
+        for name, text in others.items():
+            (out / name).write_text(text, encoding="utf-8")
+        self.prepare_in(out)
+        for name, text in others.items():
+            with self.subTest(name=name):
+                self.assertEqual((out / name).read_text(encoding="utf-8"), text)
+
+    def test_listed_files_of_an_earlier_run_are_replaced_or_removed(self):
+        out = self.out_dir()
+        marker = "OLD-RUN-MARKER"
+        listed = ["manifest.json", "prompt.md", "schema.json", "daily_facts.json", "daily_analysis.json",
+                  "issue-2026-01_facts.json", "issue-2026-01_analysis.json", "issue-2026-01_newsletter.txt"]
+        for name in listed:
+            (out / name).write_text(marker, encoding="utf-8")
+        self.prepare_in(out)
+        for p in out.iterdir():
+            if p.is_file():
+                with self.subTest(name=p.name):
+                    self.assertNotIn(marker, p.read_text(encoding="utf-8"))
+        for gone in ["issue-2026-01_facts.json", "issue-2026-01_analysis.json", "issue-2026-01_newsletter.txt",
+                     "daily_analysis.json"]:
+            with self.subTest(gone=gone):
+                self.assertFalse((out / gone).exists())
+
+    def test_old_analysis_is_removed_so_finish_does_not_publish_it(self):
+        out = self.out_dir()
+        (out / "daily_analysis.json").write_text(json.dumps(good_daily(headline="OLD-HEADLINE-XYZ")),
+                                                 encoding="utf-8")
+        self.prepare_in(out)
+        res = self.finish_in(out)
+        self.assertIn("daily: no analysis file was written", res["problems"])
+        self.assertNotIn("OLD-HEADLINE-XYZ", (self.cfg.reports_dir / "2026-11-05_daily-brief.md").read_text(
+            encoding="utf-8"))
+
+    def test_link_with_a_listed_name_is_removed_and_its_target_is_untouched(self):
+        out = self.out_dir()
+        target = self.cfg.data_dir / "target.txt"
+        target.write_text("TARGET", encoding="utf-8")
+        try:
+            (out / "prompt.md").symlink_to(target)
+        except (OSError, NotImplementedError):
+            self.skipTest("symbolic links are not available here")
+        self.prepare_in(out)
+        self.assertEqual(target.read_text(encoding="utf-8"), "TARGET")
+        self.assertFalse((out / "prompt.md").is_symlink())
+        self.assertIn("You are the analyst", (out / "prompt.md").read_text(encoding="utf-8"))
+
+
 class GermanReports(AgentFixture):
     def test_german_pdfs_markdown_and_prompt(self):
         import subprocess

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -20,6 +21,10 @@ from .suggest import UniverseIndex, evaluate, held_weeks_since, live_metrics, se
 from .symbols import isin_row, name_row, same_share_class
 
 LOOKUP_BUDGET = 25
+
+# The file names `prepare` writes into the hand-off folder, and the issue files of any issue key (#188).
+HANDOFF_FILES = frozenset({"manifest.json", "prompt.md", "schema.json", "daily_facts.json", "daily_analysis.json"})
+HANDOFF_ISSUE_FILE = re.compile(r"issue-.+_(facts\.json|analysis\.json|newsletter\.txt)")
 
 
 @dataclass
@@ -577,8 +582,13 @@ class Agent:
         (e.g. the Claude session that runs this command). Returns the task list."""
         from .analyst import SCHEMA, system_prompt
         out.mkdir(parents=True, exist_ok=True)
-        for old in out.glob("*"):
-            old.unlink()
+        # Only the hand-off's own file names are removed (#188): folders and every other file stay as they are.
+        # A symbolic link with one of these names is removed; the file it points to is not touched.
+        for old in out.iterdir():
+            if old.is_dir() and not old.is_symlink():
+                continue
+            if old.name in HANDOFF_FILES or HANDOFF_ISSUE_FILE.fullmatch(old.name):
+                old.unlink()
         new = self.ingest() if self.paperless is not None else []
         (out / "prompt.md").write_text(system_prompt(), encoding="utf-8")
         (out / "schema.json").write_text(json.dumps(SCHEMA, indent=1), encoding="utf-8")

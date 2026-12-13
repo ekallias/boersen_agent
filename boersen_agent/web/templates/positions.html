@@ -6,6 +6,9 @@
 <h1>{{ _("Positions") }}</h1>
 {% include "_stale.html" %}
 {% include "_failed_run.html" %}
+{% if p.rules_only and run %}
+<p class="notice rules-only"><strong>{{ _("Rules only today.") }}</strong> {{ _("The run of {when} has no AI analysis. The calls below are the rules values of that run.").format(when=(run.run_at or run.run_date) | date_time) }}</p>
+{% endif %}
 <p class="muted"><a href="/trades">{{ _("Record or correct a trade") }}</a></p>
 {% if p.as_of %}
 <p class="muted">{{ _("Snapshot") }} {{ p.as_of | date_short }} · {% if p.total_eur is none and p.known_total_eur is not none %}{{ _("partial total") }} {{ p.known_total_eur | money }}, {{ _("incomplete") }}{% else %}{{ _("total") }} {{ p.total_eur | money }}{% endif %}</p>

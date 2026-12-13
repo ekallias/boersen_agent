@@ -1,5 +1,6 @@
 import json
 import re
+import string
 import subprocess
 import unittest
 from datetime import datetime
@@ -62,6 +63,22 @@ class GermanTests(unittest.TestCase):
             out = i18n.reason(s)
             self.assertNotEqual(out, s, s)
             self.assertIsNone(ENGLISH.search(out.replace("Newsletter", "")), f"{s!r} -> {out!r}")
+
+    def test_rules_only_texts_are_german_and_keep_their_placeholders(self):  # #177
+        texts = [
+            "Rules only today.",
+            "The run of {when} has no AI analysis. The calls below are the rules values of that run.",
+            ("The run of {when} has no AI analysis. The calls below are the rules values of that run; "
+             "market view, questions and daily brief come from the AI analysis of {date}."),
+            "AI analysis of {date}", "No AI analysis yet.",
+        ]
+        fields = lambda text: sorted(f for _, f, _, _ in string.Formatter().parse(text) if f)  # noqa: E731
+        i18n.set_lang("de")
+        for english in texts:
+            with self.subTest(text=english):
+                german = i18n._(english)
+                self.assertNotEqual(german, english)
+                self.assertEqual(fields(german), fields(english))
 
     def test_english_is_untouched(self):
         self.assertEqual(i18n.reason(SAMPLES[0]), SAMPLES[0])

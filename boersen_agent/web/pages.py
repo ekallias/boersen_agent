@@ -41,27 +41,27 @@ def _today() -> date:
 
 
 def _stale_notice(store: ReadOnlyStore, today: date | None = None) -> dict | None:
-    """The stale-data notice (#81) from the latest daily run: how many calendar days old it is and when it ran.
-    None when there is no daily run or it is not yet older than one trading day."""
-    daily = store.latest_analysis("daily")
-    if not daily:
+    """The stale-data notice (#81) from the latest daily run (#177: a rules-only run counts too): how many calendar
+    days old it is and when it ran. None when there is no daily run or it is not yet older than one trading day."""
+    run = api.latest_run(store)
+    if not run:
         return None
-    run_day = date.fromisoformat(str(daily["run_date"])[:10])
+    run_day = date.fromisoformat(str(run["run_date"])[:10])
     days = trading_days.stale_days(run_day, today or _today())
     if days is None:
         return None
-    return {"days": days, "run_at": daily["created_at"] or daily["run_date"]}
+    return {"days": days, "run_at": run["run_at"] or run["run_date"]}
 
 
 def _failed_run_notice(store: ReadOnlyStore) -> dict | None:
     """The 'Latest run failed' notice (#83): set only when the newest recorded run or finish attempt did not finish.
     It clears with the next success. `shown_on` is the date of the results on the page (the latest daily
-    analysis), None when there is none. Never shows error text."""
+    run, #177), None when there is none. Never shows error text."""
     run = store.latest_run()
     if run is None or run["ok"]:
         return None
-    daily = store.latest_analysis("daily")
-    return {"run_on": run["started_at"], "shown_on": daily["run_date"] if daily else None}
+    latest = api.latest_run(store)  # the results on the page come from the latest daily run (#177)
+    return {"run_on": run["started_at"], "shown_on": latest["run_date"] if latest else None}
 
 
 def _page(request: Request, name: str, title: str, status_code: int = 200, **ctx) -> HTMLResponse:
@@ -152,7 +152,7 @@ def overview_page(request: Request, store: ReadOnlyStore = Depends(_store)):
         return RedirectResponse("/login", status_code=303)
     payload = api.overview_payload(store, _reports(request))
     data = _overview_view(payload)
-    if payload["daily"] is not None:  # the strip needs a daily run; without one nothing is fetched (#146)
+    if payload["latest_run"] is not None:  # the strip needs a daily run; without one nothing is fetched (#146)
         data["market_strip"] = _market_strip(request)
     return _page(request, "overview.html", i18n._("Overview"), o=data, stale=_stale_notice(store),
                  failed=_failed_run_notice(store), prices=_prices(request, store))
@@ -356,7 +356,8 @@ def positions_page(request: Request, asset: str | None = None, store: ReadOnlySt
     raw = {k: request.query_params.get(k, "") for k in WHATIF_FIELDS}
     submitted = any(k in request.query_params for k in WHATIF_FIELDS)  # a Compare click, even with empty fields
     ctx = {"p": data, "asset": chosen, "filters": _positions_filters(data["counts"], chosen),
-           "stale": _stale_notice(store), "failed": _failed_run_notice(store), "linkable": store.security_keys(),
+           "run": api.latest_run(store), "stale": _stale_notice(store), "failed": _failed_run_notice(store),
+           "linkable": store.security_keys(),
            "bars": strategy_bars.rows(data["strategy"]), "whatif": None, "whatif_errors": {},
            "whatif_total_error": None, "inputs": raw,
            "diversified_weight": request.app.state.cfg.diversified_weight, "prices": _prices(request, store)}

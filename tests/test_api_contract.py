@@ -4,6 +4,7 @@ import unittest
 from fastapi.testclient import TestClient
 
 from boersen_agent.web.stocks import rs_key
+from tests import rules_only_support as rs
 from tests import web_support as ws
 from tests.test_api import ApiTestCase
 from tests.test_stocks import DISPO_LIST, LIST_700, NEW_DATE, NEW_KEY, seed_stocks
@@ -32,8 +33,8 @@ class ContractTests(ApiTestCase):
     def test_positions_shape(self):
         self.login()
         body = self.client.get("/api/positions").json()
-        self.assertEqual(keys(body), {"as_of", "total_eur", "known_total_eur", "calls_run_date", "rows", "notes",
-                                      "counts", "summary", "strategy"})
+        self.assertEqual(keys(body), {"as_of", "total_eur", "known_total_eur", "calls_run_date", "rules_only", "rows",
+                                      "notes", "counts", "summary", "strategy"})
         self.assertEqual(keys(body["counts"]), {"all", "stock", "fund", "bond", "cash"})
         self.assertEqual(keys(body["summary"]), {"positions", "largest_weight", "nearest_stop", "stops_all_broken", "calls_open"})
         self.assertEqual(keys(body["summary"]["calls_open"]), {"SELL", "REDUCE", "REVIEW", "BUY"})
@@ -53,7 +54,7 @@ class ContractTests(ApiTestCase):
     def test_overview_shape(self):
         self.login()
         body = self.client.get("/api/overview").json()
-        self.assertEqual(keys(body), {"as_of", "daily", "issue", "total_eur", "value_history", "regime",
+        self.assertEqual(keys(body), {"as_of", "latest_run", "daily", "issue", "total_eur", "value_history", "regime",
                                       "attention", "questions_for_user", "incomplete", "previous_total", "change",
                                       "needs_action", "regime_summary", "value_history_summary"})
         self.assertEqual(keys(body["needs_action"]), {"count", "by_action"})
@@ -64,6 +65,16 @@ class ContractTests(ApiTestCase):
         self.assertEqual(keys(body["attention"][0]), {"key", "name", "action", "confidence", "source", "caption",
                                                       "price", "stop", "dist_to_stop_pct", "stop_broken"})
         self.assertEqual(keys(body["value_history"][0]), {"date", "total_eur"})
+
+    def test_latest_run_shape_on_a_rules_only_day(self):  # #177
+        rs.add_rules_day(self.root, runs=[("run", "2026-11-09T08:00:00", "2026-11-09T08:04:00", 1)])
+        self.login()
+        body = self.client.get("/api/overview").json()
+        self.assertEqual(keys(body["latest_run"]), {"run_date", "run_at", "rules_only"})
+        self.assertIs(body["latest_run"]["rules_only"], True)
+        positions = self.client.get("/api/positions").json()
+        self.assertIs(positions["rules_only"], True)
+        self.assertEqual(positions["calls_run_date"], "2026-11-09")
 
     def test_runs_shape(self):
         self.login()

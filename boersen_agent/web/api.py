@@ -209,9 +209,28 @@ def _sugg_map(store: ReadOnlyStore, run_date: str | None, scope: str) -> dict[st
     return {s["key"]: s for s in store.suggestions(run_date, scope)}
 
 
+def latest_run(store: ReadOnlyStore) -> dict | None:
+    """The latest daily run (#177): the newest date among stored daily suggestions and daily analyses.
+    rules_only: no daily analysis has that date. run_at: the analysis time when it has one, else the start of the
+    newest successful recorded run of that date, else None (the date alone is known). None with no daily run."""
+    run_date = store.latest_suggestion_run("daily")
+    analysis_day = store.latest_analysis("daily")
+    if analysis_day and (not run_date or analysis_day["run_date"] > run_date):
+        run_date = analysis_day["run_date"]
+    if not run_date:
+        return None
+    analysis = store.analysis(run_date, "daily")
+    run_at = (analysis or {}).get("created_at") or None
+    if analysis is None:
+        run_at = store.successful_run_started_on(run_date)
+    return {"run_date": run_date, "run_at": run_at, "rules_only": analysis is None}
+
+
 # ---------------------------------------------------------------- payloads
 def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
-    daily = store.latest_analysis("daily")
+    daily = store.latest_analysis("daily")  # the newest AI analysis: the day-level text (#177)
+    latest = latest_run(store)
+    run_date = latest["run_date"] if latest else None
     issue_row = store.issues(1)
     issue = None
     if issue_row:
@@ -226,10 +245,12 @@ def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
     unpriced = store.unpriced_snapshot_dates()
     daily_chart_run = store.latest_chart_run("daily")
     attention = []
-    if daily:
-        chart = _chart_map(store, daily["run_date"], "daily")
-        calls = {c["key"]: c for c in daily["data"].get("position_calls", [])}
-        for s in store.suggestions(daily["run_date"], "daily"):
+    if latest:
+        # Per-holding calls come from the latest run's own analysis only, never from an older day (#177).
+        same_run = store.analysis(run_date, "daily")
+        chart = _chart_map(store, run_date, "daily")
+        calls = {c["key"]: c for c in (same_run or {}).get("data", {}).get("position_calls", [])}
+        for s in store.suggestions(run_date, "daily"):
             shown = picked(calls.get(s["key"]), s)
             if shown["action"] in OPEN_ACTIONS:
                 live = _live(s)
@@ -246,8 +267,13 @@ def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
     regime = [{"key": r["key"], "label": r["label"], "now": r["now"], "newsletter": r["newsletter"],
                "diverges": r["diverges"]}
               for r in _regime_rows(store, daily_chart_run, "daily")]
+    if latest:
+        as_of = latest["run_at"] or latest["run_date"]
+    else:
+        as_of = issue_row[0]["ingested_at"] if issue_row else None
     return {
-        "as_of": (daily or {}).get("created_at") or (issue_row[0]["ingested_at"] if issue_row else None),
+        "as_of": as_of,
+        "latest_run": latest,
         "daily": {"run_date": daily["run_date"], "headline": daily["data"].get("headline", ""),
                   "summary": daily["data"].get("summary", ""),
                   "market_view": _analysis_out(daily["data"])["market_view"]} if daily else None,
@@ -490,15 +516,18 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
     snap = store.latest_snapshot()
     if not snap:
         return {"as_of": None, "total_eur": None, "known_total_eur": None, "calls_run_date": None, "rows": [],
+                "rules_only": False,
                 "notes": ["No portfolio snapshot yet."], "counts": _positions_counts([]),
                 "summary": _positions_summary([]),
                 "strategy": {"actual_pct": {b: None for b in EXPOSURE_BUCKETS}, "target_pct": targets}}
     detail = store.snapshot_detail(snap["date"])
     raw_rows = detail.get("rows", [])
     total = _known_total(snap, raw_rows)
-    daily = store.latest_analysis("daily")
-    run = daily["run_date"] if daily else None
-    calls = {c["key"]: c for c in (daily or {}).get("data", {}).get("position_calls", [])}
+    # The calls, stops and distances come from the latest daily run, and its calls only from its own analysis (#177).
+    latest = latest_run(store)
+    run = latest["run_date"] if latest else None
+    same_run = store.analysis(run, "daily") if run else None
+    calls = {c["key"]: c for c in (same_run or {}).get("data", {}).get("position_calls", [])}
     sugg = _sugg_map(store, run, "daily")
 
     exposure = {b: 0.0 for b in EXPOSURE_BUCKETS}
@@ -548,7 +577,7 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
     actual["stocks"] = (exposure["stocks"] + weight * exposure["diversified"]) / total * 100 if total else None
     return {
         "as_of": snap["date"], "total_eur": _published_total(snap["total_eur"], _has_unpriced(raw_rows)),
-        "known_total_eur": total, "calls_run_date": run,
+        "known_total_eur": total, "calls_run_date": run, "rules_only": bool(latest and latest["rules_only"]),
         "rows": rows, "notes": notes, "counts": _positions_counts(every), "summary": _positions_summary(every),
         "strategy": {"actual_pct": actual, "target_pct": targets},
     }

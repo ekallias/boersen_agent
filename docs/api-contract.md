@@ -205,8 +205,16 @@ checked and shown for review, and only the review's Save writes, once.
 ### `GET /api/overview`
 ```
 {
-  as_of: string                     // timestamp of the latest run
+  as_of: string                     // latest daily run's time (latest_run.run_at), else its date (#177);
+                                    // the issue's ingest time when there is no daily run
+  latest_run: { run_date, run_at: string | null, rules_only: boolean } | null
+          // Added for #177. The latest daily run: the newest date among stored daily suggestions and daily analyses.
+          // run_at: the analysis time when it has one, else the start of the newest successful recorded run of
+          // that date, else null (the date alone). rules_only: true when no daily analysis has run_date
+          // (the run had no AI).
+          // null when there is no daily run.
   daily:  { run_date, headline, summary, market_view: {stance, confidence, reasoning} } | null
+          // The newest AI analysis, which may be older than latest_run on a rules-only day (run_date says which day).
   issue:  { issue_key, issue_date, run_date, headline } | null
           // headline: null when another issue scope was analysed on the same date (shared date, #93).
           // The overview page then shows the issue and its link with no headline.
@@ -216,13 +224,17 @@ checked and shown for review, and only the review's Save writes, once.
   attention: { key, name, action: Action, confidence, source: "ai"|"rules", caption,
                price: number | null, stop: number | null, dist_to_stop_pct: number | null,
                stop_broken: boolean }[]
-                                    // latest daily run: SELL, REDUCE, REVIEW, BUY. action and confidence follow the
+                                    // latest daily run (latest_run.run_date), rows with SELL, REDUCE, REVIEW, BUY.
+                                    // The AI call comes only from that run's own analysis; with none (rules-only
+                                    // day) the rules value of that run is shown (source "rules"), never an older
+                                    // day's call (#177).
+                                    // action and confidence follow the
                                     // shared rule below (the same numbers as the Positions page and the security card).
                                     // price, stop and dist_to_stop_pct are the live numbers of that run (null when unknown)
                                     // stop_broken (#173): true when a weekly close broke the 9-month low. Then stop is the
                                     // broken low (breach_level) and dist_to_stop_pct is (price - stop) / stop * 100, the
                                     // distance from the broken low. Otherwise the stored values. See "Broken 9-month low".
-  questions_for_user: string[]      // from the latest daily run
+  questions_for_user: string[]      // the newest AI analysis's questions (the daily brief, as in daily), [] with none
 
   // Added for the overview page (#75); existing keys above are unchanged.
   incomplete: boolean               // the latest snapshot has no complete total (total_eur is null, not zero)
@@ -333,6 +345,8 @@ the whole snapshot.
           source: "ai"|"rules"|null, stop: number | null, dist_to_stop_pct: number | null,
           stop_broken: boolean }[]    // stop and dist_to_stop_pct as for attention (#173)
   calls_run_date: string | null     // the daily brief the calls come from (latest daily run); null when none
+  rules_only: boolean               // #177: true when the latest daily run has no AI analysis;
+                                    // the calls are then its rules values
   strategy: { actual_pct: {[bucket]: number | null}, target_pct: {[bucket]: number | null} }
   notes: string[]
   counts: { all: number, stock: number, fund: number, bond: number, cash: number }  // whole portfolio, unfiltered (#76)

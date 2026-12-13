@@ -6,6 +6,7 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
+from tests import rules_only_support as rs
 from tests import web_support as ws
 
 NOTICE_OLD = "Data is 5 days old. The latest run is from 5 Nov 2026, 08:00. Figures may be out of date."
@@ -64,6 +65,34 @@ class StaleNoticePageTests(unittest.TestCase):
         with on(date(2026, 11, 10)):
             html = client.get("/").text
         self.assertNotIn("Figures may be out of date", html)
+
+
+class RulesOnlyStaleNoticeTests(unittest.TestCase):
+    """The notice counts from the latest daily run (#177), a rules-only Monday run included: Mon 9 Nov."""
+
+    def setUp(self):
+        self.root = ws.make_root()
+        self.addCleanup(ws.cleanup, self.root)
+        ws.seed(self.root)
+        rs.add_rules_day(self.root)  # no runs row: the run time is the date alone
+        self.client = TestClient(ws.make_app(self.root))
+        self.assertEqual(self.client.post("/api/login", json={"password": ws.PASSWORD}).status_code, 200)
+
+    def get(self, day):
+        with on(day), rs.no_provider():
+            r = self.client.get("/")
+        self.assertEqual(r.status_code, 200)
+        return r.text
+
+    def test_no_notice_on_the_rules_day_or_the_day_after(self):
+        for day in [date(2026, 11, 9), date(2026, 11, 10)]:
+            with self.subTest(day=day):
+                self.assertNotIn("Figures may be out of date", self.get(day))
+
+    def test_notice_counts_from_the_rules_day(self):
+        html = self.get(date(2026, 11, 11))  # Wednesday: two calendar days after Monday 9 Nov
+        self.assertIn("Data is 2 days old. The latest run is from 9 Nov 2026. Figures may be out of date.", html)
+        self.assertNotIn("Data is 6 days old", html)
 
 
 if __name__ == "__main__":

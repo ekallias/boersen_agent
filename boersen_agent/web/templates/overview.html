@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_badges.html" import badge %}
 {% from "_flag.html" import price_flag %}
-{% block eyebrow %}{% if o.daily %}{{ o.daily.run_date | date_long }}{% else %}Börsen Agent{% endif %}{% endblock %}
+{% block eyebrow %}{% if o.latest_run %}{{ o.latest_run.run_date | date_long }}{% else %}Börsen Agent{% endif %}{% endblock %}
 {% block content %}
 {% set daily = o.daily %}
 {% set summary = o.value_history_summary %}
@@ -9,6 +9,10 @@
 <h1>{{ _("Overview") }}</h1>
 {% include "_stale.html" %}
 {% include "_failed_run.html" %}
+{% if o.latest_run and o.latest_run.rules_only %}
+{% set when = (o.latest_run.run_at or o.latest_run.run_date) | date_time %}
+<p class="notice rules-only"><strong>{{ _("Rules only today.") }}</strong> {% if daily %}{{ _("The run of {when} has no AI analysis. The calls below are the rules values of that run; market view, questions and daily brief come from the AI analysis of {date}.").format(when=when, date=daily.run_date | date_short) }}{% else %}{{ _("The run of {when} has no AI analysis. The calls below are the rules values of that run.").format(when=when) }}{% endif %}</p>
+{% endif %}
 {% if o.as_of %}<p class="muted">{{ _("Updated") }} {{ o.as_of | date_time }}</p>{% endif %}
 
 {% if o.market_strip %}
@@ -97,7 +101,7 @@
   </li>
   {% endfor %}
 </ul>
-{% elif daily %}
+{% elif o.latest_run %}
 <div class="empty">
   <p class="title">{{ _("Nothing needs action today") }}</p>
   <p>{{ _("The latest brief has no sell, reduce, review or buy call.") }}</p>
@@ -114,9 +118,12 @@
     <h2>{{ _("Daily brief") }}</h2>
     {% if daily %}
       <p><strong>{{ daily.headline }}</strong></p>
+      {% if o.latest_run.rules_only %}<p class="muted">{{ _("AI analysis of {date}").format(date=daily.run_date | date_short) }}</p>{% endif %}
       <p>{{ daily.summary }}</p>
       <p><span class="chip">{{ daily.market_view.stance | label }} · confidence {{ daily.market_view.confidence | number(0) }}</span></p>
       <p><a href="/daily/{{ daily.run_date }}">{{ _("Read the full brief") }}</a></p>
+    {% elif o.latest_run %}
+      <p class="muted">{{ _("No AI analysis yet.") }}</p>
     {% else %}
       <p class="muted">{{ _("No run yet.") }}</p>
     {% endif %}

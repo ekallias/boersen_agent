@@ -45,6 +45,7 @@ class Live:
     weeks_since_high: int | None
     rs: float | None
     day_change_pct: float | None
+    recovery_provisional: bool = False  # #174: breach still active, open week at or above the broken level
 
 
 @dataclass
@@ -87,7 +88,8 @@ def live_metrics(daily, asof, weeks: int, rs_months: int, prev_close: float | No
     return Live(price, daily[-1][0], level, stop.confirmed_breach, stop.breach_weeks_ago, stop.breach_level,
                 prov_breach, dist,
                 bool(q.events and q.events[-1] == "low"), q.low_level, stop.new_high,
-                stop.weeks_since_high, R.relative_strength(daily, rs_months), chg)
+                stop.weeks_since_high, R.relative_strength(daily, rs_months), chg,
+                recovery_provisional=bool(stop.confirmed_breach and prov is not None and price >= stop.breach_level))
 
 
 class UniverseIndex:

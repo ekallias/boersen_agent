@@ -8,7 +8,9 @@ included; the numbers and the stop-distance bars are.
 from __future__ import annotations
 
 from . import brief
-from .brief import BODY, GREEN, INK, MUTED, NAVY, PAPER, RED, RULE, TRACK, esc, fmt_minus
+from .brief import (
+    BODY, GREEN, INK, MUTED, NAVY, PAPER, RECOVERY_BG, RECOVERY_FG, RED, RULE, TRACK, esc, fmt_minus,
+)
 from .i18n import action
 
 AMBER = brief.AMBER
@@ -110,7 +112,10 @@ def _action(a: dict, labels: dict) -> str:
         f'<div style="font-size: 12px; color: {MUTED}">{esc(fmt_minus(a["sub"]))}</div>'
         f"{override}"
         f'<div style="color: {BODY}; margin: 6px 0 10px">{esc(a["text"])}</div>'
-        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
+        + (f'<div style="margin: 0 0 10px"><span style="padding: 3px 10px; background: {RECOVERY_BG}; '
+           f'color: {RECOVERY_FG}; font-size: 12px; font-weight: 600">{esc(a["recovery_text"])}</span></div>'
+           if a.get("recovery_text") else "")
+        + f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
         f'<td style="font-size: 12px; color: {MUTED}">{esc(labels["from_broken_low"] if broken else labels["above_stop"])}</td>'
         f'<td align="right" style="font-size: 12px; font-weight: 700; color: {tone}">{shown}</td>'
         f"</tr></table>"

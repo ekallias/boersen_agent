@@ -97,6 +97,8 @@ DE = {
     "Above stop": "Abstand über Stopp",
     "From broken low": "Zum gebrochenen Tief",
     "(broken)": "(gebrochen)",
+    "↺ Back at or above {level} (provisional) · signal ends on a weekly close at or above {level}":
+        "↺ Wieder ab {level} (vorläufig) · Signal endet bei Wochenschluss ab {level}",
     "low broken at": "Tief gebrochen bei",
     "Market picture": "Marktbild",
     "Rule results only": "Nur Regelergebnisse",

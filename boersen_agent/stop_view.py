@@ -18,6 +18,13 @@ def stop_broken(live: Mapping | None) -> bool:
         and live.get("price") is not None
 
 
+def recovery_shown(live: Mapping | None) -> bool:
+    """True when the brief shows the provisional recovery pill (#174): the flag and a known broken level."""
+    if not live:
+        return False
+    return bool(live.get("recovery_provisional")) and live.get("breach_level") is not None
+
+
 def shown_stop(live: Mapping | None) -> dict:
     """The stop and distance as the pages and reports show them: {stop, dist_to_stop_pct, stop_broken}.
 

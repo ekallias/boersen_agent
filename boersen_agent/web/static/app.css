@@ -285,6 +285,10 @@ table.strategy tbody th { font-size: 14px; font-weight: 400; letter-spacing: 0; 
   /* Attention rows stack into one column. */
   .attn { grid-template-columns: minmax(0, 1fr); row-gap: 3px; padding: 12px 0; }
   .attn-call { justify-self: start; }
+}
+/* Tablets (issue 70): the positions cards and the Settings market strip stack up to 767 px too, so the
+   tables do not scroll sideways on a tablet. Between 641 and 767 px the cards are wider than on a phone. */
+@media (max-width: 767px) {
   /* Positions (#76): each row is a card. Line 1 name and value, line 2 call and P&L, line 3 stop distance and
      weight. The column headers stay for screen readers only. The filter takes the full width. */
   .segment { display: flex; }
@@ -309,6 +313,8 @@ table.strategy tbody th { font-size: 14px; font-weight: 400; letter-spacing: 0; 
     color: var(--muted); font-size: 12px; }
   table.positions .c-value, table.positions .c-pnl, table.positions .c-weight { text-align: right; }
   .table-wrap { overflow-x: auto; max-width: 100%; }
+}
+@media (max-width: 640px) {
   /* Strategy (#77): each bucket is a card. Line 1 bucket and status, line 2 the bar, line 3 actual and target.
      The column headers stay for screen readers only. */
   table.strategy thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
@@ -402,6 +408,8 @@ table.stocks td.c-isin { white-space: nowrap; }
   /* The Plotly toolbar buttons of the price and weekly charts (charts.js is unchanged). Plotly injects its own
      height rule for them with the selector .js-plotly-plot .plotly .modebar-btn, so this one is more specific. */
   main .js-plotly-plot .plotly .modebar-btn { width: 44px; height: 44px; }
+}
+@media (max-width: 767px) {
   /* Settings market strip (it holds form fields, so it does not scroll sideways): each row stacks. Its column
      headers stay for screen readers only; each field keeps its label, shown above the field. */
   table.market-strip, table.market-strip tbody { display: block; width: 100%; }
@@ -414,4 +422,50 @@ table.stocks td.c-isin { white-space: nowrap; }
   table.market-strip label.sr-only { position: static; display: block; width: auto; height: auto; margin-bottom: 4px;
     overflow: visible; clip: auto; white-space: normal; font-size: 13px; color: var(--ink); }
   table.market-strip input, table.market-strip select { width: 100%; }
+}
+@media (max-width: 640px) {
+}
+
+/* Narrow screens (issue 70). At 767 px and below the nine stacked tables (daily action cards and market regime, the
+   issue's positions, newsletter picks and new ideas, the security history, the settings sources and the trades holdings
+   and buys) show each row as a block: the row title first, then each value with its column name above it. The header
+   row stays in the page for screen readers. A long word breaks only when it is wider than the row. The scroll box is
+   for any table that is still wider than the screen, so the page itself never scrolls sideways at these widths. */
+@media (max-width: 767px) {
+  .table-wrap { position: relative; overflow-x: auto; max-width: 100%; }
+  table.stack, table.stack tbody { display: block; width: 100%; }
+  table.stack tr:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+    white-space: nowrap; }
+  table.stack tr:not(:first-child) { display: flex; flex-direction: column; row-gap: 6px; padding: 12px 0;
+    border-bottom: 1px solid var(--rule); }
+  table.stack td { display: block; padding: 0; border: 0; min-width: 0; text-align: left; font-size: 14px;
+    overflow-wrap: break-word; }
+  table.stack td.num { text-align: left; }
+  table.stack td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--muted); }
+  table.stack td.row-title { font-size: 15px; font-weight: 600; color: var(--ink); }
+  /* The trade form (issue 70): a select is as wide as its longest option unless it is told otherwise, which
+     widened the page; the fields take the screen's width instead. */
+  .trade-form select, .trade-form input { width: 100%; max-width: 100%; }
+}
+
+/* Touch screens (issue 70): on a finger's screen every link, button, field and summary is 44 px high at any width,
+   tablets included (the pointer: coarse query). A mouse keeps the sizes above. These are the same controls as the
+   phone tap rules in the 640 px blocks, so the two agree. */
+@media (pointer: coarse) {
+  header nav a { min-height: 44px; display: inline-flex; align-items: center; }
+  header .signout, header .signout:hover, header .signout:focus-visible, header .signout:active {
+    height: 44px; min-height: 44px; }
+  button, .btn-primary, .btn-secondary, input, select, .input, textarea { height: 44px; }
+  a.button { height: 44px; }
+  .segment a, .pager a, .pager .muted, .pager-current, .pager-gap { min-height: 44px; }
+  .pager a, .pager .muted, .pager-current, .pager-gap { min-width: 44px; justify-content: center; }
+  main p > a:only-child, main p > strong > a:only-child, main .chart-title > strong > a:only-child
+    { display: inline-flex; align-items: center; min-height: 44px; }
+  .table-wrap:not(.positions-wrap) > table:not(.stocks) td > a { display: inline-flex; align-items: center;
+    min-height: 44px; }
+  table.positions td, table.stocks td { padding-top: 12px; padding-bottom: 12px; }
+  .price-flag summary { min-width: 44px; min-height: 44px; justify-content: center; box-sizing: border-box; }
+  details.all-values summary { box-sizing: border-box; min-height: 44px; padding-top: 12px; padding-bottom: 12px; }
+  .attn { min-height: 44px; box-sizing: border-box; }  /* an attention row is the tap area of its name link */
+  main .js-plotly-plot .plotly .modebar-btn { width: 44px; height: 44px; }
 }

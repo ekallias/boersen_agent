@@ -39,6 +39,7 @@ BROWSER_MODULES = frozenset({
     "tests.test_chart_toolbar_browser",
     "tests.test_chart_touch_browser",
     "tests.test_detail_pages_browser",
+    "tests.test_narrow_layout_browser",
     "tests.test_overview_browser",
     "tests.test_positions_browser",
     "tests.test_price_flag_browser",

@@ -61,7 +61,7 @@ class DailyAndIssueLinkTests(StockLinkTestCase):
             store.db.execute("DELETE FROM suggestions WHERE key=?", ("name:norec",))
         store.close()
         text = self.client.get(f"/issues/{ws.ISSUE_KEY}").text
-        self.assertIn("<td>Ohneempfehlung</td>", text)
+        self.assertRegex(text, r"<td[^>]*>Ohneempfehlung</td>")
         self.assertNotIn('href="/securities/name%3Anorec"', text)
 
     def test_every_stock_link_on_the_daily_and_issue_pages_opens(self):

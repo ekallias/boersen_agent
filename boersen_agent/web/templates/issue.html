@@ -21,25 +21,25 @@
 
 <h2>{{ _("Your positions") }}</h2>
 {% if i.position_calls %}
-<div class="table-wrap"><table class="data-rows">
+<div class="table-wrap"><table class="data-rows stack">
   <tr><th>{{ _("Security") }}</th><th>{{ _("Call") }}</th><th>{{ _("Rules said") }}</th><th class="num">{{ _("Confidence") }}</th><th>{{ _("Rationale") }}</th></tr>
-  {% for c in i.position_calls %}<tr><td>{{ name_link(c.key, c.name, linkable, prices.reason(c.name, c.key)) }}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">{{ _("rules only") }}</span>{% endif %}</td><td>{{ c.rule_action | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
+  {% for c in i.position_calls %}<tr><td class="row-title">{{ name_link(c.key, c.name, linkable, prices.reason(c.name, c.key)) }}</td><td data-label="{{ _("Call") }}">{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">{{ _("rules only") }}</span>{% endif %}</td><td data-label="{{ _("Rules said") }}">{{ c.rule_action | label }}</td><td class="num" data-label="{{ _("Confidence") }}">{{ c.confidence | number(0) }}</td><td data-label="{{ _("Rationale") }}">{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
 {% else %}<div class="empty"><p class="title">{{ _("No position calls") }}</p><p>{{ _("This issue has no calls on your positions.") }}</p></div>{% endif %}
 
 <h2>{{ _("Newsletter picks") }}</h2>
 {% if i.newsletter_picks %}
-<div class="table-wrap"><table class="data-rows">
+<div class="table-wrap"><table class="data-rows stack">
   <tr><th>{{ _("Security") }}</th><th>{{ _("Newsletter") }}</th><th>{{ _("Call") if i.rules_only else _("AI call") }}</th><th>{{ _("Verdict") }}</th><th class="num">{{ _("Confidence") }}</th><th>{{ _("Rationale") }}</th></tr>
-  {% for c in i.newsletter_picks %}<tr><td>{{ name_link(c.key, c.name, linkable, prices.reason(c.name, c.key)) }}</td><td>{% if c.newsletter_rec %}{{ badge(c.newsletter_rec) }}{% else %}{{ none | plain }}{% endif %}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">{{ _("rules only") }}</span>{% endif %}</td><td>{{ c.verdict | label }}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
+  {% for c in i.newsletter_picks %}<tr><td class="row-title">{{ name_link(c.key, c.name, linkable, prices.reason(c.name, c.key)) }}</td><td data-label="{{ _("Newsletter") }}">{% if c.newsletter_rec %}{{ badge(c.newsletter_rec) }}{% else %}{{ none | plain }}{% endif %}</td><td data-label="{{ _("Call") if i.rules_only else _("AI call") }}">{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">{{ _("rules only") }}</span>{% endif %}</td><td data-label="{{ _("Verdict") }}">{{ c.verdict | label }}</td><td class="num" data-label="{{ _("Confidence") }}">{{ c.confidence | number(0) }}</td><td data-label="{{ _("Rationale") }}">{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
 {% else %}<div class="empty"><p class="title">{{ _("No newsletter picks") }}</p><p>{{ _("This issue has no picks in the newsletter.") }}</p></div>{% endif %}
 
 <h2>{{ _("New ideas") }}</h2>
 {% if i.new_ideas %}
-<div class="table-wrap"><table class="data-rows">
+<div class="table-wrap"><table class="data-rows stack">
   <tr><th>{{ _("Security") }}</th><th>{{ _("Call") }}</th><th class="num">{{ _("Confidence") }}</th><th>{{ _("Rationale") }}</th></tr>
-  {% for c in i.new_ideas %}<tr><td>{{ name_link(c.key, c.name, linkable, prices.reason(c.name, c.key)) }}</td><td>{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">{{ _("rules only") }}</span>{% endif %}</td><td class="num">{{ c.confidence | number(0) }}</td><td>{{ c.rationale }}</td></tr>{% endfor %}
+  {% for c in i.new_ideas %}<tr><td class="row-title">{{ name_link(c.key, c.name, linkable, prices.reason(c.name, c.key)) }}</td><td data-label="{{ _("Call") }}">{{ badge(c.action) }}{% if i.rules_only %} <span class="muted">{{ _("rules only") }}</span>{% endif %}</td><td class="num" data-label="{{ _("Confidence") }}">{{ c.confidence | number(0) }}</td><td data-label="{{ _("Rationale") }}">{{ c.rationale }}</td></tr>{% endfor %}
 </table></div>
 {% else %}<div class="empty"><p class="title">{{ _("No new ideas") }}</p><p>{{ _("This issue has no new ideas.") }}</p></div>{% endif %}
 

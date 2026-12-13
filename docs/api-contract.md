@@ -401,7 +401,9 @@ that issue. Its `key` is the key of `GET /api/stocks/{key}`.
 
 ### `GET /api/strategy/whatif?stocks=&bonds=&cash=`
 Display only: the allocation that results from the given target percentages, against the current one.
-`stocks`, `bonds` and `cash` are required numbers that add up to 100 (else 400). Actual shares come from
+`stocks`, `bonds` and `cash` are required numbers that add up to 100 (else 400). `nan` and infinite values
+(`inf`, `-inf`, `infinity`, `1e999`) are refused with 400 `bad_request`, message "stocks, bonds and cash must be
+numbers.", and are checked before the negative and total checks. Actual shares come from
 the latest snapshot's asset classes; funds are shown as actual only, not as a target.
 `{ as_of, target_pct: {stocks, bonds, cash}, actual_pct: {stocks, bonds, cash, funds}, delta_pct: {stocks, bonds, cash}, notes: string[] }`
 If a holding has no price, the shares use the priced holdings only and `notes` starts with an

@@ -216,8 +216,9 @@ checked and shown for review, and only the review's Save writes, once.
   daily:  { run_date, headline, summary, market_view: {stance, confidence, reasoning} } | null
           // The newest AI analysis, which may be older than latest_run on a rules-only day (run_date says which day).
   issue:  { issue_key, issue_date, run_date, headline } | null
-          // headline: null when another issue scope was analysed on the same date (shared date, #93).
-          // The overview page then shows the issue and its link with no headline.
+          // headline: the issue's own analysis text. null when the issue has no analysis of its own on a shared date
+          // (another issue on the same date has suggestions too, #93, #179). The overview page then shows the issue and
+          // its link with no headline.
   total_eur: number | null          // null when the latest snapshot has a row with no EUR value (see positions)
   value_history: { date, total_eur: number | null }[]   // snapshots, oldest first; null for a snapshot with such a row
   regime: { key, label, now: State, newsletter: State, diverges: boolean }[]
@@ -260,15 +261,17 @@ has `count` 0 and four zero counts, `regime_summary` has zeros, and `value_histo
 
 ### `GET /api/runs?scope=daily|issue&limit=`
 Newest first. Without `scope`, both. The order is by `run_date`, then by time; `limit` cuts the list after sorting (#101).
-On a shared date the issues sort by the time of the date's stored analysis, which is not returned for them. Equal times
-go by issue date, then issue key, newest first.
+An issue sorts by the time of its own stored analysis. An issue on a shared date with no analysis of its own sorts by the
+newest analysis time of that date, which is not returned for it. Equal times go by issue date, then issue key, newest
+first.
 ```
 { runs: { scope, run_date, issue_key: string | null, model: string | null, created_at: string | null,
           headline: string, has_chart_inputs: boolean, files: ReportFile[] }[] }
 ```
-Shared date (#93): an issue whose run date has two or more issue scopes is still listed, with its `files`, but with
-`headline: ""`, `model: null` and `created_at: null`, because the stored analysis belongs to another issue. With one
-issue scope on the date, the entry is the same as before. The same shared-date test is used by the issue page (#87).
+Shared date (#93, #179): an issue whose run date has two or more issue scopes shows its own `headline`, `model` and
+`created_at`, and an issue with no analysis of its own is still listed, with its `files`, but with `headline: ""`,
+`model: null` and `created_at: null`. The list keeps such an issue whenever its date has any issue analysis, also with a
+small `limit`; `limit` only cuts it by its sort place. The same shared-date rule is used by the issue page (#87).
 
 ### `GET /api/daily/{run_date}`
 `404 not_found` if no daily run for that date.
@@ -288,7 +291,8 @@ issue scope on the date, the entry is the same as before. The same shared-date t
 {
   issue_key, issue_date, run_date: string | null, created_at: string | null, model: string | null
   analysis: Analysis | null         // null if the issue was ingested but no analysis was run, or when rules_only
-  rules_only: boolean               // true when another issue scope was analysed on the same date (issue #87)
+  rules_only: boolean               // true when the issue has no analysis of its own and another issue scope with
+                                    // suggestions is on the same date (issue #87, #179)
   position_calls: Call[]
   newsletter_picks: (Call & { verdict: "confirmed"|"questionable"|"contradicted",
                               newsletter_rec: "BUY"|"HOLD"|"SELL"|null })[]
@@ -307,8 +311,9 @@ issue scope on the date, the entry is the same as before. The same shared-date t
 `charts` is only the stored chart input of this issue (its own scope, so two issues on one date keep their own). Nothing
 is recalculated. A chart below the report's threshold (two issues with a value; twenty stocks) is left out of the page,
 not of the payload. Older issues have no chart data until the owner runs the `rebuild-charts` command.
-Shared date (`rules_only: true`, issue #87): when another issue scope with suggestions exists on `run_date`, this
-issue shows no text from the stored analysis. `analysis`, `model` and `created_at` are null; `run_date` is still set.
+Shared date (`rules_only: true`, issue #87, #179): when another issue scope with suggestions exists on `run_date` and this
+issue has no analysis of its own, it shows no text from any stored analysis. `analysis`, `model` and `created_at` are
+null; `run_date` is still set. An issue with its own analysis shows that text, model and time (`rules_only: false`).
 The three tables list the securities of this issue's own stored suggestions, each with `source: "rules"` and the
 rules action and confidence of that run (the same values as its History row on the security page):
 - `position_calls`: securities held in the portfolio;
@@ -316,7 +321,8 @@ rules action and confidence of that run (the same values as its History row on t
 - `new_ideas`: not held, without a newsletter recommendation (every stored candidate of the run).
 `rationale` and `override_reason` are "" and `rule_agreement` is null. Charts (`series`) and `files` are unchanged.
 The page says "AI analysis not shown: another newsletter issue was analysed on the same day"; it never says that no
-analysis was run. With one issue scope on the date, the payload and page are unchanged (`rules_only: false`).
+analysis was run. With one issue scope on the date, the payload and page are unchanged (`rules_only: false`): an
+analysis stored by an older version under the date's single row is used then, as before.
 
 ### `GET /api/archive?limit=`
 Every report on disk, grouped by run, newest first across both kinds (#180). A daily brief is dated by the date
@@ -387,12 +393,18 @@ the rules value of that run (`source: "rules"`). The rules value is the one the 
 it is never mixed with an AI value. Changing which securities are listed is not part of this rule.
 "rules only" (the `label` of a history row, and the security card's note) is shown on the security page only.
 
-Issue runs: analyses are stored per date, not per issue. The security card, the security History and the issue page
-(`GET /api/issues/{key}`) take the AI call of an issue run only when it is the only issue scope with suggestions on
-that date. When two or more issue scopes share a date ("shared date"), each of them shows its rules value
-(`source: "rules"`, label "rules only"), so no issue page, security card or History shows another issue's AI call
-(#87). The rules of a shared-date issue are described under `GET /api/issues/{key}`. The rule is applied the same way
-in every view; storage is unchanged (no per-issue analyses, no migration).
+Issue runs: each issue run stores its analysis under its own scope, `issue:<key>`, so two issues on one date keep their
+own analyses (#179). The security card, the security History and the issue page (`GET /api/issues/{key}`) take the AI
+call of an issue only from its own analysis. An issue with no analysis of its own takes an AI call only when it is the
+only issue scope with suggestions on that date, from the single per-date analysis (scope `issue`) that older versions
+wrote. Otherwise, on a shared date, it shows its rules value (`source: "rules"`, label "rules only"), so no issue page,
+security card or History shows another issue's AI call (#87). The rules of a shared-date issue are described under
+`GET /api/issues/{key}`. The rule is applied the same way in every view.
+
+Upgrade (#179): the first writing open of the database copies each old per-date analysis (scope `issue`) to the own row
+of its issue, but only on a date with exactly one issue that has suggestions. Nothing old is changed or deleted, a
+second opening changes nothing, and an own row is never overwritten. The read-only view never copies; it reads the old
+row the same way as above. The API fields are unchanged.
 
 ### `GET /api/securities/{key}`
 404 when the key has never had a call. `run` is the run the call comes from.

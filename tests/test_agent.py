@@ -376,11 +376,16 @@ class AgentEndToEnd(AgentFixture):
             {"key": "name:anderer", "name": "Anderer AG", "action": "WATCH", "confidence": 50,
              "isin": None, "symbol": None}])
 
+    def as_old_row(self, run_date, scope):
+        """Turn the stored analysis into the single per-date row an older version wrote (scope 'issue')."""
+        self.store.db.execute("UPDATE analyses SET scope='issue' WHERE run_date=? AND scope=?", (run_date, scope))
+
     def test_rebuild_on_a_shared_date_ignores_the_stored_analysis(self):
         self.run_agent(FakeAI())  # run 2026-11-05: its analysis and charts are stored
         scope, run, provider = "issue:2026-22", "2026-11-05", self.market.provider
         self.assertIn("idea_series", {it["kind"] for it in self.store.chart_inputs(run, scope)})
         self.add_other_issue_on(run)
+        self.as_old_row(run, scope)  # the analysis is only the older per-date row, which a shared date does not use
         self.store.save_chart_inputs(run, scope, [])
         result = rebuild_issue_charts(self.cfg, self.store, provider, "2026-22")
         self.assertEqual(result["idea_charts"], 0)
@@ -397,11 +402,23 @@ class AgentEndToEnd(AgentFixture):
         rule_only_stock = {it["key"] for it in self.store.chart_inputs(run, scope) if it["kind"] == "stock_series"}
         self.assertEqual(shared_stock, rule_only_stock)
 
+    def test_rebuild_on_a_shared_date_uses_its_own_stored_analysis(self):
+        self.run_agent(FakeAI())  # run 2026-11-05: its own analysis row (issue:2026-22) and charts are stored
+        scope, run = "issue:2026-22", "2026-11-05"
+        charts = {(it["kind"], it["key"]) for it in self.store.chart_inputs(run, scope)}
+        self.add_other_issue_on(run)
+        self.store.save_chart_inputs(run, scope, [])
+        result = rebuild_issue_charts(self.cfg, self.store, self.market.provider, "2026-22")
+        self.assertFalse(any("another issue" in note for note in result["notes"]), result["notes"])
+        self.assertFalse(any("no saved analysis" in note for note in result["notes"]), result["notes"])
+        self.assertEqual({(it["kind"], it["key"]) for it in self.store.chart_inputs(run, scope)}, charts)
+
     def test_rebuild_on_a_shared_friday_is_refused_and_stores_nothing(self):
         self.run_agent(FakeAI())
         scope, friday = "issue:2026-22", "2026-11-06"
         self.store.db.execute("UPDATE suggestions SET run_date=? WHERE scope=?", (friday, scope))
-        self.store.db.execute("UPDATE analyses SET run_date=? WHERE scope='issue'", (friday,))
+        self.store.db.execute("UPDATE analyses SET run_date=? WHERE scope=?", (friday, scope))
+        self.as_old_row(friday, scope)
         self.add_other_issue_on(friday)
         with self.assertRaisesRegex(ValueError, "week may not have closed"):
             rebuild_issue_charts(self.cfg, self.store, self.market.provider, "2026-22")
@@ -421,6 +438,7 @@ class AgentEndToEnd(AgentFixture):
                                      + [{"kind": "idea_series", "key": "name:kandidat", "data": idea}])
         original = self.store.chart_inputs(run, scope)
         self.add_other_issue_on(run)
+        self.as_old_row(run, scope)
         with self.assertRaisesRegex(ValueError, "would lose"):
             rebuild_issue_charts(self.cfg, self.store, provider, "2026-22", force=True)
         self.assertEqual(self.store.chart_inputs(run, scope), original)
@@ -895,7 +913,7 @@ class HandoffChecks(AgentFixture):
         self.assertEqual(len(res["reports"]), 2)
         self.assertEqual(res["headline"], "Session headline")
         self.assertIn("Session headline", self.daily_md())
-        self.assertEqual(self.analysis_scopes(), ["daily", "issue"])
+        self.assertEqual(self.analysis_scopes(), ["daily", "issue:2026-22"])
 
     def test_finish_store_failure_in_issue_still_writes_the_daily_report(self):
         out = self.prepare_handoff()
@@ -931,7 +949,7 @@ class HandoffChecks(AgentFixture):
         with mock.patch.object(self.pl, "upload_document", side_effect=RuntimeError("upload down")):
             res = self.finish(out)
         self.assertEqual(res["failed"], [])
-        self.assertEqual(self.analysis_scopes(), ["daily", "issue"])
+        self.assertEqual(self.analysis_scopes(), ["daily", "issue:2026-22"])
         self.assertEqual(self.stored("daily")["headline"], "Session headline")
 
     def test_prepare_skips_incomplete_stored_call(self):

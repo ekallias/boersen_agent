@@ -22,6 +22,8 @@ def suggestion(key, name, action, confidence):
 
 
 class SharedDateOverviewAndRuns(unittest.TestCase):
+    """Only an old single-date row (scope `issue`) is stored on the shared date: no issue on it may use it (#179)."""
+
     def setUp(self):
         self.root = ws.make_root()
         self.addCleanup(ws.cleanup, self.root)
@@ -71,6 +73,82 @@ class SharedDateOverviewAndRuns(unittest.TestCase):
         runs = self.client.get("/api/runs").json()["runs"]
         self.assertTrue(any(r["scope"] == "daily" for r in runs))
         self.assertTrue(all(r["headline"] == "" for r in runs if r["scope"] == "issue"))
+
+
+OWN_FIRST = ("Erste Analyse", "first-model", "2026-12-02T09:00:00+01:00")    # headline, model, created_at
+OWN_SECOND = ("Zweite Analyse", "second-model", "2026-12-02T10:00:00+01:00")
+
+
+class OwnRowsBase(unittest.TestCase):
+    """Two issues on one date, each with the suggestions of its own run. `own` lists the issues that have their own
+    stored analysis (#179); the others have none."""
+    own = {}
+
+    def setUp(self):
+        self.root = ws.make_root()
+        self.addCleanup(ws.cleanup, self.root)
+        ws.seed(self.root)  # issue 2026-22 with its own analysis on 2026-05-30 ("Testausgabe")
+        store = Store(self.root / "data" / "agent.db")
+        with store.db:  # a second issue, newer than the first, so the overview's latest issue is this one
+            store.db.execute("INSERT INTO issues VALUES (?,?,?,?,?,?,?)",
+                             (SECOND, "2026-06-06", None, "2026-06-06T08:00:00+02:00", "{}", "{}", "[]"))
+        store.save_suggestions(SHARED_RUN, f"issue:{FIRST}", [suggestion("name:a", "Testwert", "WATCH", 55)])
+        store.save_suggestions(SHARED_RUN, f"issue:{SECOND}", [suggestion("name:b", "Testpick", "SELL", 60)])
+        for key, (headline, model, created_at) in ((FIRST, OWN_FIRST), (SECOND, OWN_SECOND)):
+            if key in self.own:
+                store.save_analysis(SHARED_RUN, f"issue:{key}", SimpleNamespace(
+                    model=model, usage={}, data={"headline": headline, "summary": "Synthetisch.",
+                                                 "position_calls": []}), created_at)
+        store.close()
+        ws.write_reports(self.root)
+        self.client = TestClient(ws.make_app(self.root))
+        r = self.client.post("/api/login", json={"password": ws.PASSWORD})
+        self.assertEqual(r.status_code, 200, r.text)
+
+
+class SharedDateOwnRows(OwnRowsBase):
+    own = {FIRST, SECOND}
+
+    def test_overview_shows_the_latest_issue_with_its_own_headline(self):
+        issue = self.client.get("/api/overview").json()["issue"]
+        self.assertEqual((issue["issue_key"], issue["headline"]), (SECOND, OWN_SECOND[0]))
+        self.assertEqual(issue["run_date"], SHARED_RUN)
+
+    def test_runs_show_each_issue_with_its_own_headline_model_and_time(self):
+        runs = {r["issue_key"]: r for r in self.client.get("/api/runs?scope=issue").json()["runs"]}
+        self.assertEqual(set(runs), {FIRST, SECOND})
+        for key, own, other in ((FIRST, OWN_FIRST, OWN_SECOND), (SECOND, OWN_SECOND, OWN_FIRST)):
+            self.assertEqual((runs[key]["headline"], runs[key]["model"], runs[key]["created_at"]), own)
+            self.assertEqual(runs[key]["run_date"], SHARED_RUN)
+            self.assertNotIn(other[0], json.dumps(runs[key], ensure_ascii=False))
+
+    def test_runs_list_the_newer_analysis_first(self):
+        keys = [r["issue_key"] for r in self.client.get("/api/runs?scope=issue").json()["runs"]]
+        self.assertEqual(keys, [SECOND, FIRST])
+
+
+class SharedDateOneOwnRow(OwnRowsBase):
+    """FIRST has its own analysis on the shared date, SECOND has none (its run had no AI text or was never analysed)."""
+    own = {FIRST}
+
+    def test_overview_latest_issue_without_its_own_analysis_has_no_headline(self):
+        issue = self.client.get("/api/overview").json()["issue"]
+        self.assertEqual((issue["issue_key"], issue["headline"]), (SECOND, None))
+        self.assertNotIn(OWN_FIRST[0], json.dumps(issue, ensure_ascii=False))
+
+    def test_runs_keep_the_issue_without_its_own_analysis_with_a_small_limit(self):
+        runs = self.client.get("/api/runs?scope=issue&limit=2").json()["runs"]
+        by_key = {r["issue_key"]: r for r in runs}
+        self.assertEqual(set(by_key), {FIRST, SECOND})
+        self.assertEqual((by_key[FIRST]["headline"], by_key[FIRST]["model"]), (OWN_FIRST[0], OWN_FIRST[1]))
+        self.assertEqual((by_key[SECOND]["headline"], by_key[SECOND]["model"], by_key[SECOND]["created_at"]),
+                         ("", None, None))
+        self.assertEqual(by_key[SECOND]["run_date"], SHARED_RUN)
+
+    def test_a_limit_of_one_keeps_the_issue_without_its_own_analysis(self):
+        # sorted by the date's newest issue analysis time, ties by issue date (newer first): SECOND comes first
+        runs = self.client.get("/api/runs?scope=issue&limit=1").json()["runs"]
+        self.assertEqual([r["issue_key"] for r in runs], [SECOND])
 
 
 class SingleIssueOverviewAndRunsUnchanged(unittest.TestCase):

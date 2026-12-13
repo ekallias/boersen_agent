@@ -243,12 +243,11 @@ def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
     if issue_row:
         iss = issue_row[0]
         run = store.issue_suggestion_run(iss["issue_key"])
-        analysis = store.analysis(run, "issue") if run else None
-        # On a shared date the stored headline belongs to another issue, so none is shown (#93).
-        shared_ok = bool(run) and _may_use_analysis(store, run, f"issue:{iss['issue_key']}")
+        # The issue's own analysis. On a shared date without one there is none (#93, #179): no other issue's headline.
+        analysis = store.issue_analysis(run, iss["issue_key"]) if run else None
         issue = {"issue_key": iss["issue_key"], "issue_date": iss["issue_date"],
                  "run_date": run if analysis else None,
-                 "headline": (analysis or {}).get("data", {}).get("headline") if shared_ok else None}
+                 "headline": (analysis or {}).get("data", {}).get("headline")}
     unpriced = store.unpriced_snapshot_dates()
     daily_chart_run = store.latest_chart_run("daily")
     attention = []
@@ -342,17 +341,21 @@ def runs_payload(store: ReadOnlyStore, reports: Path, scope: str | None, limit: 
     if scope in (None, "issue"):
         for iss in store.issues(500):
             run_date = store.issue_suggestion_run(iss["issue_key"])
-            a = store.analysis(run_date, "issue") if run_date else None
-            if a is None:
+            if not run_date:
                 continue
-            # On a shared date the stored analysis is another issue's: listed with no headline, model or time (#93).
-            own = _may_use_analysis(store, run_date, f"issue:{iss['issue_key']}")
-            run = {"scope": "issue", "run_date": a["run_date"], "issue_key": iss["issue_key"],
-                   "model": a["model"] if own else None, "created_at": a["created_at"] if own else None,
-                   "headline": a["data"].get("headline", "") if own else "",
-                   "has_chart_inputs": store.has_chart_inputs(a["run_date"], f"issue:{iss['issue_key']}"),
+            a = store.issue_analysis(run_date, iss["issue_key"])
+            day_time = store.issue_analysis_time_on(run_date)  # the newest issue analysis of the date (#179)
+            if a is None and day_time is None:
+                continue
+            # Without its own analysis on a shared date: listed with no headline, model or time (#93, #179). Its sort
+            # time is then the date's newest issue analysis time.
+            run = {"scope": "issue", "run_date": run_date, "issue_key": iss["issue_key"],
+                   "model": a["model"] if a else None, "created_at": a["created_at"] if a else None,
+                   "headline": a["data"].get("headline", "") if a else "",
+                   "has_chart_inputs": store.has_chart_inputs(run_date, f"issue:{iss['issue_key']}"),
                    "files": _issue_files(reports, iss["issue_key"])}
-            rows.append(((a["run_date"], a["created_at"] or "", iss["issue_date"] or "", iss["issue_key"]), run))
+            sort_time = (a["created_at"] if a else day_time) or ""
+            rows.append(((run_date, sort_time, iss["issue_date"] or "", iss["issue_key"]), run))
     rows.sort(key=lambda row: row[0], reverse=True)
     return {"runs": [run for _, run in rows][:limit]}
 
@@ -437,9 +440,9 @@ def issue_payload(store: ReadOnlyStore, reports: Path, issue_key: str) -> dict |
         return None
     run = store.issue_suggestion_run(issue_key)
     scope = f"issue:{issue_key}"
-    # Same-date issues show the rules values and no AI text (issue #87); the same test as the security History.
-    rules_only = bool(run) and not _may_use_analysis(store, run, scope)
-    a = store.analysis(run, "issue") if run and not rules_only else None
+    # On a shared date an issue without its own analysis shows the rules values and no AI text (#87, #179).
+    rules_only = bool(run) and len(store.issue_scopes_on(run)) > 1 and store.analysis(run, scope) is None
+    a = store.issue_analysis(run, issue_key) if run and not rules_only else None
     chart = _chart_map(store, run, scope)
     sugg = _sugg_map(store, run, scope)
     data = a["data"] if a else {}
@@ -621,21 +624,13 @@ def _find_call(data: dict, key: str) -> dict | None:
     return None
 
 
-def _may_use_analysis(store: ReadOnlyStore, run_date: str, scope: str) -> bool:
-    """Whether a run of this scope may show the date's stored analysis. Analyses are stored per date, not per issue:
-    an issue scope may use it only when it is the only issue scope on that date. When two or more issue scopes
-    share the date, none of them can be sure the analysis is its own, so they show the rules values (#71, #87)."""
-    if not scope.startswith("issue"):
-        return True
-    return len(store.issue_scopes_on(run_date)) == 1
-
-
 def _run_data(store: ReadOnlyStore, run_date: str, scope: str) -> dict:
-    """The stored analysis data that a run of this scope may use (see _may_use_analysis)."""
-    if not _may_use_analysis(store, run_date, scope):
-        return {}
-    analysis_scope = "issue" if scope.startswith("issue") else scope
-    return (store.analysis(run_date, analysis_scope) or {}).get("data") or {}
+    """The stored analysis data a run of this scope shows: an issue's own analysis, else the rules values (#179)."""
+    if scope.startswith("issue:"):
+        a = store.issue_analysis(run_date, scope.split(":", 1)[1])
+    else:
+        a = store.analysis(run_date, scope)
+    return (a or {}).get("data") or {}
 
 
 def _history(store: ReadOnlyStore, key: str, rows: list[dict]) -> list[dict]:

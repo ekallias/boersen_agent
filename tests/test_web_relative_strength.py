@@ -163,6 +163,17 @@ class CalculatedRsServiceTests(unittest.TestCase):
         self.assertEqual(without_closes, {"value": None, "as_of": None, "symbol": ALL_BSP, "reason": "short_history"})
 
     def test_henkel_does_not_take_the_prices_of_henkel_vz(self):
+        # Bug #39 direction: the symbol is stored under the name "Henkel Vz" (name_symbols), Henkel must not get it.
+        insert_name_symbol(self.root, "Henkel Vz", "HVZ.DE")
+        put_closes(self.root, "test:HVZ.DE", closes_between(TODAY - timedelta(days=WINDOW), TODAY, 60))
+        plain = self.calc(rs_key_for("Henkel"))
+        self.assertEqual(plain, {"value": None, "as_of": None, "symbol": None, "reason": "short_history"})
+        vz = self.calc(HENKEL_VZ)
+        self.assertEqual(vz["value"], 120.0)
+        self.assertEqual(vz["symbol"], "HVZ.DE")
+        self.assertEqual(vz["as_of"], TODAY.isoformat())
+
+    def test_henkel_vz_does_not_take_the_prices_of_henkel(self):
         insert_name_symbol(self.root, "Henkel", "HEN3.DE")
         put_closes(self.root, "test:HEN3.DE", closes_between(TODAY - timedelta(days=WINDOW), TODAY, 60))
         plain = self.calc(rs_key_for("Henkel"))

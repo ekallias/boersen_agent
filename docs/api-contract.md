@@ -409,6 +409,7 @@ are `null` and `items` is `[]`; still `200`.
   // no provider call. value: price x 100 / median of the window, not rounded (the page shows 2 decimals). as_of: date of the newest
   // stored close. symbol: the stored market symbol, null without one. reason: null when value is set, else
   // "short_history" (no symbol, no closes, or too little history) or "old_price" (newest close more than 10 days old).
+  // A series that is both too old and too short gives "old_price", because the age check runs first.
   // value is null whenever reason is set. It is never in GET /api/stocks and does not change universe.rs.
 }
 ```

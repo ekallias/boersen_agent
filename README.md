@@ -97,6 +97,18 @@ Two CSV layouts are accepted:
   review by a year.
 - **The generic layout** of `portfolio.example.csv`. Add a `CASH` row if you want cash tracked.
 
+Number rules for quantity and price (both layouts):
+
+- **Broker export:** a dot is a thousands separator in groups of three (`1.200` is 1200, `1.200.000` is
+  1200000, `1.200,50` is 1200.5). A comma is the decimal separator (`120,54321`). `12.5`, `0.500` and
+  `1,200.50` are refused. `1,200` without a dot is read as 1.2, as before.
+- **Generic layout:** `1200`, `12.5`, `12,5`, `41.50`, `1.2000` and `1.200,50` are read as written.
+  `1.200`, `1,200` and `12.345` are refused as ambiguous: write `1200` for the large number, or `1.2` for
+  the decimal.
+- A comma before a dot (`1,200.50`) is refused in both layouts.
+
+A refused value stops the whole import with the line, the field and the value named, and nothing is written.
+
 Asset types are detected automatically:
 
 - **Funds and ETFs** (LU/IE ISINs or fund names) get the price rules only. Their stock/bond/cash

@@ -187,8 +187,8 @@ class NarrowLayoutBrowserTests(BrowserTestCase):
         if name == "trade-review":
             page.goto(self.server.url + "/trades/record")
             page.wait_for_load_state("networkidle")
-            # A holding from the menu (not "New security"): the form then needs no ISIN or name.
-            held = page.locator("#security option:not([value=new])").first.get_attribute("value")
+            # The holding with the long name, from the menu: the form then needs no ISIN or name.
+            held = page.locator("#security option", has_text=LONG_WORD).first.get_attribute("value")
             page.select_option("#security", held)
             page.fill("#quantity", RECORD_FORM["quantity"])
             page.fill("#price", RECORD_FORM["price"])
@@ -196,7 +196,9 @@ class NarrowLayoutBrowserTests(BrowserTestCase):
         else:
             page.goto(self.server.url + "/trades")
             page.wait_for_load_state("networkidle")
-            page.goto(self.server.url + page.locator('a[href^="/trades/edit/"]').first.get_attribute("href"))
+            # The buy with the long name: its edit link is in the same row.
+            edit = page.locator("tr", has_text=LONG_WORD).locator('a[href^="/trades/edit/"]').first
+            page.goto(self.server.url + edit.get_attribute("href"))
             page.wait_for_load_state("networkidle")
         page.locator("main form.trade-form button[type=submit]").click()
         page.wait_for_load_state("networkidle")

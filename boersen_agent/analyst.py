@@ -18,6 +18,8 @@ from pathlib import Path
 
 import anthropic
 
+from .stop_view import shown_stop
+
 METHODS_PATH = Path(__file__).resolve().parents[1] / "docs" / "METHODS.md"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 ACTIONS = ["SELL", "REDUCE", "WATCH", "REVIEW", "HOLD", "ADD", "BUY"]
@@ -169,6 +171,19 @@ class AnalystError(RuntimeError):
 
 
 # ------------------------------------------------------------------ fact pack
+def live_facts(lv: dict) -> dict | None:
+    """The live numbers the AI reads. After a broken 9-month low (#173) the stop and the distance are the
+    broken level and the distance from it; everything else is the stored value."""
+    if not lv:
+        return None
+    out = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in lv.items()}
+    view = shown_stop(lv)
+    if view["stop_broken"]:
+        out["stop"] = round(view["stop"], 4)
+        out["dist_to_stop_pct"] = None if view["dist_to_stop_pct"] is None else round(view["dist_to_stop_pct"], 4)
+    return out
+
+
 def _sug(s, value=None) -> dict:
     lv = s.live or {}
     u = s.universe or {}
@@ -178,7 +193,7 @@ def _sug(s, value=None) -> dict:
         "rule_engine": {"action": s.action, "confidence": s.confidence, "check": s.verification,
                         "reasons": [f"{r['text']}" + (f" [{r['marker']}]" if r["marker"] else "") +
                                     (f" ({r['pts']:+d})" if r["pts"] else "") for r in s.reasons]},
-        "live": None if not lv else {k: (round(v, 4) if isinstance(v, float) else v) for k, v in lv.items()},
+        "live": live_facts(lv),
         "stock_list": None if not u else {k: u.get(k) for k in ("list", "list_rank", "global_rank", "rs", "ht", "kuv", "kbv")},
         **(value or {}),
     }

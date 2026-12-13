@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from .. import __version__, chart_data, i18n
 from ..names import nice_name
+from ..stop_view import shown_stop
 from . import auth
 from .stocks import newsletter_stock, stock_payload, stocks_payload
 from .store_ro import ReadOnlyStore, database_ok
@@ -141,7 +142,8 @@ def _call(key: str, analysis_call: dict | None, sugg: dict | None, chart: dict |
         "override_reason": c.get("override_reason", ""),
         "series": _series(chart),
         "caption": chart.get("caption") or "",
-        "dist_to_stop_pct": _live(s).get("dist_to_stop_pct"),
+        "dist_to_stop_pct": shown_stop(_live(s))["dist_to_stop_pct"],
+        "stop_broken": shown_stop(_live(s))["stop_broken"],
     }
 
 
@@ -231,11 +233,12 @@ def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
             shown = picked(calls.get(s["key"]), s)
             if shown["action"] in OPEN_ACTIONS:
                 live = _live(s)
+                view = shown_stop(live)
                 attention.append({"key": s["key"], "name": _display_name(s["name"]), "action": shown["action"],
                                   "confidence": shown["confidence"], "source": shown["source"],
                                   "caption": (chart.get(s["key"]) or {}).get("caption") or "",
-                                  "price": live.get("price"), "stop": live.get("stop"),
-                                  "dist_to_stop_pct": live.get("dist_to_stop_pct")})
+                                  "price": live.get("price"), "stop": view["stop"],
+                                  "dist_to_stop_pct": view["dist_to_stop_pct"], "stop_broken": view["stop_broken"]})
     history = [{"date": r["date"], "total_eur": _published_total(r["total_eur"], r["date"] in unpriced)}
                for r in store.snapshots()]
     total = history[-1]["total_eur"] if history else None
@@ -511,7 +514,7 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
                     exposure[bucket] += amount or 0.0
         key = r["key"]
         sug = sugg.get(key) or {}
-        live = _live(sug)
+        view = shown_stop(_live(sug))
         shown = picked(calls.get(key), sug)
         every.append({
             "key": key, "name": _display_name(r.get("name")), "isin": _isin_of_key(key),
@@ -522,8 +525,9 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
             "action": shown["action"],
             "confidence": shown["confidence"],
             "source": shown["source"],
-            "stop": live.get("stop"),
-            "dist_to_stop_pct": live.get("dist_to_stop_pct"),
+            "stop": view["stop"],
+            "dist_to_stop_pct": view["dist_to_stop_pct"],
+            "stop_broken": view["stop_broken"],
         })
     rows = [x for x in every if asset not in ASSET_CLASSES or x["asset"] == asset]
     rows.sort(key=lambda x: x["value_eur"] or 0.0, reverse=True)
@@ -559,7 +563,8 @@ def _positions_summary(every: list[dict]) -> dict:
     """The figures of the Positions page, over the whole portfolio: the largest weight and the nearest stop
     (each with its security), and the open calls per action. Nothing here is null-filled: a missing value is None."""
     heaviest = max((r for r in every if r["weight_pct"] is not None), key=lambda r: r["weight_pct"], default=None)
-    nearest = min((r for r in every if r["dist_to_stop_pct"] is not None),
+    # A broken low (#173) is not a stop to be near: those rows are left out of the nearest stop.
+    nearest = min((r for r in every if r["dist_to_stop_pct"] is not None and not r["stop_broken"]),
                   key=lambda r: r["dist_to_stop_pct"], default=None)
     return {
         "positions": len(every),
@@ -567,6 +572,7 @@ def _positions_summary(every: list[dict]) -> dict:
                            if heaviest else None),
         "nearest_stop": ({"key": nearest["key"], "name": nearest["name"],
                           "dist_to_stop_pct": nearest["dist_to_stop_pct"]} if nearest else None),
+        "stops_all_broken": nearest is None and any(r["stop_broken"] for r in every),
         "calls_open": {a: sum(1 for r in every if r["action"] == a) for a in OPEN_ACTIONS},
     }
 
@@ -624,7 +630,7 @@ def security_payload(store: ReadOnlyStore, key: str) -> dict | None:
     detail = latest["detail"]
     universe = detail.get("universe")
     call = _call(key, _find_call(data, key), latest, chart)
-    call["stop"] = _live(latest).get("stop")  # the security card shows the stop price (#76); other calls do not
+    call["stop"] = shown_stop(_live(latest))["stop"]  # the security card shows the stop price (#76); other calls do not
     return {
         "key": key,
         "run": {"run_date": run, "scope": scope},

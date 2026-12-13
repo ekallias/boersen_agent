@@ -59,8 +59,9 @@ Call {                        // one security judgement
   rule_agreement: "agrees"|"adds_nuance"|"overrides"|null
   override_reason: string
   series: Series | null       // null when no market symbol (e.g. Sasol, Equinor)
-  caption: string             // "Price 61.50 · stop 55.20" or ""
+  caption: string             // "Price 61.50 · stop 55.20", or "Price 61.50 · low broken at 55.20" when broken (#173); or ""
   dist_to_stop_pct: number | null
+  stop_broken: boolean        // #173: see "Broken 9-month low"
 }
 
 RegimeRow {
@@ -209,10 +210,14 @@ checked and shown for review, and only the review's Save writes, once.
   value_history: { date, total_eur: number | null }[]   // snapshots, oldest first; null for a snapshot with such a row
   regime: { key, label, now: State, newsletter: State, diverges: boolean }[]
   attention: { key, name, action: Action, confidence, source: "ai"|"rules", caption,
-               price: number | null, stop: number | null, dist_to_stop_pct: number | null }[]
+               price: number | null, stop: number | null, dist_to_stop_pct: number | null,
+               stop_broken: boolean }[]
                                     // latest daily run: SELL, REDUCE, REVIEW, BUY. action and confidence follow the
                                     // shared rule below (the same numbers as the Positions page and the security card).
                                     // price, stop and dist_to_stop_pct are the live numbers of that run (null when unknown)
+                                    // stop_broken (#173): true when a weekly close broke the 9-month low. Then stop is the
+                                    // broken low (breach_level) and dist_to_stop_pct is (price - stop) / stop * 100, the
+                                    // distance from the broken low. Otherwise the stored values. See "Broken 9-month low".
   questions_for_user: string[]      // from the latest daily run
 
   // Added for the overview page (#75); existing keys above are unchanged.
@@ -321,7 +326,8 @@ the whole snapshot.
                                      // has no EUR value, the sum of the priced rows; null when none is priced
   rows: { key, name, isin, symbol, asset: "stock"|"fund"|"bond"|"cash", quantity, price, currency,
           value_eur, weight_pct, pnl_pct, action: Action | null, confidence: number | null,
-          source: "ai"|"rules"|null, stop: number | null, dist_to_stop_pct: number | null }[]
+          source: "ai"|"rules"|null, stop: number | null, dist_to_stop_pct: number | null,
+          stop_broken: boolean }[]    // stop and dist_to_stop_pct as for attention (#173)
   calls_run_date: string | null     // the daily brief the calls come from (latest daily run); null when none
   strategy: { actual_pct: {[bucket]: number | null}, target_pct: {[bucket]: number | null} }
   notes: string[]
@@ -329,7 +335,9 @@ the whole snapshot.
   summary: {                        // whole portfolio, unfiltered (#76); the Positions page figures
     positions: number,
     largest_weight: { key, name, weight_pct } | null,       // heaviest priced row; null when none is priced
-    nearest_stop: { key, name, dist_to_stop_pct } | null,   // smallest distance to a stop; null when none has one
+    nearest_stop: { key, name, dist_to_stop_pct } | null,   // smallest distance to a stop; null when none has one.
+                                                            // Rows with a broken low (stop_broken) are not counted (#173)
+    stops_all_broken: boolean,        // true when no row has a distance to a stop but at least one row is broken (#173)
     calls_open: { SELL: number, REDUCE: number, REVIEW: number, BUY: number }  // rows with that action
   }
 }
@@ -361,6 +369,8 @@ in every view; storage is unchanged (no per-issue analyses, no migration).
 ### `GET /api/securities/{key}`
 404 when the key has never had a call. `run` is the run the call comes from.
 `call.stop` (#76, additive) is only on this endpoint: the stop price from the live data, or null. `call.dist_to_stop_pct` was already there.
+`call.stop_broken` (#173): true when the 9-month low is broken (a weekly close broke it and a live price exists). Then
+`call.stop` is the broken low and `call.dist_to_stop_pct` the distance from it; every other security has false.
 `{ key, run: { run_date, scope }, call: Call,
    history: { run_date, scope, action: Action, confidence: number | null, source: "ai"|"rules",
               rules_action: Action, rules_confidence: number | null, label: "" | "rules only" }[],
@@ -431,3 +441,16 @@ Zero and missing stay apart: a missing value is `null`, a real `0` stays `0`.
 | `value_history`, `total_eur` | `snapshots` |
 | issue fields | `issues` |
 | `files` | the reports directory, matched by name |
+
+## Broken 9-month low (#173)
+
+After a weekly close breaks the 9-month (39-week) low, the stored `live.stop` is the rolling low, which includes the
+breach close itself. The API does not change the stored values. For a security with `stop_breach_confirmed` true,
+a `breach_level` and a live price, the API reports:
+
+- `stop` = `breach_level` (the low that the weekly close broke)
+- `dist_to_stop_pct` = (price - breach_level) / breach_level * 100 (negative below the low, positive above it intraweek)
+- `stop_broken` = true
+
+Every other security reports the stored values and `stop_broken` = false. The rule actions, reasons, confidence and the
+stored `live` numbers are the same as before. The dashed rolling-stop line in charts is unchanged.

@@ -80,17 +80,20 @@ def _chip(c: dict) -> str:
 
 def _action(a: dict, labels: dict) -> str:
     is_sell = a["action"].upper() == "SELL"
+    broken = bool(a.get("stop_broken"))  # a broken 9-month low (#173): red distance, unfilled bar
     pct, shown = brief.stop_distance(a.get("above_stop_pct"))
     if is_sell:
         fill, tone = RED, RED
         badge_bg, badge_fg = RED, "#FFFFFF"
-    elif pct is not None and pct < 15:
+    elif pct is not None and pct < 15 and not broken:
         fill, tone = AMBER, "#8A5700"
         badge_bg, badge_fg = "#F1DFB8", "#5E3C00"
     else:
         fill, tone = NAVY, INK
         badge_bg, badge_fg = "#F1DFB8", "#5E3C00"
-    if pct is None:
+    if broken:
+        tone, bar_pct = RED, 0.0
+    elif pct is None:
         tone, bar_pct = MUTED, 0.0
     else:
         bar_pct = max(2.0, min(pct / 40 * 100, 100))
@@ -108,7 +111,7 @@ def _action(a: dict, labels: dict) -> str:
         f"{override}"
         f'<div style="color: {BODY}; margin: 6px 0 10px">{esc(a["text"])}</div>'
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
-        f'<td style="font-size: 12px; color: {MUTED}">{esc(labels["above_stop"])}</td>'
+        f'<td style="font-size: 12px; color: {MUTED}">{esc(labels["from_broken_low"] if broken else labels["above_stop"])}</td>'
         f'<td align="right" style="font-size: 12px; font-weight: 700; color: {tone}">{shown}</td>'
         f"</tr></table>"
         f'<div style="margin: 4px 0 4px">{_bar(bar_pct, fill)}</div>'

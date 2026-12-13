@@ -34,7 +34,7 @@
   <div class="fig">
     <div class="label">{{ _("Nearest stop") }}</div>
     <div class="value{% if ns and (ns.dist_to_stop_pct | stop_zone) == 'near' %} stop-near{% endif %}">{{ (ns.dist_to_stop_pct if ns else none) | pct }}</div>
-    <div class="sub muted">{% if ns %}{{ ns.name }}{% else %}{{ _("No stop price yet") }}{% endif %}</div>
+    <div class="sub muted">{% if ns %}{{ ns.name }}{% elif summ.stops_all_broken %}{{ _("All lows broken") }}{% else %}{{ _("No stop price yet") }}{% endif %}</div>
   </div>
   <div class="fig">
     <div class="label">{{ _("Calls open") }}</div>
@@ -60,7 +60,7 @@
     <td class="num c-weight" data-label="{{ _("Weight") }}">{% if r.weight_pct is not none %}<span class="weight-num">{{ r.weight_pct | pct }}</span> <progress class="weight-bar" max="100" value="{{ r.weight_pct }}">{{ r.weight_pct | pct }}</progress>{% else %}{{ r.weight_pct | pct }}{% endif %}</td>
     <td class="num c-pnl{% if r.pnl_pct is not none and r.pnl_pct > 0 %} up{% elif r.pnl_pct is not none and r.pnl_pct < 0 %} down{% endif %}">{{ r.pnl_pct | signed_pct }}</td>
     <td class="c-call">{% if r.action %}{{ badge(r.action) }}{% else %}<span class="muted">{{ _("No call") }}</span>{% endif %}</td>
-    <td class="num c-stop" data-label="{{ _("Stop distance") }}">{% set zone = r.dist_to_stop_pct | stop_zone %}{% if zone == "near" %}<span class="stop-near">{{ _("Near") }} · {{ r.dist_to_stop_pct | pct }}</span>{% elif zone == "caution" %}<span class="stop-caution">{{ _("Caution") }} · {{ r.dist_to_stop_pct | pct }}</span>{% else %}{{ r.dist_to_stop_pct | pct }}{% endif %}</td>
+    <td class="num c-stop" data-label="{{ _("Stop distance") }}">{% set zone = r.dist_to_stop_pct | stop_zone %}{% if r.stop_broken %}{{ _("Broken") }} · {{ r.dist_to_stop_pct | pct }}{% elif zone == "near" %}<span class="stop-near">{{ _("Near") }} · {{ r.dist_to_stop_pct | pct }}</span>{% elif zone == "caution" %}<span class="stop-caution">{{ _("Caution") }} · {{ r.dist_to_stop_pct | pct }}</span>{% else %}{{ r.dist_to_stop_pct | pct }}{% endif %}</td>
   </tr>
   {% endfor %}
   </tbody>

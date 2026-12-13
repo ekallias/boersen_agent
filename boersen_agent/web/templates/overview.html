@@ -81,10 +81,18 @@
     <div class="attn">
       <span class="attn-call">{{ badge(a.action) }}</span>
       <span class="attn-name"><a class="attn-link" href="/securities/{{ a.key }}">{{ a.name }}</a>{{ price_flag(prices.reason(a.name, a.key)) }}</span>
+      {% if a.stop_broken %}
+      <span class="attn-price">{{ _("Price") }} {{ a.price | number(2) }} · {{ _("Low broken at") }} {{ a.stop | number(2) }}</span>
+      {% else %}
       <span class="attn-price">{% if a.price is none %}{{ _("No live price") }}{% else %}{{ _("Price") }} {{ a.price | number(2) }} · {{ _("Stop") }} {{ a.stop | number(2) }}{% endif %}</span>
+      {% endif %}
       <span class="attn-conf"><span class="conf-num">{{ a.confidence | number(0) }}</span><progress class="conf-bar" max="100" value="{{ a.confidence or 0 }}" aria-hidden="true"></progress></span>
+      {% if a.stop_broken %}
+      <span class="attn-dist">{{ a.dist_to_stop_pct | pct }} {{ _("from broken low") }}</span>
+      {% else %}
       {% set zone = a.dist_to_stop_pct | stop_zone %}
       <span class="attn-dist{% if zone %} stop-{{ zone }}{% endif %}">{% if zone == "near" %}{{ _("Near") }} · {% elif zone == "caution" %}{{ _("Caution") }} · {% endif %}{{ a.dist_to_stop_pct | pct }}{% if a.dist_to_stop_pct is not none %} {{ _("to stop") }}{% endif %}</span>
+      {% endif %}
     </div>
   </li>
   {% endfor %}

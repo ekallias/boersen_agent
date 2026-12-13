@@ -72,7 +72,8 @@ STACK_CELLS_JS = """() => Array.from(document.querySelectorAll('table.stack')).m
       return { title: td.classList.contains('row-title'), label: td.dataset.label || null,
                before: getComputedStyle(td, '::before').content, action: !!td.querySelector('a, button, form'),
                text: td.textContent.trim().slice(0, 40), left: r.left, right: r.right, width: r.width,
-               scrollWide: td.scrollWidth > td.clientWidth + 1 };
+               scrollWide: td.scrollWidth > td.clientWidth + 1, transform: getComputedStyle(td).textTransform,
+               fontSize: getComputedStyle(td).fontSize, spacing: getComputedStyle(td).letterSpacing };
     })}));
   return { head, rows, display: getComputedStyle(t).display };
 })"""
@@ -82,11 +83,12 @@ TABLE_HEADS_JS = """() => Array.from(document.querySelectorAll('main table')).ma
   display: getComputedStyle(t).display,
   heads: t.rows.length ? Array.from(t.rows[0].cells).map(c => c.getBoundingClientRect().height) : []}))"""
 
-# Every word of every stacked table cell that is split across lines. A word with a hyphen may break at the hyphen,
-# so it is skipped; any other split word must be wider than its row, or it broke inside the word.
-SPLIT_WORDS_JS = """() => {
+# Every word of the cells matched by the selector that is split across lines. A word with a hyphen may break at the
+# hyphen, so it is skipped; any other split word must be wider than its row (the table row, or the stacked block),
+# or it broke inside the word.
+SPLIT_WORDS_JS = """(selector) => {
   const out = [];
-  document.querySelectorAll('table.stack td, table.stack th').forEach(cell => {
+  document.querySelectorAll(selector).forEach(cell => {
     const rowWidth = cell.parentElement.getBoundingClientRect().width;
     const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
     let node;
@@ -103,7 +105,8 @@ SPLIT_WORDS_JS = """() => {
         const probe = document.createElement('span');
         probe.textContent = m[0];
         probe.style.cssText = 'position:absolute;left:0;top:0;white-space:nowrap;font-family:' + cs.fontFamily +
-          ';font-size:' + cs.fontSize + ';font-weight:' + cs.fontWeight + ';letter-spacing:' + cs.letterSpacing;
+          ';font-size:' + cs.fontSize + ';font-weight:' + cs.fontWeight + ';letter-spacing:' + cs.letterSpacing +
+          ';text-transform:' + cs.textTransform;
         document.body.appendChild(probe);
         const wordWidth = probe.getBoundingClientRect().width;
         probe.remove();
@@ -137,7 +140,18 @@ def seed_long_text(root):
         }
         store.save_analysis(ws.DAILY_DATE, "daily", SimpleNamespace(model="test-model", data=daily, usage={}),
                             "2026-11-05T08:00:00+01:00")
-        store.save_chart_inputs(ws.DAILY_DATE, "daily", [brief_action(CHART_DATES, CHART_AVERAGES),
+        # A security is a link only when a stored call has its key (the page then has its security link): both
+        # long-text securities get one, so the daily and issue tables carry links with long names.
+        store.save_suggestions(ws.DAILY_DATE, "daily", [
+            {"key": STOCK_ISIN, "name": PHRASE_NAME, "action": "SELL", "confidence": 70,
+             "isin": STOCK_ISIN, "symbol": None},
+            {"key": LONG_ISIN, "name": LONG_NAME, "action": "HOLD", "confidence": 55,
+             "isin": LONG_ISIN, "symbol": None}])
+        # The daily calls are listed in the order of the brief's charts, so the long-name security gets one too.
+        long_chart = brief_action(CHART_DATES, CHART_AVERAGES)
+        long_chart.update(key=LONG_ISIN, position=1)
+        long_chart["data"].update(key=LONG_ISIN, name=LONG_NAME)
+        store.save_chart_inputs(ws.DAILY_DATE, "daily", [brief_action(CHART_DATES, CHART_AVERAGES), long_chart,
                                                          {"kind": "regime", "key": "all", "data": REGIME}])
         issue = {
             "headline": "Testausgabe mit langem Text", "summary": "Synthetische Ausgabe.",
@@ -270,6 +284,11 @@ class NarrowLayoutBrowserTests(BrowserTestCase):
                                 self.assertLessEqual(cell["right"], width, where)
                                 self.assertFalse(cell["scrollWide"], where + " is cut off")
                                 self.assertGreaterEqual(cell["width"], row["width"] - 2, where + " is not full width")
+                                if cell["title"]:
+                                    # The row title looks like the other stacked tables' titles: not the uppercase
+                                    # header style that a review page's title cell (a th) would otherwise get.
+                                    self.assertEqual((cell["transform"], cell["spacing"], cell["fontSize"]),
+                                                     ("none", "normal", "15px"), where + " title style differs")
                                 if cell["title"] or not head:
                                     continue  # the row title, or a column with no name (Edit, Reset)
                                 if cell["label"] is None:
@@ -295,9 +314,41 @@ class NarrowLayoutBrowserTests(BrowserTestCase):
         for name in ("daily", "issue", "trades", "trade-review", "trade-edit-review"):
             with self.subTest(page=name):
                 self.open_page(page, name, STACK_PATHS[name])
-                for item in page.evaluate(SPLIT_WORDS_JS):
+                for item in page.evaluate(SPLIT_WORDS_JS, "table.stack td, table.stack th"):
                     self.assertGreater(item["wordWidth"], item["rowWidth"],
                                        f"{name}: '{item['word']}' breaks inside the word though it fits the row")
+        context.close()
+
+    def test_at_768_px_and_wider_a_name_never_breaks_inside_a_word(self):
+        """The real tables (daily and issue) keep names whole: a word breaks only if it is wider than the table row.
+        The touch sizes and the mouse size are all checked, as the table names are the same at each size."""
+        for width, height, touch in ((768, 1024, True), (1024, 768, True), (DESKTOP[0], DESKTOP[1], False)):
+            context, page, seen = self.signed_in(width, height, touch=touch)
+            for name in ("daily", "issue"):
+                with self.subTest(width=width, height=height, touch=touch, page=name):
+                    self.open_page(page, name, STACK_PATHS[name])
+                    cells = page.evaluate("document.querySelectorAll('main table td').length")
+                    self.assertGreater(cells, 0, f"{name} at {width} px: no table cells to check")
+                    for item in page.evaluate(SPLIT_WORDS_JS, "main table td, main table th"):
+                        self.assertGreater(item["wordWidth"], item["rowWidth"],
+                                           f"{name} at {width}x{height}: '{item['word']}' breaks inside the word "
+                                           f"though it fits the row")
+            self.assertEqual(seen["errors"], [], f"console or network errors at {width}x{height}")
+            context.close()
+
+    def test_at_390_px_a_one_word_link_name_fits_its_box(self):
+        """A link whose name is one long word (LONG_NAME) cannot push its table box or the page wider than the screen."""
+        context, page, _seen = self.signed_in(PHONE)
+        self.open_page(page, "daily", STACK_PATHS["daily"])
+        link = page.locator("table.stack td.row-title a", has_text=LONG_NAME)
+        self.assertEqual(link.count(), 1, "the one-word link name is not on the daily page")
+        fit = link.evaluate("a => { const r = a.getBoundingClientRect(); const box = a.closest('.table-wrap');"
+                            " const b = box.getBoundingClientRect(); return { right: r.right, boxRight: b.right,"
+                            " scroll: box.scrollWidth, client: box.clientWidth, text: a.textContent.trim() }; }")
+        self.assertEqual(fit["text"], LONG_NAME)
+        self.assertLessEqual(fit["right"], PHONE, "the one-word link runs past the screen")
+        self.assertLessEqual(fit["right"], fit["boxRight"] + 1, "the one-word link runs past its table box")
+        self.assertLessEqual(fit["scroll"], fit["client"] + 1, "the table box scrolls sideways for the one-word link")
         context.close()
 
     def test_at_768_px_and_wider_the_daily_and_issue_tables_stay_tables_with_headers(self):
@@ -320,7 +371,12 @@ class NarrowLayoutBrowserTests(BrowserTestCase):
             context, page, seen = self.signed_in(width, height, touch=True)
             self.assertTrue(page.evaluate("matchMedia('(pointer: coarse)').matches"),
                             "the touch context does not report a coarse pointer")
-            pages = [("sign-in", "/login")] + self.pages() + [NOT_FOUND_PAGE]
+            # The edit form (not its review) is measured too: the buy with the long name, from the trades page.
+            page.goto(self.server.url + "/trades")
+            page.wait_for_load_state("networkidle")
+            edit_form = page.locator("tr", has_text=LONG_WORD).locator('a[href^="/trades/edit/"]').first
+            pages = ([("sign-in", "/login")] + self.pages() + [("trade-edit", edit_form.get_attribute("href"))]
+                     + [NOT_FOUND_PAGE])
             for name, path in pages:
                 with self.subTest(width=width, page=name):
                     if name == "sign-in":

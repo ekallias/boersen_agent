@@ -5,6 +5,7 @@ Every response is built from the same payload functions the HTML pages use, so t
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -702,8 +703,13 @@ def whatif_payload(store: ReadOnlyStore, stocks: float, bonds: float, cash: floa
             "delta_pct": delta, "notes": notes}
 
 
-def archive_payload(reports: Path, limit: int) -> dict:
+def archive_payload(reports: Path, issue_dates: dict[str, str], limit: int | None) -> dict:
+    """Every report on disk, newest first across both kinds (#180). A daily brief is dated by its file name, a
+    newsletter report by the printed date of its issue; without one, by the newest change time of its files.
+    On one date the newsletter report comes first, then the higher issue key. `limit` cuts after the sort
+    (None: every report). One report, with all its formats, is one item."""
     groups: dict[tuple[str, str], dict] = {}
+    changed: dict[tuple[str, str], float] = {}
     if reports.is_dir():
         for p in reports.iterdir():
             m = REPORT_NAME.match(p.name)
@@ -720,15 +726,22 @@ def archive_payload(reports: Path, limit: int) -> dict:
                          "title": f"Newsletter report {ident}"}
             groups.setdefault(key, entry)
             groups[key].setdefault("files", [])
+            stat = p.stat()
+            changed[key] = max(changed.get(key, 0.0), stat.st_mtime)
             groups[key]["files"].append({"kind": p.suffix[1:], "name": p.name,
-                                         "url": f"/api/reports/{p.name}", "bytes": p.stat().st_size})
-    items = []
-    for g in groups.values():
+                                         "url": f"/api/reports/{p.name}", "bytes": stat.st_size})
+    ranked = []
+    for key, g in groups.items():
         g["files"].sort(key=lambda f: FILE_KINDS.index(f["kind"]))
-        items.append(g)
-    # daily briefs first, then newsletter reports; newest first within each group
-    items.sort(key=lambda g: (g["scope"] == "daily", g["run_date"] or g["issue_key"]), reverse=True)
-    return {"items": items[:limit]}
+        if g["scope"] == "daily":
+            sort_key = (g["run_date"], 0, g["run_date"])
+        else:
+            day = issue_dates.get(g["issue_key"]) or datetime.fromtimestamp(changed[key]).date().isoformat()
+            sort_key = (day, 1, g["issue_key"])  # on one day the newsletter report sorts above the brief
+        ranked.append((sort_key, g))
+    ranked.sort(key=lambda r: r[0], reverse=True)
+    items = [g for _, g in ranked]
+    return {"items": items if limit is None else items[:limit]}
 
 
 # ---------------------------------------------------------------- routes
@@ -826,8 +839,8 @@ def strategy_whatif(stocks: float, bonds: float, cash: float, store: ReadOnlySto
 
 
 @router.get("/api/archive", dependencies=[Depends(require_session)])
-def archive(limit: int = 50, reports: Path = Depends(reports_dir)):
-    return archive_payload(reports, _limit(limit))
+def archive(limit: int = 50, store: ReadOnlyStore = Depends(get_store), reports: Path = Depends(reports_dir)):
+    return archive_payload(reports, store.issue_dates(), _limit(limit))
 
 
 @router.get("/api/reports/{name}", dependencies=[Depends(require_session)])

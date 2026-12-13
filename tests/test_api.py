@@ -3,6 +3,7 @@ import os
 import re
 import tempfile
 import unittest
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -396,6 +397,95 @@ class ReadOnlyBackfillTablesTests(unittest.TestCase):
             with self.assertRaises(sqlite3.OperationalError, msg=sql):
                 self.ro.db.execute(sql, args)
         self.assertEqual(self.ro.db.execute("SELECT COUNT(*) FROM watchlist").fetchone()[0], 0)
+
+
+class ArchiveOrderTests(ApiTestCase):
+    """The archive (#180): every report on disk, newest first across both kinds; `limit` cuts after the sort.
+    Generated files and issue rows only."""
+
+    def make_report(self, name: str, changed: datetime | None = None) -> None:
+        reports = self.root / "reports"
+        reports.mkdir(exist_ok=True)
+        path = reports / name
+        path.write_bytes(b"x")
+        if changed is not None:
+            os.utime(path, (changed.timestamp(), changed.timestamp()))
+
+    def add_issue(self, key: str, issue_date: str) -> None:
+        store = Store(self.root / "data" / "agent.db")
+        with store.db:
+            store.db.execute("INSERT INTO issues VALUES (?,?,?,?,?,?,?)",
+                             (key, issue_date, None, issue_date + "T08:00:00", "{}", "{}", "[]"))
+        store.close()
+
+    def archive(self, query: str = "") -> list[dict]:
+        self.login()
+        r = self.client.get("/api/archive" + query)
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()["items"]
+
+    def test_more_than_fifty_briefs_keep_the_newsletter_report(self):
+        for i in range(60):  # 1 Jan to 1 Mar 2026
+            self.make_report(f"{(date(2026, 1, 1) + timedelta(days=i)).isoformat()}_daily-brief.md")
+        self.make_report("2026-22_newsletter-report.pdf")
+        self.add_issue("2026-22", "2026-02-27")  # inside the newest 50 items
+        items = self.archive()  # default limit 50
+        self.assertEqual(len(items), 50)
+        self.assertEqual(items[0]["title"], "Daily brief 2026-03-01")
+        self.assertIn("Newsletter report 2026-22", [i["title"] for i in items])
+
+    def test_briefs_and_reports_are_interleaved_by_date_with_ties(self):
+        for day in ["2026-02-20", "2026-02-27", "2026-03-02"]:
+            self.make_report(f"{day}_daily-brief.md")
+        self.make_report("2026-21_newsletter-report.pdf")
+        self.make_report("2026-22_newsletter-report.pdf")
+        self.make_report("2026-23_newsletter-report.pdf")
+        self.add_issue("2026-21", "2026-02-27")
+        self.add_issue("2026-22", "2026-02-27")
+        self.add_issue("2026-23", "2026-02-13")
+        self.assertEqual([i["title"] for i in self.archive("?limit=500")], [
+            "Daily brief 2026-03-02",
+            "Newsletter report 2026-22",  # same date: the report first, then the higher issue key
+            "Newsletter report 2026-21",
+            "Daily brief 2026-02-27",
+            "Daily brief 2026-02-20",
+            "Newsletter report 2026-23",
+        ])
+
+    def test_limit_cuts_after_the_sort_and_one_report_counts_once(self):
+        for name in ["2026-02-27_daily-brief.pdf", "2026-02-27_daily-brief.html", "2026-02-27_daily-brief.md",
+                     "2026-03-02_daily-brief.md", "2026-01-05_daily-brief.md"]:
+            self.make_report(name)
+        self.make_report("2026-22_newsletter-report.pdf")
+        self.add_issue("2026-22", "2026-02-20")
+        items = self.archive("?limit=2")
+        self.assertEqual([i["title"] for i in items], ["Daily brief 2026-03-02", "Daily brief 2026-02-27"])
+        self.assertEqual([f["kind"] for f in items[1]["files"]], ["pdf", "html", "md"])
+
+    def test_issue_without_a_date_uses_the_newest_change_time_of_its_files(self):
+        self.make_report("2026-30_newsletter-report.pdf", changed=datetime(2026, 2, 26, 12, 0))
+        self.make_report("2026-02-20_daily-brief.md")
+        self.make_report("2026-03-02_daily-brief.md")
+        self.add_issue("2026-29", "2026-02-27")  # the database is there, but has no row for 2026-30
+        self.assertEqual([i["title"] for i in self.archive("?limit=500")], [
+            "Daily brief 2026-03-02", "Newsletter report 2026-30", "Daily brief 2026-02-20"])
+
+    def test_no_database_file_still_lists_by_change_time(self):
+        self.make_report("2026-30_newsletter-report.pdf", changed=datetime(2026, 2, 26, 12, 0))
+        self.make_report("2026-02-20_daily-brief.md")
+        self.make_report("2026-03-02_daily-brief.md")
+        self.assertFalse((self.root / "data" / "agent.db").exists())
+        self.assertEqual([i["title"] for i in self.archive("?limit=500")], [
+            "Daily brief 2026-03-02", "Newsletter report 2026-30", "Daily brief 2026-02-20"])
+
+    def test_archive_page_lists_every_report_oldest_included(self):
+        for i in range(520):
+            self.make_report(f"{(date(2024, 1, 1) + timedelta(days=i)).isoformat()}_daily-brief.md")
+        self.login()
+        r = self.client.get("/archive")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.text.count('href="/daily/'), 520)
+        self.assertIn('href="/daily/2024-01-01"', r.text)
 
 
 if __name__ == "__main__":

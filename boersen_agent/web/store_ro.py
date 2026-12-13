@@ -155,6 +155,10 @@ class ReadOnlyStore:
         return self._rows("SELECT issue_key, issue_date, ingested_at FROM issues "
                           "ORDER BY issue_date DESC LIMIT ?", (limit,))
 
+    def issue_dates(self) -> dict[str, str]:
+        """The printed date of every ingested issue, by issue key: the archive dates newsletter reports by it (#180)."""
+        return {r["issue_key"]: r["issue_date"] for r in self._rows("SELECT issue_key, issue_date FROM issues")}
+
     def issue(self, issue_key: str) -> dict | None:
         return self._one("SELECT issue_key, issue_date, ingested_at FROM issues WHERE issue_key=?", (issue_key,))
 

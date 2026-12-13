@@ -21,6 +21,8 @@ fi
 repo=$(cd "$(dirname "$0")/.." && pwd)
 log=$2
 python=${PYTHON:-python3}
+# A failure before the run starts must not leave an older log whose EXIT=0 could be read as this run's result.
+rm -f "$log"
 
 full=$(git -C "$repo" rev-parse --verify --quiet "$1^{commit}") || {
     echo "not a commit: $1" >&2

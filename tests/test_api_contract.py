@@ -118,9 +118,10 @@ class ContractTests(ApiTestCase):
 class StocksContractTests(ApiTestCase):
     """Stock view (#30): GET /api/stocks and GET /api/stocks/{key}, shapes as in docs/api-contract.md."""
     ITEM_KEYS = {"key", "name", "isin", "sector", "lists"}
-    DETAIL_KEYS = {"key", "issue_key", "issue_date", "name", "isin", "dispo", "universe", "call"}
+    DETAIL_KEYS = {"key", "issue_key", "issue_date", "name", "isin", "dispo", "universe", "call", "calculated_rs"}
     DISPO_KEYS = {"list", "sector", "rec", "rec_date", "rec_price", "price_in_issue", "kgv", "stop_9m"}
     UNIVERSE_KEYS = {"list", "list_rank", "rs", "ht", "kuv", "kbv"}
+    CALCULATED_RS_KEYS = {"value", "as_of", "symbol", "reason"}  # #161
 
     def setUp(self):
         super().setUp()
@@ -151,6 +152,10 @@ class StocksContractTests(ApiTestCase):
         self.assertEqual(keys(body), self.DETAIL_KEYS)
         self.assertEqual(keys(body["dispo"]), self.DISPO_KEYS)
         self.assertEqual(keys(body["universe"]), self.UNIVERSE_KEYS)
+        self.assertEqual(keys(body["calculated_rs"]), self.CALCULATED_RS_KEYS)
+        # #161: no stored symbol for this stock, so no value and a reason; value is null whenever reason is set
+        self.assertEqual(body["calculated_rs"], {"value": None, "as_of": None, "symbol": None,
+                                                 "reason": "short_history"})
 
     def test_stock_detail_shape_for_rs_only_stock(self):
         self.login()
@@ -160,6 +165,7 @@ class StocksContractTests(ApiTestCase):
         self.assertIsNone(body["isin"])
         self.assertIsNone(body["dispo"])
         self.assertEqual(keys(body["universe"]), self.UNIVERSE_KEYS)
+        self.assertEqual(keys(body["calculated_rs"]), self.CALCULATED_RS_KEYS)
 
     def test_stock_detail_unknown_key_is_not_found(self):
         self.login()

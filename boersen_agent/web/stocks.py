@@ -1,5 +1,10 @@
 """The stock view (#30): every stock of the latest ingested newsletter issue, from the Dispo list and the RS
-(relative strength) list. Newsletter data only, read-only, no guessing.
+(relative strength) list. Newsletter data, read-only, no guessing.
+
+The calculated relative strength (#161) is the one value from stored prices: rules.relative_strength on the stored
+closes of the stock's series, from the pipeline's start date (Market.start), with the rs_months rule. It is shown only
+on the stock page and in GET /api/stocks/{key} as calculated_rs; it is never in the stock list and never replaces or
+ranks against the newsletter's RS. Reads only, no provider call.
 
 Matching: a Dispo stock is joined to an RS row only when its full name (ignoring case and extra spaces)
 matches exactly one Dispo row and exactly one RS row. name_key is not used here: it merges 'Henkel' and
@@ -12,10 +17,19 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from .. import i18n
 from ..names import nice_name
-from .store_ro import ReadOnlyStore
+from ..rules import relative_strength
+from . import formats
+from .store_ro import PriceFlags, ReadOnlyStore
+
+BERLIN = ZoneInfo("Europe/Berlin")
+RS_PRICE_MAX_AGE_DAYS = 10  # the newest stored close may be this old at most; an older one gives no value (#161)
+REASON_SHORT_HISTORY = "short_history"  # no symbol, no closes, or too little history for the median
+REASON_OLD_PRICE = "old_price"  # the newest stored close is more than RS_PRICE_MAX_AGE_DAYS old
 
 
 def fold(name: str | None) -> str:
@@ -124,8 +138,47 @@ def _call_link(refs: list[dict], isin: str | None, name: str) -> dict | None:
     return None
 
 
-def stock_payload(store: ReadOnlyStore, key: str) -> dict | None:
-    """One stock of the latest issue, with its Dispo and RS data. None when the key is not in that issue."""
+def calculated_rs(store: ReadOnlyStore, flags: PriceFlags, name: str, isin: str | None, rs_months: int,
+                  today: date) -> dict:
+    """The relative strength calculated from the stored closes (#161): { value, as_of, symbol, reason }.
+
+    The closes are the stock's stored series from flags.start (the pipeline's Market.start), oldest first, and the
+    value is rules.relative_strength on them, unchanged. value is None exactly when reason is set: REASON_SHORT_HISTORY
+    (no symbol, no closes, or too little history) or REASON_OLD_PRICE (newest close older than RS_PRICE_MAX_AGE_DAYS).
+    as_of is the date of the newest stored close (None without closes); symbol is None without a stored symbol.
+    Read-only: no provider call."""
+    series = flags.series(name, isin)
+    symbol = None if series.startswith("nosymbol:") else series.partition(":")[2]
+    closes = store.price_closes(series)  # oldest first, no NULL closes
+    out = {"value": None, "as_of": closes[-1][0] if closes else None, "symbol": symbol, "reason": None}
+    if not closes:
+        out["reason"] = REASON_SHORT_HISTORY
+    elif date.fromisoformat(closes[-1][0]) < today - timedelta(days=RS_PRICE_MAX_AGE_DAYS):
+        out["reason"] = REASON_OLD_PRICE
+    else:
+        window = [(day, close) for day, close in closes if day >= flags.start.isoformat()]
+        value = relative_strength(window, rs_months)
+        if value is None:
+            out["reason"] = REASON_SHORT_HISTORY
+        else:
+            out["value"] = value
+    return out
+
+
+def calculated_rs_text(c: dict, rs_months: int) -> str:
+    """The muted note under the newsletter RS on the stock page (#161), in the report language."""
+    if c["reason"] == REASON_OLD_PRICE:
+        return i18n._("Calculated: no recent price.")
+    if c["reason"] == REASON_SHORT_HISTORY:
+        return i18n._("Calculated: not enough price history.")
+    return i18n._("Calculated: {value} ({symbol}, close of {date}, price ÷ {months}-month median × 100)").format(
+        value=formats.number(c["value"]), symbol=c["symbol"], date=formats.date_short(c["as_of"]), months=rs_months)
+
+
+def stock_payload(store: ReadOnlyStore, key: str, cfg, today: date | None = None) -> dict | None:
+    """One stock of the latest issue, with its Dispo and RS data and the calculated RS (#161). cfg gives the price
+    provider, the history years and the rs_months rule; today defaults to the Berlin date. None when the key is not
+    in that issue."""
     iss = _issue(store)
     if iss is None:
         return None
@@ -134,6 +187,8 @@ def stock_payload(store: ReadOnlyStore, key: str) -> dict | None:
         return None
     d, rs = entry["dispo"], entry["rs"]
     name = entry["name"]
+    today = today or datetime.now(BERLIN).date()
+    flags = PriceFlags(store, cfg.provider, cfg.history_years, today)
     return {
         "key": key,
         "issue_key": iss["issue_key"],
@@ -150,4 +205,6 @@ def stock_payload(store: ReadOnlyStore, key: str) -> dict | None:
             "ht": rs["ht"] or None, "kuv": rs["kuv"], "kbv": rs["kbv"],
         },
         "call": _call_link(store.suggestion_refs(), entry["isin"], name),
+        "calculated_rs": calculated_rs(store, flags, nice_name(name), entry["isin"] or key,
+                                       cfg.rule("rs_months"), today),
     }

@@ -778,8 +778,8 @@ def stocks(q: str | None = None, list_name: str | None = Query(None, alias="list
 
 
 @router.get("/api/stocks/{key}", dependencies=[Depends(require_session)])
-def stock(key: str, store: ReadOnlyStore = Depends(get_store)):
-    payload = stock_payload(store, key)
+def stock(key: str, request: Request, store: ReadOnlyStore = Depends(get_store)):
+    payload = stock_payload(store, key, request.app.state.cfg)
     if payload is None:
         raise ApiError("not_found", "No such stock in the latest issue.")
     return payload

@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
 from .. import i18n, pricechart, trading_days
-from . import api, auth, formats, market_strip, strategy_bars
+from . import api, auth, formats, market_strip, stocks, strategy_bars
 from .store_ro import PriceFlags, ReadOnlyStore
 
 router = APIRouter()
@@ -429,12 +429,15 @@ def stocks_page(request: Request, q: str | None = None, list_name: str | None = 
 def stock_page(key: str, request: Request, store: ReadOnlyStore = Depends(_store)):
     if not _authed(request):
         return RedirectResponse("/login", status_code=303)
-    data = api.stock_payload(store, key)
+    cfg = request.app.state.cfg
+    data = api.stock_payload(store, key, cfg, _today())
     if data is None:
         return _missing(request, "stock in the latest issue")
     prices = _prices(request, store)
+    rs_months = cfg.rule("rs_months")
     return _page(request, "stock.html", data["name"], s=data, prices=prices,
-                 history=_stock_chart(store, prices, data))
+                 history=_stock_chart(store, prices, data),
+                 calc_text=stocks.calculated_rs_text(data["calculated_rs"], rs_months))
 
 
 STOCK_CHART_SIZE = (720, 240)  # width and height of the stock page's price-history chart (#160)

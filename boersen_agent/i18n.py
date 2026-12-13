@@ -340,6 +340,10 @@ DE_WEB = {
     "No": "Nein",
     "No Dispo data": "Keine Dispo-Daten",
     "No RS data": "Keine RS-Daten",
+    "Calculated: {value} ({symbol}, close of {date}, price ÷ {months}-month median × 100)":
+        "Berechnet: {value} ({symbol}, Schlusskurs vom {date}, Kurs ÷ {months}-Monats-Median × 100)",
+    "Calculated: not enough price history.": "Berechnet: nicht genug Kurshistorie.",
+    "Calculated: no recent price.": "Berechnet: kein aktueller Kurs.",
     "No RS list row has this exact full name in this issue.": "Kein Eintrag der RS-Liste hat in dieser Ausgabe genau diesen vollen Namen.",
     "No RS, KUV or KBV row is stored for this security.": "Für dieses Wertpapier ist keine RS-, KUV- oder KBV-Zeile gespeichert.",
     "No action cards": "Keine Handlungskarten",

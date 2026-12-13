@@ -141,3 +141,90 @@ class BrokerImportTests(unittest.TestCase):
         self.assertEqual(v["asset_exposure_eur"]["stocks"], 100)
         self.assertEqual(v["strategy"]["actual_pct"],
                          {"high_risk": 50, "stocks": 50, "safe": 0.0, "stocks_direct": 50, "diversified": 0.0})
+
+
+class NumberRuleTests(unittest.TestCase):
+    """Number rules for quantity and avg_price (#175). Generated CSV files and a temporary database only."""
+    BROKER_HEAD = "Bezeichnung;WKN;ISIN;Währung;Einstandskurs;Bestand\n"
+    GENERIC_HEAD = "isin,symbol,name,quantity,avg_price,currency,buy_date\n"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.tmp.name) / "a.db")
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def load(self, text, replace=True):
+        p = Path(self.tmp.name) / "in.csv"
+        p.write_text(text, encoding="utf-8")
+        return import_csv(self.store, p, date(2026, 11, 5), replace)
+
+    def broker(self, price="50", qty="10"):
+        return self.BROKER_HEAD + f"TEST AG;123456;DE0000000001;EUR;{price};{qty}\n"
+
+    def generic(self, qty="10", price="50"):
+        # values are quoted: the generic layout is comma-separated, so "1,200" needs quotes
+        return self.GENERIC_HEAD + f'DE0000000001,,Test AG,"{qty}","{price}",EUR,2026-01-02\n'
+
+    def initial(self):
+        return [t for t in self.store.transactions() if t["kind"] == "initial"][0]
+
+    def test_broker_dot_is_thousands_separator(self):
+        cases = {"1.200": 1200, "12.500": 12500, "1.200.000": 1200000, "1.200,000": 1200,
+                 "1.200,50": 1200.5, "40": 40, "120,54321": 120.54321, "1,200": 1.2}
+        for text, expected in cases.items():
+            with self.subTest(bestand=text):
+                self.load(self.broker(qty=text))
+                self.assertEqual(self.initial()["quantity"], expected)
+            with self.subTest(einstandskurs=text):
+                self.load(self.broker(price=text))
+                self.assertEqual(self.initial()["price"], expected)
+
+    def test_broker_refuses_decimal_point_numbers(self):
+        for text in ["12.5", "0.500", "1,200.50"]:
+            for field, kwargs in [("quantity", {"qty": text}), ("avg_price", {"price": text})]:
+                with self.subTest(field=field, value=text):
+                    with self.assertRaises(ValueError) as ctx:
+                        self.load(self.broker(**kwargs))
+                    msg = str(ctx.exception)
+                    self.assertIn("line 2", msg)
+                    self.assertIn(field, msg)
+                    self.assertIn(repr(text), msg)
+                    self.assertIn("Write", msg)
+
+    def test_generic_refuses_ambiguous_numbers(self):
+        for text in ["1.200", "1,200", "12.345", "1,200.50"]:
+            for field, kwargs in [("quantity", {"qty": text}), ("avg_price", {"price": text})]:
+                with self.subTest(field=field, value=text):
+                    with self.assertRaises(ValueError) as ctx:
+                        self.load(self.generic(**kwargs))
+                    msg = str(ctx.exception)
+                    self.assertIn("line 2", msg)
+                    self.assertIn(field, msg)
+                    self.assertIn(repr(text), msg)
+                    self.assertIn("Write", msg)
+
+    def test_generic_reads_unambiguous_numbers(self):
+        cases = {"1200": 1200, "12.5": 12.5, "12,5": 12.5, "41.50": 41.5, "0.500": 0.5,
+                 "1.2000": 1.2, "1.200,50": 1200.5}
+        for text, expected in cases.items():
+            with self.subTest(value=text):
+                self.load(self.generic(qty=text))
+                self.assertEqual(self.initial()["quantity"], expected)
+                self.load(self.generic(price=text))
+                self.assertEqual(self.initial()["price"], expected)
+
+    def test_rejected_value_keeps_existing_transactions(self):
+        self.load(self.generic())
+        before = self.store.transactions()
+        self.assertEqual(len(before), 1)
+        with self.assertRaises(ValueError):
+            self.load(self.generic(qty="1.200"), replace=True)
+        self.assertEqual(self.store.transactions(), before)
+
+    def test_rejected_file_imports_nothing(self):
+        with self.assertRaises(ValueError):
+            self.load(self.broker(price="12.5"), replace=False)
+        self.assertEqual(self.store.transactions(), [])

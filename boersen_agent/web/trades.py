@@ -305,7 +305,10 @@ def edit_form(request: Request, edit_id: int):
         return _busy_page(request)
     if row is None or row["kind"] != "buy":
         return RedirectResponse("/trades?notice=not_editable", status_code=303)
-    fields = {k: ("" if v is None else str(v)) for k, v in trades.edit_values_from_row(row).items()}
+    stored = trades.edit_values_from_row(row)
+    fields = {k: ("" if v is None else str(v)) for k, v in stored.items()}
+    for k in ("quantity", "price", "fee"):  # read back by the same number rules, unchanged (#176)
+        fields[k] = trades.form_number(stored[k])
     return _form_page(request, mode="edit", fields=fields, errors=[], edit_id=edit_id, version=trades.version(row))
 
 

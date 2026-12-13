@@ -1,6 +1,7 @@
 """The web trade pages (#69): sign-in and CSRF, the review step, one write per confirmation, edits, and the
 missing or locked database. Generated data only, in throwaway folders; nothing touches data/agent.db.
 """
+import dataclasses
 import re
 import sqlite3
 import unittest
@@ -8,6 +9,7 @@ from datetime import date
 
 from fastapi.testclient import TestClient
 
+from boersen_agent import i18n
 from boersen_agent.portfolio import record_split, record_trade
 from boersen_agent.store import Store
 from boersen_agent.web import auth
@@ -385,6 +387,84 @@ class TradeContractTests(unittest.TestCase):
         for path in ("POST /trades/record/review", "POST /trades/record/save",
                      "POST /trades/edit/{id}/review", "POST /trades/edit/{id}/save"):
             self.assertIn(path, contract)
+
+
+
+
+def _value(html: str, name: str) -> str:
+    """Value of the input called `name`, whatever attributes sit between name and value."""
+    return re.search(rf'name="{name}"[^>]*?value="([^"]*)"', html).group(1)
+
+
+class WebNumberTests(TradeWebBase):
+    """Typed numbers in the trade pages (#176): refused values, German messages, a thousands-dot buy and an
+    unchanged Edit save. Generated data only, in throwaway folders."""
+    OTHER = "DE0000000007"
+
+    def setUp(self):
+        super().setUp()
+        store = Store(self.db)
+        record_trade(store, "buy", 12.345, 1.234, "EUR", date(2026, 11, 5), isin=self.OTHER, symbol="ZW.DE",
+                     name="Zwoelf", fee=1.125, when="2026-10-03")
+        store.close()
+
+    def tearDown(self):
+        i18n.set_lang("en")
+        super().tearDown()
+
+    def german_client(self) -> TestClient:
+        cfg = dataclasses.replace(self.app.state.cfg, report_language="de")
+        app = create_app(cfg, password_hash=auth.hash_password(ws.PASSWORD, n=2 ** 10),
+                         secret=ws.TEST_SECRET, cookie_secure=False)
+        client = TestClient(app)
+        client.post("/login", data={"password": ws.PASSWORD})
+        return client
+
+    def test_ambiguous_values_are_refused_in_each_field_and_the_typed_text_stays(self):
+        for field in ("quantity", "price", "fee"):
+            with self.subTest(field=field):
+                r = self.review(dict(NEW_BUY, **{field: "1,000"}))
+                self.assertEqual(r.status_code, 400)
+                self.assertIn('value="1,000"', r.text)
+                self.assertIn("is ambiguous", r.text)
+                self.assertNotIn('name="token"', r.text)
+        self.assertEqual(len(self.rows()), 2)  # the setUp trade and the stored buy; nothing new
+
+    def test_german_message_names_the_field_and_both_readings(self):
+        client = self.german_client()
+        csrf = _field(client.get("/trades/record").text, "csrf")  # the German client's own token (review #176)
+        r = client.post("/trades/record/review", data=dict(NEW_BUY, quantity="1,234", csrf=csrf))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("ist mehrdeutig", r.text)
+        self.assertIn("1234", r.text)
+        self.assertIn("1,2340", r.text)
+
+    def test_thousands_dot_buy_is_reviewed_and_saved_as_read(self):
+        r = self.review(dict(NEW_BUY, quantity="1.234,56", price="10"))
+        self.assertEqual(r.status_code, 200)
+        save = self.save(self.token_from(r))
+        self.assertEqual(save.headers["location"], "/trades?notice=recorded")
+        saved = next(row for row in self.rows() if row["isin"] == "DE0000000009")
+        self.assertEqual(saved["quantity"], 1234.56)
+
+    def test_unchanged_edit_saves_the_same_numbers_in_both_languages(self):
+        for label, client in [("en", self.client), ("de", self.german_client())]:
+            with self.subTest(lang=label):
+                row = next(r for r in self.rows() if r["isin"] == self.OTHER)
+                bid = row["id"]
+                page = client.get(f"/trades/edit/{bid}").text
+                form = {name: _value(page, name) for name in
+                        ("isin", "symbol", "name", "quantity", "price", "currency", "fee", "date", "version",
+                         "csrf")}
+                review = client.post(f"/trades/edit/{bid}/review", data=form)
+                self.assertEqual(review.status_code, 200)
+                csrf = _field(client.get("/trades/record").text, "csrf")
+                save = client.post(f"/trades/edit/{bid}/save",
+                                   data={"csrf": csrf, "token": _field(review.text, "token")},
+                                   follow_redirects=False)
+                self.assertEqual(save.headers["location"], "/trades?notice=edited")
+                after = next(r for r in self.rows() if r["id"] == bid)
+                self.assertEqual((after["quantity"], after["price"], after["fee"]), (12.345, 1.234, 1.125))
 
 
 if __name__ == "__main__":

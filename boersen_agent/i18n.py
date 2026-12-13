@@ -514,6 +514,8 @@ DE_WEB = {
     "{n} differ from the newsletter": "{n} weichen von der Newsletter-Angabe ab",
     "{n} differs from the newsletter": "{n} weicht von der Newsletter-Angabe ab",
     "{n} of {total} positive": "{n} von {total} positiv",
+    "{typed} is ambiguous. Write {large} for the large number, or {decimal} for the decimal.":
+        "{typed} ist mehrdeutig. Schreiben Sie {large} für die große Zahl oder {decimal} für die Dezimalzahl.",
 }
 DE.update(DE_WEB)
 

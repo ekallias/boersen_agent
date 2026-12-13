@@ -334,3 +334,76 @@ class DatabaseAccessTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NumberRuleTests(TradeTestBase):
+    """Typed numbers in the trade forms (#176): one rule for quantity, price and fee, in both languages.
+    Generated values only; nothing is written here."""
+
+    FIELDS = ("quantity", "price", "fee")
+
+    def refusal(self, field: str, text: str) -> list:
+        _, errors = self.entry("buy", **{field: text})
+        return [e for e in errors if e.field == field]
+
+    def test_ambiguous_values_are_refused_in_each_field(self):
+        for field in self.FIELDS:
+            for text in ["1,000", "1.000", "1.200", "1,234", "12.345", "123,456"]:
+                with self.subTest(field=field, value=text):
+                    errs = self.refusal(field, text)
+                    self.assertEqual(len(errs), 1)
+                    self.assertIn(text, errs[0].reason)
+                    self.assertIn("ambiguous", errs[0].reason)
+                    self.assertIn("Write", errs[0].reason)
+
+    def test_ambiguous_message_gives_both_readings(self):
+        self.assertIn("Write 1000 for the large number, or 1 for the decimal.",
+                      self.refusal("quantity", "1,000")[0].reason)
+        self.assertIn("Write 1234 for the large number, or 1.2340 for the decimal.",
+                      self.refusal("price", "1,234")[0].reason)
+        self.assertIn("Write 12345 for the large number, or 12.3450 for the decimal.",
+                      self.refusal("fee", "12.345")[0].reason)
+
+    def test_unambiguous_values_are_read_for_each_field(self):
+        cases = {"1000": 1000, "12.5": 12.5, "12,5": 12.5, "1,50": 1.5, "0.125": 0.125, "0,125": 0.125,
+                 "1.2340": 1.234, "12345,678": 12345.678, "1.234,56": 1234.56, "1.000,00": 1000,
+                 "1.234.567": 1234567, "1.234.567,89": 1234567.89}
+        for text, expected in cases.items():
+            for field, key in [("quantity", "quantity"), ("price", "price"), ("fee", "fee")]:
+                with self.subTest(field=field, value=text):
+                    values, errors = self.entry("buy", **{field: text})
+                    self.assertEqual(values[key], expected)
+                    self.assertEqual([e for e in errors if e.field == field], [])
+
+    def test_empty_fee_is_zero(self):
+        values, _ = self.entry("buy", fee="")
+        self.assertEqual(values["fee"], 0.0)
+
+    def test_english_grouping_and_mixed_separators_are_refused(self):
+        for text in ["1,234.56", "1,234,567", "12.5,3", "1.23,4", "abc"]:
+            with self.subTest(value=text):
+                errs = self.refusal("price", text)
+                self.assertEqual(len(errs), 1)
+                self.assertEqual(errs[0].reason, "Price must be a number.")
+
+    def test_negative_value_is_refused_by_the_sign_rule(self):
+        errs = self.refusal("quantity", "-1.234,56")
+        self.assertEqual(errs[0].reason, "Quantity must be above 0.")
+
+    def test_stored_numbers_round_trip_through_the_form_in_both_languages(self):
+        from boersen_agent import i18n
+        stored = [10.0, 12.345, 1.234, 1.125, 120.54321, 0.1 + 0.2, 1234.5678, 1e-05]
+        try:
+            for lang in ("en", "de"):
+                i18n.set_lang(lang)
+                for value in stored:
+                    with self.subTest(lang=lang, value=value):
+                        text = trades.form_number(value)
+                        self.assertIsNone(trades.AMBIGUOUS_RE.fullmatch(text))
+                        self.assertEqual(trades._number({"quantity": text}, "quantity", "Quantity"), value)
+        finally:
+            i18n.set_lang("en")
+        i18n.set_lang("de")
+        self.assertEqual(trades.form_number(1.234), "1,2340")
+        i18n.set_lang("en")
+        self.assertEqual(trades.form_number(1.234), "1.2340")

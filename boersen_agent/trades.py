@@ -21,8 +21,9 @@ import json
 import math
 import re
 from datetime import date
+from decimal import Decimal
 
-from . import portfolio
+from . import i18n, portfolio
 from .portfolio import Holding, classify, holdings_from
 
 ISIN_RE = re.compile(r"[A-Z]{2}[A-Z0-9]{9}[0-9]")
@@ -73,19 +74,71 @@ def _text(form: dict, name: str, label: str, limit: int, *, required: bool = Tru
     return value
 
 
+# Ambiguous (refused, #176): one separator and exactly three digits after 1 to 3 digits (1,000  1.234  12.345)
+AMBIGUOUS_RE = re.compile(r"[+-]?[1-9]\d{0,2}[.,]\d{3}")
+# Dots as thousands separators in groups of three, with an optional decimal comma (1.234,56  1.234.567)
+GROUPED_RE = re.compile(r"[+-]?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?")
+
+
 def _number(form: dict, name: str, label: str, *, default: float | None = None) -> float:
-    raw = (form.get(name) or "").strip().replace(",", ".")
+    raw = (form.get(name) or "").strip()
     if not raw:
         if default is not None:
             return default
         raise TradeError(name, f"{label} is required.")
-    try:
-        value = float(raw)
-    except ValueError:
-        raise TradeError(name, f"{label} must be a number.") from None
+    value = _read_number(raw, name, label)
     if not math.isfinite(value):
         raise TradeError(name, f"{label} must be a finite number.")
     return value
+
+
+def _read_number(raw: str, name: str, label: str) -> float:
+    """A typed number, read the same way for every field and in both languages (#176).
+
+    A decimal comma is `12,5`; a dot alone is a decimal point (`12.5`, `1.2340`). A dot is a thousands
+    separator only in groups of three with a decimal comma or a second dot (`1.234,56`, `1.234.567`).
+    One separator and exactly three digits (`1,000`, `1.234`) is refused as ambiguous. Anything else
+    that is not a plain number (`1,234.56`, `1,234,567`, `12.5,3`) is refused.
+    """
+    if AMBIGUOUS_RE.fullmatch(raw):
+        raise TradeError(name, _ambiguous_reason(raw))
+    dots, commas = raw.count("."), raw.count(",")
+    if dots and (commas or dots > 1):
+        if not GROUPED_RE.fullmatch(raw):
+            raise TradeError(name, f"{label} must be a number.")
+        text = raw.replace(".", "").replace(",", ".")
+    elif commas:
+        if commas > 1:
+            raise TradeError(name, f"{label} must be a number.")
+        text = raw.replace(",", ".")
+    else:
+        text = raw
+    try:
+        return float(text)
+    except ValueError:
+        raise TradeError(name, f"{label} must be a number.") from None
+
+
+def _ambiguous_reason(raw: str) -> str:
+    """Names the typed value and both readings the field accepts: the large number, and the decimal."""
+    sign = raw[0] if raw[0] in "+-" else ""
+    integer, digits = re.split(r"[.,]", raw.lstrip("+-"))
+    large = f"{sign}{integer}{digits}"
+    decimal = sign + (integer if digits == "000" else f"{integer}.{digits}0")
+    if i18n.is_de():
+        decimal = decimal.replace(".", ",")
+    return i18n._("{typed} is ambiguous. Write {large} for the large number, or {decimal} for the decimal.").format(
+        typed=raw, large=large, decimal=decimal)
+
+
+def form_number(value: float) -> str:
+    """A stored number as the Edit form shows it (#176): plain digits with no thousands separator, a decimal
+    comma in German, and a three-digit decimal part gets a zero, so the form never shows an ambiguous value.
+    The shortest round-trip digits are kept, so an unchanged save stores the same number (10.0 stays 10.0)."""
+    text = format(Decimal(repr(float(value))), "f")
+    if "." in text and len(text.split(".")[1]) == 3:
+        text += "0"
+    return text.replace(".", ",") if i18n.is_de() else text
 
 
 def _isin(form: dict) -> str | None:

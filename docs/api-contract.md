@@ -319,7 +319,12 @@ The page says "AI analysis not shown: another newsletter issue was analysed on t
 analysis was run. With one issue scope on the date, the payload and page are unchanged (`rules_only: false`).
 
 ### `GET /api/archive?limit=`
-Every report on disk, grouped by run, newest first.
+Every report on disk, grouped by run, newest first across both kinds (#180). A daily brief is dated by the date
+in its file name (`run_date`). A newsletter report is dated by the printed date of its issue in the database
+(`issues.issue_date`, shown by its `issue_key`); when the database has no such issue, by the newest change time
+of its files. On the same date the newsletter report comes first, then the higher issue key. Re-running a
+newsletter report does not move it. `limit` cuts the list after the sort; one report with its PDF, HTML and
+Markdown files is one item. The Archive page shows every report with no limit, in the same order.
 ```
 { items: { scope, run_date, issue_key: string | null, title: string, files: ReportFile[] }[] }
 ```

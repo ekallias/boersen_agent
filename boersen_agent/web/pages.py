@@ -258,10 +258,11 @@ def issue_page(issue_key: str, request: Request, store: ReadOnlyStore = Depends(
 
 
 @router.get("/archive", response_class=HTMLResponse)
-def archive_page(request: Request):
+def archive_page(request: Request, store: ReadOnlyStore = Depends(_store)):
     if not _authed(request):
         return RedirectResponse("/login", status_code=303)
-    data = api.archive_payload(_reports(request), 500)
+    # Every report on disk, in the API's order (#180): no limit on the page.
+    data = api.archive_payload(_reports(request), store.issue_dates(), None)
     return _page(request, "archive.html", i18n._("Archive"), a=data)
 
 

@@ -452,6 +452,13 @@ table.stocks td.c-isin { white-space: nowrap; }
   .trade-form select, .trade-form input { width: 100%; max-width: 100%; }
 }
 
+/* Real tables from 768 px (issue 70): a name is not broken inside a word, so its column is as wide as its longest word.
+   With a long German name the daily table was 9 px wider than the 768 px screen allows; 4 px less right padding in
+   each cell of the stacked-class tables (daily, issue, trades) between 768 and 1023 px brings it inside the box. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  table.data-rows.stack th, table.data-rows.stack td { padding-right: 8px; }
+}
+
 /* Touch screens (issue 70): on a finger's screen every link, button, field and summary is 44 px high at any width,
    tablets included (the pointer: coarse query). A mouse keeps the sizes above. These are the same controls as the
    phone tap rules in the 640 px blocks, so the two agree. */

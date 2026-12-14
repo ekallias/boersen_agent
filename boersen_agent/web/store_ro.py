@@ -169,6 +169,11 @@ class ReadOnlyStore:
         """The printed date of every ingested issue, by issue key: the archive dates newsletter reports by it (#180)."""
         return {r["issue_key"]: r["issue_date"] for r in self._rows("SELECT issue_key, issue_date FROM issues")}
 
+    def daily_analysis_dates(self) -> set[str]:
+        """The dates that have a stored daily analysis (one SELECT, the analysis JSON is not read): the archive links
+        only these, because /daily/<date> needs one (#224)."""
+        return {r["run_date"] for r in self._rows("SELECT run_date FROM analyses WHERE scope='daily'")}
+
     def issue(self, issue_key: str) -> dict | None:
         return self._one("SELECT issue_key, issue_date, ingested_at FROM issues WHERE issue_key=?", (issue_key,))
 

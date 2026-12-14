@@ -116,7 +116,8 @@ class ContractTests(ApiTestCase):
         self.login()
         items = self.client.get("/api/archive").json()["items"]
         for item in items:
-            self.assertEqual(keys(item), {"scope", "run_date", "issue_key", "title", "files"})
+            want = {"scope", "run_date", "issue_key", "title", "files"}
+            self.assertEqual(keys(item), want | {"page"} if item["scope"] == "daily" else want)  # #224
             for f in item["files"]:
                 self.assertEqual(keys(f), FILE_KEYS)
                 self.assertEqual(f["url"], f"/api/reports/{f['name']}")

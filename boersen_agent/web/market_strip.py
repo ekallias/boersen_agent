@@ -5,16 +5,19 @@ market-data provider, then shows the value (last close) and the change (last clo
 way the daily brief does (brief.market_quotes). Nothing is written to agent.db or to disk: the provider's history()
 is an HTTP call only, and the web view opens the database read-only.
 
-Reuse (#190): the closes of one symbol are kept in this web process for REUSE_S seconds, so loads close together
-share them. A failed, empty or timed-out symbol is not asked again for RETRY_S seconds. A restart empties the cache.
-Only finished days count: a close dated today (Berlin date) or later is dropped when it is fetched.
+Reuse (#190): the closes of one configured row (symbol, label and kind) are kept in this web process for REUSE_S
+seconds, so loads close together share them. A row whose fetch failed, came back empty or malformed, or timed out is
+not asked again for RETRY_S seconds counted from its first failure. A row that is changed or removed in Settings is
+dropped from the cache, so a new or changed row is fetched on the next load. A restart empties the cache. Only
+finished days count: a close dated today (Berlin date) or later is dropped when it is fetched.
 
-Every fetch is bounded: one call per symbol, each cut at CALL_TIMEOUT_S from its own start, and the whole strip at
-most TOTAL_TIMEOUT_S. A call still running after its limit is not waited for, its result is dropped, and no second
-call for that symbol is started while it runs.
+Every fetch is bounded: one call per row, each cut at CALL_TIMEOUT_S from its own start, and the whole strip at most
+TOTAL_TIMEOUT_S. A call still running after its limit is not waited for, and no second call for that row is started
+while it runs. A call that finishes within its own limit is kept for reuse; a later one is dropped.
 """
 from __future__ import annotations
 
+import math
 import threading
 import time
 from datetime import date, datetime, timedelta
@@ -22,11 +25,11 @@ from typing import Callable
 
 from .. import marketdata
 
-CALL_TIMEOUT_S = 5.0    # one symbol's fetch
+CALL_TIMEOUT_S = 5.0    # one row's fetch
 TOTAL_TIMEOUT_S = 10.0  # the whole strip
 LOOKBACK_DAYS = 14      # calendar days back; enough to hold the last two closes over weekends and holidays
 REUSE_S = 15 * 60       # how long fetched closes are reused in this process
-RETRY_S = 60            # how long a failed, empty or timed-out symbol waits before it is asked again
+RETRY_S = 60            # how long a failed, empty, malformed or timed-out row waits before it is asked again
 
 TITLE = {"en": "Markets", "de": "Märkte"}
 NOTE = {"en": "Closes of {closes} · fetched {fetched}", "de": "Schlusskurse vom {closes} · abgerufen {fetched}"}
@@ -34,6 +37,11 @@ DASH = "–"
 
 Fetch = Callable[[str], list[tuple[str, float]]]
 Closes = list[tuple[str, float]]
+RowKey = tuple[str, str, str]  # symbol, label, kind: a change to any of them is a changed row
+
+
+def row_key(row: dict) -> RowKey:
+    return (row["symbol"], row["label"], row["kind"])
 
 
 def provider_closes(cfg) -> Fetch:
@@ -51,80 +59,122 @@ def _clock() -> float:
     return time.monotonic()
 
 
+def _checked(series, day: str) -> Closes:
+    """The finished days of one fetch, oldest first. Raises ValueError for malformed data, for no finished day, or
+    when the newest close is zero: the row then counts as failed and shows a dash (#190)."""
+    rows: Closes = []
+    for d, c in series:
+        if not isinstance(d, str) or isinstance(c, bool) or not isinstance(c, (int, float)) or not math.isfinite(c):
+            raise ValueError("malformed close row")
+        date.fromisoformat(d)  # raises ValueError for a malformed date
+        if d < day:  # only finished days (#190)
+            rows.append((d, float(c)))
+    rows.sort()
+    if not rows or not rows[-1][1]:
+        raise ValueError("no usable close")
+    return rows
+
+
 class _Job:
-    """One symbol's fetch in flight. Its time limit starts when the job starts."""
+    """One row's fetch in flight. Its time limit starts when the job starts; `finished` is set under the cache lock
+    together with its result, so a waiter that gives up can never miss a result that was already published."""
 
     def __init__(self):
         self.t0 = time.monotonic()
-        self.done = threading.Event()
+        self.finished = False
         self.result: tuple[Closes, datetime] | None = None  # closes, and the load time they were fetched at
 
 
 class Cache:
-    """Per web process: the closes fetched for each symbol, reused for REUSE_S; a failure waits RETRY_S; a call
-    still running is shared by every load that needs it and never repeated. Nothing here is saved (#190)."""
+    """Per web process: the closes fetched for each configured row, reused for REUSE_S; a failure waits RETRY_S from
+    its first failure; a call still running is shared by every load that needs it and never repeated. Nothing here
+    is saved (#190)."""
 
     def __init__(self):
-        self._lock = threading.Lock()
-        self._values: dict[str, tuple[Closes, datetime, float]] = {}  # symbol -> closes, fetched at, reuse until
-        self._failed: dict[str, float] = {}  # symbol -> clock time of its last failure
-        self._jobs: dict[str, _Job] = {}     # symbol -> call still running
+        self._cond = threading.Condition(threading.Lock())
+        self._values: dict[RowKey, tuple[Closes, datetime, float]] = {}  # row -> closes, fetched at, reuse until
+        self._failed: dict[RowKey, float] = {}  # row -> clock time of its first failure in the current attempt
+        self._jobs: dict[RowKey, _Job] = {}     # row -> call still running
 
-    def collect(self, symbols: list[str], fetch: Fetch, now: datetime) -> dict[str, tuple[Closes, datetime] | None]:
-        """For each symbol: its reused or newly fetched closes with the load time they were fetched at, or None.
-        Every symbol is started at once; each waits only up to its own limit and the strip's total limit."""
+    def retain(self, rows: list[dict]) -> None:
+        """Drop everything kept for rows that are not in `rows` any more: a removed or changed row is fetched again
+        when it is next shown. Called by Settings when it saves, and by each Overview load."""
+        with self._cond:
+            self._retain_locked({row_key(row) for row in rows})
+
+    def _retain_locked(self, keys: set[RowKey]) -> None:
+        for store in (self._values, self._failed, self._jobs):
+            for key in [k for k in store if k not in keys]:
+                del store[key]
+
+    def collect(self, rows: list[dict], fetch: Fetch, now: datetime) -> dict[RowKey, tuple[Closes, datetime] | None]:
+        """For each row: its reused or newly fetched closes with the load time they were fetched at, or None.
+        Every needed row is started at once; each waits only up to its own limit and the strip's total limit."""
         deadline = time.monotonic() + TOTAL_TIMEOUT_S
-        out: dict[str, tuple[Closes, datetime] | None] = {}
-        waiting: dict[str, _Job] = {}
-        with self._lock:
-            for symbol in dict.fromkeys(symbols):
-                value = self._values.get(symbol)
-                if value is not None and _clock() < value[2]:
-                    out[symbol] = (value[0], value[1])
+        out: dict[RowKey, tuple[Closes, datetime] | None] = {}
+        waiting: dict[RowKey, _Job] = {}
+        with self._cond:
+            self._retain_locked({row_key(row) for row in rows})
+            for row in rows:
+                key = row_key(row)
+                if key in out or key in waiting:
                     continue
-                job = self._jobs.get(symbol)
+                value = self._values.get(key)
+                if value is not None and _clock() < value[2]:
+                    out[key] = (value[0], value[1])
+                    continue
+                job = self._jobs.get(key)
                 if job is None:
-                    failed = self._failed.get(symbol)
+                    failed = self._failed.get(key)
                     if failed is not None and _clock() - failed < RETRY_S:
-                        out[symbol] = None
+                        out[key] = None
                         continue
-                    job = self._start(symbol, fetch, now)
-                waiting[symbol] = job
-        for symbol, job in waiting.items():
-            job.done.wait(max(0.0, min(job.t0 + CALL_TIMEOUT_S, deadline) - time.monotonic()))
-            if job.done.is_set():
-                out[symbol] = job.result
-            else:  # still running: shown as a dash, not waited for; the running call is not repeated
-                with self._lock:
-                    self._failed[symbol] = _clock()
-                    self._values.pop(symbol, None)
-                out[symbol] = None
+                    job = self._start_locked(key, row["symbol"], fetch, now)
+                waiting[key] = job
+        for key, job in waiting.items():
+            out[key] = self._await(key, job, deadline)
         return out
 
-    def _start(self, symbol: str, fetch: Fetch, now: datetime) -> _Job:
+    def _await(self, key: RowKey, job: _Job, deadline: float):
+        limit = min(job.t0 + CALL_TIMEOUT_S, deadline)
+        with self._cond:
+            self._cond.wait_for(lambda: job.finished, timeout=max(0.0, limit - time.monotonic()))
+            if job.finished:  # decided under the lock: a result published in time is kept, never erased
+                return job.result
+            # Still running: a dash now, and not waited for. The first failure time stays; no call is repeated.
+            self._failed.setdefault(key, _clock())
+            self._values.pop(key, None)
+            return None
+
+    def _start_locked(self, key: RowKey, symbol: str, fetch: Fetch, now: datetime) -> _Job:
         job = _Job()
-        self._jobs[symbol] = job
-        threading.Thread(target=self._run, args=(job, symbol, fetch, now), daemon=True).start()
+        self._jobs[key] = job
+        self._failed.pop(key, None)  # a new attempt: its failure time is its own
+        threading.Thread(target=self._run, args=(key, job, symbol, fetch, now), daemon=True).start()
         return job
 
-    def _run(self, job: _Job, symbol: str, fetch: Fetch, now: datetime) -> None:
+    def _run(self, key: RowKey, job: _Job, symbol: str, fetch: Fetch, now: datetime) -> None:
+        closes = None
         try:
-            series = sorted(fetch(symbol))
-        except Exception:  # noqa: BLE001 - a failed row shows a dash; the page must still load
-            series = []
-        day = now.date().isoformat()
-        closes = [(d, c) for d, c in series if d < day]  # only finished days (#190)
-        with self._lock:
-            if self._jobs.get(symbol) is job:
-                del self._jobs[symbol]
-            if closes and time.monotonic() <= job.t0 + CALL_TIMEOUT_S:
-                job.result = (closes, now)
-                self._values[symbol] = (closes, now, _clock() + REUSE_S)
-                self._failed.pop(symbol, None)
-            else:  # empty, failed, or too late: dropped, and not asked again for RETRY_S
-                self._values.pop(symbol, None)
-                self._failed[symbol] = _clock()
-        job.done.set()
+            closes = _checked(fetch(symbol), now.date().isoformat())
+        except Exception:  # noqa: BLE001 - a failed, empty or malformed row shows a dash; the page must still load
+            closes = None
+        finally:
+            with self._cond:
+                in_time = bool(closes) and time.monotonic() <= job.t0 + CALL_TIMEOUT_S
+                registered = self._jobs.get(key) is job  # False when the row was removed or changed meanwhile
+                if registered:
+                    del self._jobs[key]
+                if in_time:
+                    job.result = (closes, now)
+                    if registered:
+                        self._values[key] = (closes, now, _clock() + REUSE_S)
+                        self._failed.pop(key, None)
+                elif registered:  # failed or too late: dropped, and the first failure time is kept
+                    self._values.pop(key, None)
+                    self._failed.setdefault(key, _clock())
+                job.finished = True
+                self._cond.notify_all()
 
 
 def _num(v: float, nd: int, suffix: str, de: bool) -> str:
@@ -152,8 +202,9 @@ def _value(price: float, kind: str, de: bool) -> str:
 
 def _cell(row: dict, closes: Closes, de: bool, closes_day: date) -> dict:
     """One cell, with the arithmetic and formats of brief.market_quotes. A last close older than the strip's
-    closing day carries its own date (DD.MM.); the others carry none."""
-    if not closes or not closes[-1][1]:
+    closing day carries its own date (DD.MM.); the others carry none. Closes here are always checked (see _checked),
+    so the last close is never zero; a row without closes shows a dash."""
+    if not closes:
         return {"label": row["label"], "value": DASH, "chg": DASH, "dir": None}
     last_day, price = closes[-1]
     previous = closes[-2][1] if len(closes) > 1 else None
@@ -172,21 +223,22 @@ def _cell(row: dict, closes: Closes, de: bool, closes_day: date) -> dict:
 def overview_strip(items: list[dict], fetch: Fetch, lang: str = "en", now: datetime | None = None,
                    cache: Cache | None = None) -> dict:
     """The strip for one Overview load. Without a cache every load fetches afresh (for tests and one-off calls);
-    the web view passes its process cache. `unavailable` is True when no row came back with closes; the page then
-    shows the heading and one line in place of the cells."""
+    the web view passes its process cache. The heading and the unavailable state come only from the rows whose
+    values are actually shown: `unavailable` is True when none is, and the page then shows the heading and one
+    line in place of the cells."""
     de = lang == "de"
     lang_key = "de" if de else "en"
     now = now or datetime.now()
     cache = cache if cache is not None else Cache()
-    got = cache.collect([row["symbol"] for row in items], fetch, now)
-    shown = [value for value in got.values() if value]
+    got = cache.collect(items, fetch, now)
+    shown = {key: value for key, value in got.items() if value}
     if not shown:
         return {"title": TITLE[lang_key], "note": "", "unavailable": True, "items": []}
-    closes_day = max(date.fromisoformat(closes[-1][0]) for closes, _ in shown)
-    fetched = min(at for _, at in shown)
+    closes_day = max(date.fromisoformat(closes[-1][0]) for closes, _ in shown.values())
+    fetched = min(at for _, at in shown.values())
     note = NOTE[lang_key].format(closes=f"{closes_day:%d.%m.%Y}", fetched=f"{fetched:%d.%m.%Y %H:%M}")
     cells = []
     for row in items:
-        value = got.get(row["symbol"])
+        value = got.get(row_key(row))
         cells.append(_cell(row, value[0] if value else [], de, closes_day))
     return {"title": TITLE[lang_key], "note": note, "unavailable": False, "items": cells}

@@ -1,8 +1,8 @@
 """The biweekly newsletter report as HTML/PDF, in the layout of the Börsen-Agent weekly report template.
 
 Content comes from the same context as the rest of the report (portfolio, newsletter picks, the AI
-analysis, rule details). Charts are the PNGs made by `charts.py`, linked from the HTML. The PDF is
-printed with headless Chrome (or WeasyPrint if installed), like the daily brief.
+analysis, rule details). Charts are drawn inside the page as SVG (`svgcharts`, `pricechart`), not linked
+image files. The PDF is printed with headless Chrome (or WeasyPrint if installed), like the daily brief.
 """
 from __future__ import annotations
 
@@ -64,14 +64,6 @@ def _table(head: list[str], rows: list[list[str]], widths: list[int] | None = No
     thead = "".join(f"<th>{esc(h)}</th>" for h in head)
     body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows)
     return f"<table>{('<colgroup>' + cols + '</colgroup>') if cols else ''}<thead><tr>{thead}</tr></thead><tbody>{body}</tbody></table>"
-
-
-def _img(path: Path | None, caption: str | None = None, note: str | None = None) -> str:
-    if not path or not Path(path).exists():
-        return ""
-    cap = f"<h3>{esc(caption)}</h3>" if caption else ""
-    nt = f"<p class='note'>{esc(note)}</p>" if note else ""
-    return f"<div class='figure'>{cap}{nt}<img src='{Path(path).resolve().as_uri()}'></div>"
 
 
 def _kpi(label: str, value: str, sub: str, tone: str | None) -> str:

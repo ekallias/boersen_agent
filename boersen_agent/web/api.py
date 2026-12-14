@@ -17,6 +17,7 @@ from .. import __version__, chart_data, i18n
 from ..names import nice_name
 from ..stop_view import shown_stop
 from . import auth
+from .report_text import program_folders, served_text
 from .stocks import newsletter_stock, stock_payload, stocks_payload
 from .store_ro import ReadOnlyStore, database_ok
 
@@ -847,7 +848,7 @@ def archive(limit: int = 50, store: ReadOnlyStore = Depends(get_store), reports:
 
 
 @router.get("/api/reports/{name}", dependencies=[Depends(require_session)])
-def report(name: str, reports: Path = Depends(reports_dir)):
+def report(name: str, request: Request, reports: Path = Depends(reports_dir)):
     if not REPORT_NAME.match(name):
         raise ApiError("not_found", "No such report.")
     path = reports / name
@@ -856,7 +857,13 @@ def report(name: str, reports: Path = Depends(reports_dir)):
     kind = name.rsplit(".", 1)[1]
     if kind == "html":
         body = REMOTE_LINK.sub("", path.read_text(encoding="utf-8"))
+        body = served_text(body, program_folders(request.app.state.cfg))  # #233: server paths and file: pictures
         return Response(body, media_type=CONTENT_TYPES[kind], headers={"Content-Security-Policy": REPORT_HTML_CSP})
+    if kind == "md":
+        text = path.read_text(encoding="utf-8")
+        body = served_text(text, program_folders(request.app.state.cfg))
+        if body != text:  # a report with no such paths is still served as the file (#233)
+            return Response(body, media_type=CONTENT_TYPES[kind])
     headers = {"Content-Disposition": f'inline; filename="{name}"'} if kind == "pdf" else None
     return FileResponse(path, media_type=CONTENT_TYPES[kind], headers=headers)
 

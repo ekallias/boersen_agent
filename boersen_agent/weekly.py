@@ -103,10 +103,14 @@ def render_issue(ctx, analysis, ai_error, now, changes: list[str], figs: dict, n
             f"<h1>Börsensignale {esc(iss['issue_key'])}</h1>"
             f"<div class='sub'>{esc(_('Newsletter report · issue of {date}').format(date=date_short(iss['issue_date'])))}</div></div>"
             f"<div class='gen'>{esc(_('generated'))}<br><span class='genv'>{now:%d.%m.%Y %H:%M}</span></div></div>")
+    # No score read from the issue: a dash, "unknown" and the neutral colour (#184), never "negative".
+    if g:
+        gesamt = (f"{g[0]}:{g[1]}", _("positive" if g[0] > g[1] else "negative"),
+                  "green" if g[0] > g[1] else "red")
+    else:
+        gesamt = ("–", _("unknown"), None)
     kpis = ("<div class='kpis'>"
-            + _kpi("Gesamtsystem", f"{g[0]}:{g[1]}" if g else "?",
-                   _("positive" if g and g[0] > g[1] else "negative"),
-                   ("green" if g and g[0] > g[1] else "red") if g else None)
+            + _kpi("Gesamtsystem", gesamt[0], gesamt[1], gesamt[2])
             + _kpi(_("Model portfolio"), f"{depot.get('stocks_pct', '?')}%",
                    _("stocks · {cash}% cash").format(cash=depot.get("cash_pct", "?")), None)
             + _kpi(_("Buy"), str(recs.count("K")), _("K in the Dispo-Liste"), "green")

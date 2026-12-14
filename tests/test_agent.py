@@ -1,4 +1,5 @@
 """End-to-end: fake Paperless + CSV prices + synthetic rates -> both reports."""
+import html as html_mod
 import io
 import json
 import re
@@ -975,6 +976,54 @@ class HandoffChecks(AgentFixture):
         alerts = json.loads(out_buf.getvalue())["alerts"]
         self.assertIn(f"{keys[1]}: WATCH (55)", alerts)
         self.assertFalse(any(a.startswith(f"{keys[0]}:") for a in alerts))
+
+    def _weekly_ai_line(self) -> str:
+        page = (self.cfg.reports_dir / "2026-22_newsletter-report.html").read_text(encoding="utf-8")
+        m = re.search(r"<p class='note'>(AI: [^<]*)</p>", page)
+        self.assertIsNotNone(m, "AI note line missing from weekly HTML")
+        return html_mod.unescape(m.group(1))
+
+    def test_finish_ai_line_with_guardrail_notes_has_no_tokens(self):
+        out = self.prepare_handoff()
+        calls = self.calls("issue") + [{"key": "INVENTED-KEY", "action": "BUY", "confidence": 80,
+                                        "rationale": "x", "rule_agreement": "agrees", "override_reason": ""}]
+        self.write("issue", good_daily(position_calls=calls))
+        self.write("daily", good_daily(position_calls=self.calls("daily")))
+        self.finish(out)
+        line = self._weekly_ai_line()
+        self.assertTrue(line.startswith("AI: claude-code-session · guardrail notes: "), line)
+        self.assertIn("INVENTED-KEY", line)
+        for bad in ("tokens", "cached", "out", "None"):
+            self.assertNotIn(bad, line)
+
+    def test_finish_ai_line_without_guardrail_notes_is_just_model(self):
+        out = self.prepare_handoff()
+        self.write("issue", good_daily(position_calls=self.calls("issue")))
+        self.write("daily", good_daily(position_calls=self.calls("daily")))
+        self.finish(out)
+        self.assertEqual(self._weekly_ai_line(), "AI: claude-code-session")
+
+
+class WeeklyAiLineTests(unittest.TestCase):
+    """#195: API-mode usage variants on the weekly appendix AI line."""
+
+    def _line(self, usage, warnings=()):
+        note = weekly._ai_note(Analysis({"headline": "h"}, "claude-test", usage, list(warnings)))
+        m = re.fullmatch(r"<p class='note'>(.*)</p>", note)
+        self.assertIsNotNone(m, note)
+        return html_mod.unescape(m.group(1))
+
+    def test_all_counts_with_zero_cache_prints_cache_zero(self):
+        line = self._line({"input_tokens": 1000, "cache_read_input_tokens": 0, "output_tokens": 200})
+        self.assertEqual(line, "AI: claude-test · tokens in 1000 (cached 0) / out 200")
+
+    def test_missing_cache_count_omits_cached_part(self):
+        line = self._line({"input_tokens": 1000, "output_tokens": 200}, warnings=["note one"])
+        self.assertEqual(line, "AI: claude-test · tokens in 1000 / out 200 · guardrail notes: note one")
+
+    def test_missing_output_count_omits_tokens_part(self):
+        line = self._line({"input_tokens": 1000, "cache_read_input_tokens": 50}, warnings=["note one"])
+        self.assertEqual(line, "AI: claude-test · guardrail notes: note one")
 
 
 class HandoffFolderChecks(AgentFixture):

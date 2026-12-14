@@ -282,11 +282,7 @@ def render_issue(ctx, analysis, ai_error, now, changes: list[str], figs: dict, n
     if notes_all:
         appendix_parts.append(_h2(_("Data notes")) + "".join(f"<p class='note'>• {esc(reason(n))}</p>" for n in notes_all))
     if analysis is not None:
-        u = analysis.usage or {}
-        appendix_parts.append(f"<p class='note'>AI: {esc(analysis.model)} · tokens in {u.get('input_tokens')} "
-                              f"(cached {u.get('cache_read_input_tokens')}) / out {u.get('output_tokens')}"
-                              + (f" · guardrail notes: {esc('; '.join(analysis.warnings))}" if analysis.warnings else "")
-                              + "</p>")
+        appendix_parts.append(_ai_note(analysis))
     appendix_parts.append(f"<p class='disc'>{esc(_(disclaimer))}</p>")
     p7 = _page("".join(appendix_parts), cont=True)
 
@@ -300,6 +296,20 @@ def render_issue(ctx, analysis, ai_error, now, changes: list[str], figs: dict, n
 
 ACTION_COLOUR = {"SELL": RED, "REDUCE": RED, "REVIEW": AMBER, "WATCH": NAVY, "BUY": GREEN, "ADD": GREEN,
                  "HOLD": MUTED}
+
+
+def _ai_note(analysis) -> str:
+    """The appendix 'AI:' line: model name, optional token counts, and optional guardrail notes."""
+    parts = [f"AI: {esc(analysis.model)}"]
+    u = analysis.usage or {}
+    in_tok, out_tok = u.get("input_tokens"), u.get("output_tokens")
+    if in_tok is not None and out_tok is not None:
+        cached = u.get("cache_read_input_tokens")
+        cache_note = f" (cached {cached})" if cached is not None else ""
+        parts.append(f"tokens in {in_tok}{cache_note} / out {out_tok}")
+    if analysis.warnings:
+        parts.append(f"guardrail notes: {esc('; '.join(analysis.warnings))}")
+    return f"<p class='note'>{' · '.join(parts)}</p>"
 
 
 def _profiles(d: dict | None) -> dict:

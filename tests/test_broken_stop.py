@@ -1,7 +1,10 @@
 """A broken 9-month low (#173): after a weekly close breaks the low, the pages and reports show the broken low and
 the distance from it, and the stored live numbers stay as they were. All prices here are generated."""
+import json
+import re
 import sqlite3
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -298,6 +301,89 @@ class GermanReportTests(AgentFixture):
                 if lang == "de":
                     for english in ("positive", "negative", "unknown"):
                         self.assertNotIn(english, line)
+
+
+class LabelledAI(FakeAI):
+    """FakeAI, but the second holding (Testwerk, not broken) is called BUY, so the weekly run charts it too."""
+    KEY = "CH0000000017"
+
+    @contextmanager
+    def _stream(self, **kw):
+        with super()._stream(**kw) as stream:
+            msg = stream.get_final_message()
+            data = json.loads(msg.content[0].text)
+            for call in data["position_calls"]:
+                if call["key"] == self.KEY:
+                    call["action"] = "BUY"
+            msg.content[0].text = json.dumps(data)
+            yield stream
+
+
+class WeeklyCaptionTests(AgentFixture):
+    """The weekly price-card caption of a security (#220): one builder, `stop_view.stop_caption`, stored in the
+    `stock_series` chart input of the issue run and printed in the issue report's price card."""
+    DAY, ISSUE, BROKEN_KEY, OK_KEY = "2026-11-05", "2026-22", "US0000000009", "CH0000000017"
+
+    def tearDown(self):
+        i18n.set_lang("en")
+        super().tearDown()
+
+    def weekly(self, lang="en"):
+        self.cfg.report_language = lang
+        self.run_agent(LabelledAI())
+        items = {it["data"]["key"]: it["data"] for it in self.store.chart_inputs(self.DAY, "issue:" + self.ISSUE)
+                 if it["kind"] == "stock_series"}
+        html = (self.cfg.reports_dir / f"{self.ISSUE}_newsletter-report.html").read_text(encoding="utf-8")
+        return items, html
+
+    def stored_live(self, key):
+        stored = ReadOnlyStore(sqlite3.connect(self.cfg.db_path)).suggestions(self.DAY, "daily")
+        return next(s for s in stored if s["key"] == key)["detail"]["live"]
+
+    def price_card(self, html, caption):
+        """The price card that carries this caption, as the issue report prints it."""
+        return re.search(r"<div class='pcard'>(?:(?!<div class='pcard'>).)*?<div class='pc'>"
+                         + re.escape(html_escape(caption)) + "</div>", html, re.S)
+
+    def test_weekly_price_card_caption_of_a_broken_security(self):
+        items, html = self.weekly()
+        self.assertIn(self.BROKEN_KEY, items)  # precondition: BSP is charted (SELL) and its low is broken
+        live_stored = self.stored_live(self.BROKEN_KEY)
+        self.assertTrue(live_stored["stop_breach_confirmed"])
+        caption = f"Price {live_stored['price']:,.2f} · low broken at {live_stored['breach_level']:,.2f}"
+        self.assertEqual(items[self.BROKEN_KEY]["caption"], caption)
+        self.assertIsNotNone(self.price_card(html, caption))
+        self.assertNotIn(f"stop {live_stored['stop']:,.2f}", self.price_card(html, caption).group(0))
+
+    def test_weekly_caption_of_a_security_that_is_not_broken(self):
+        items, _html = self.weekly()
+        self.assertIn(self.OK_KEY, items)  # precondition: charted (BUY) and its low is not broken
+        live_stored = self.stored_live(self.OK_KEY)
+        self.assertFalse(live_stored["stop_breach_confirmed"])
+        self.assertEqual(items[self.OK_KEY]["caption"],
+                         f"Price {live_stored['price']:,.2f} · stop {live_stored['stop']:,.2f}")
+
+    def test_weekly_caption_is_german_and_has_no_english_caption_words(self):
+        items, html = self.weekly("de")
+        live_stored = self.stored_live(self.BROKEN_KEY)
+        caption = f"Kurs {i18n.num(live_stored['price'], 2)} · Tief gebrochen bei {i18n.num(live_stored['breach_level'], 2)}"
+        self.assertEqual(items[self.BROKEN_KEY]["caption"], caption)
+        self.assertIsNotNone(self.price_card(html, caption))
+        self.assertNotIn("low broken at", items[self.BROKEN_KEY]["caption"])
+        self.assertNotIn("Price", items[self.BROKEN_KEY]["caption"])
+
+    def test_weekly_run_builds_the_caption_with_the_shared_builder(self):
+        real = agent_mod.stop_caption
+        with mock.patch.object(agent_mod, "stop_caption", wraps=real) as spy:
+            self.weekly()
+        self.assertTrue(spy.called)
+        source = Path(agent_mod.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("low broken at", source)  # no inline caption text left in the weekly builder
+
+
+def html_escape(text):
+    import html
+    return html.escape(text, quote=True)
 
 
 if __name__ == "__main__":

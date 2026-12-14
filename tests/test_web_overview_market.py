@@ -13,7 +13,8 @@ from unittest import mock
 from fastapi.testclient import TestClient
 
 from boersen_agent import brief, config, i18n, marketdata
-from boersen_agent.web import market_strip
+from boersen_agent.web import auth, market_strip
+from boersen_agent.web.app import create_app
 from tests import web_support as ws
 from tests.test_web_settings import market as settings_market
 
@@ -733,6 +734,222 @@ class StripInFlightTests(ClockedCase):
         self.assertEqual(calls, ["^AAA", "^AAA"])  # the finished call, then the next load's own call
 
 
+class StripSnapshotTests(ClockedCase):
+    """#252: a load that read its rows before a Settings save must not seed the cache for a row that Settings removed
+    and added back while its call was running. Calls are held by events; the one timing test uses a short limit."""
+
+    def held(self, gate, calls, outcome="close"):
+        def fetch(symbol):
+            calls.append(symbol)
+            gate.wait(5)
+            if outcome == "error":
+                raise RuntimeError("provider down")
+            if outcome == "empty":
+                return []
+            return CLOSES[symbol]
+        return fetch
+
+    def in_background(self, fn):
+        out = {}
+        t = threading.Thread(target=lambda: out.update(result=fn()), daemon=True)
+        t.start()
+        return t, out
+
+    def wait_for_call(self, calls, symbol="^AAA", seconds=3.0):
+        end = time.monotonic() + seconds
+        while symbol not in calls and time.monotonic() < end:
+            time.sleep(0.01)
+        self.assertIn(symbol, calls)
+
+    def older_load_during_readd(self, cache, older_rows, gens_before, readd, outcome="close", before_release=None):
+        """An older load (rows and generations read before the removal) starts a held call for A, A is added back
+        while the call runs, then the call ends. Returns the fetch calls and the fetch function."""
+        gate = threading.Event()
+        calls = []
+        fetch = self.held(gate, calls, outcome)
+        t, _ = self.in_background(lambda: market_strip.overview_strip(older_rows, fetch, "en", NOW, cache, gens_before))
+        self.wait_for_call(calls)
+        readd()
+        if before_release:
+            before_release()
+        gate.set()
+        t.join(5)
+        wait_idle(cache)
+        return calls, fetch
+
+    def assert_fetched_again(self, cache, rows, calls, fetch):
+        before = calls.count("^AAA")
+        result = market_strip.overview_strip(rows, fetch, "en", NOW, cache)
+        self.assertEqual(calls.count("^AAA"), before + 1)
+        return result
+
+    def test_older_load_started_after_removal_does_not_seed_the_readded_row(self):
+        cache = market_strip.Cache(ITEMS[:2])
+        a, b = dict(ITEMS[0]), dict(ITEMS[1])
+        gens_before = cache.generations()
+        cache.retain([b])  # Settings removes A
+        calls, fetch = self.older_load_during_readd(cache, [a, b], gens_before, lambda: cache.retain([a, b]))
+        result = self.assert_fetched_again(cache, [a, b], calls, fetch)
+        self.assertEqual(result["items"][0]["value"], "5 100")
+        self.assertEqual(calls.count("^BBB"), 1)  # B was never removed: its result is still reused
+
+    def test_label_or_kind_changed_and_changed_back_during_the_call_is_fetched_again(self):
+        for changed in (dict(ITEMS[0], label="Renamed A"), dict(ITEMS[0], kind="fx")):
+            with self.subTest(changed=changed):
+                cache = market_strip.Cache(ITEMS[:2])
+                a, b = dict(ITEMS[0]), dict(ITEMS[1])
+                gens_before = cache.generations()
+                cache.retain([changed, b])  # Settings changes A
+                calls, fetch = self.older_load_during_readd(
+                    cache, [a, b], gens_before, lambda: cache.retain([a, b]))  # and changes it back
+                self.assert_fetched_again(cache, [a, b], calls, fetch)
+
+    def test_older_load_joining_a_call_that_was_already_running_does_not_seed_the_readded_row(self):
+        cache = market_strip.Cache(ITEMS[:2])
+        a, b = dict(ITEMS[0]), dict(ITEMS[1])
+        gate = threading.Event()
+        calls = []
+        fetch = self.held(gate, calls)
+        first, _ = self.in_background(lambda: market_strip.overview_strip([a], fetch, "en", NOW, cache))
+        self.wait_for_call(calls)
+        gens_before = cache.generations()  # read while the first call is running, before the removal
+        cache.retain([b])  # Settings removes A
+        older, _ = self.in_background(lambda: market_strip.overview_strip([a, b], fetch, "en", NOW, cache, gens_before))
+        time.sleep(0.05)  # the older load asks while the call still runs
+        cache.retain([a, b])  # A is added back
+        gate.set()
+        first.join(5)
+        older.join(5)
+        wait_idle(cache)
+        self.assert_fetched_again(cache, [a, b], calls, fetch)
+
+    def test_older_load_with_a_failed_call_gives_the_readded_row_no_wait(self):
+        for outcome in ("error", "empty"):
+            with self.subTest(outcome=outcome):
+                cache = market_strip.Cache(ITEMS[:2])
+                a, b = dict(ITEMS[0]), dict(ITEMS[1])
+                gens_before = cache.generations()
+                cache.retain([b])
+                calls, fetch = self.older_load_during_readd(
+                    cache, [a, b], gens_before, lambda: cache.retain([a, b]), outcome=outcome)
+                self.assertNotIn(market_strip.row_key(a), cache._failed)  # no minute of waiting is kept
+                self.assert_fetched_again(cache, [a, b], calls, fetch)
+
+    def test_older_load_whose_call_ends_after_its_limit_gives_the_readded_row_no_wait(self):
+        cache = market_strip.Cache(ITEMS[:2])
+        a, b = dict(ITEMS[0]), dict(ITEMS[1])
+        gens_before = cache.generations()
+        cache.retain([b])
+        with mock.patch.object(market_strip, "CALL_TIMEOUT_S", 0.2):
+            calls, fetch = self.older_load_during_readd(
+                cache, [a, b], gens_before, lambda: cache.retain([a, b]), before_release=lambda: time.sleep(0.3))
+        self.assertNotIn(market_strip.row_key(a), cache._failed)
+        self.assert_fetched_again(cache, [a, b], calls, fetch)
+
+    def test_a_load_that_asks_before_the_removal_and_is_joined_by_a_current_load_keeps_the_result(self):
+        for older_first in (True, False):
+            with self.subTest(older_first=older_first):
+                cache = market_strip.Cache(ITEMS[:2])
+                a, b = dict(ITEMS[0]), dict(ITEMS[1])
+                gate = threading.Event()
+                calls = []
+                fetch = self.held(gate, calls)
+                gens_before = cache.generations()
+                cache.retain([b])
+                cache.retain([a, b])  # removed and added back before any load asks
+                older = lambda: market_strip.overview_strip([a, b], fetch, "en", NOW, cache, gens_before)
+                current = lambda: market_strip.overview_strip([a, b], fetch, "en", NOW, cache)
+                first, second = (older, current) if older_first else (current, older)
+                t1, _ = self.in_background(first)
+                self.wait_for_call(calls)
+                t2, _ = self.in_background(second)
+                time.sleep(0.05)
+                gate.set()
+                t1.join(5)
+                t2.join(5)
+                wait_idle(cache)
+                self.assertEqual(calls.count("^AAA"), 1)
+                reused = market_strip.overview_strip([a, b], fetch, "en", NOW, cache)
+                self.assertEqual(calls.count("^AAA"), 1)  # kept: the current load's result is reused
+                self.assertEqual(reused["items"][0]["value"], "5 100")
+
+    def test_a_current_load_joining_a_running_call_shows_it_and_reuses_it(self):
+        cache = market_strip.Cache(ITEMS[:2])
+        a = dict(ITEMS[0])
+        gate = threading.Event()
+        calls = []
+        fetch = self.held(gate, calls)
+        first, out1 = self.in_background(lambda: market_strip.overview_strip([a], fetch, "en", NOW, cache))
+        self.wait_for_call(calls)
+        second, out2 = self.in_background(lambda: market_strip.overview_strip([a], fetch, "en", NOW, cache))
+        time.sleep(0.05)
+        gate.set()
+        first.join(5)
+        second.join(5)
+        wait_idle(cache)
+        self.assertEqual(calls, ["^AAA"])
+        self.assertEqual(out1["result"]["items"][0]["value"], "5 100")
+        self.assertEqual(out2["result"]["items"][0]["value"], "5 100")
+        market_strip.overview_strip([a], fetch, "en", NOW, cache)
+        self.assertEqual(calls, ["^AAA"])
+
+    def test_settings_editing_another_row_keeps_the_running_call_of_an_unchanged_row(self):
+        cache = market_strip.Cache(ITEMS[:2])
+        a = dict(ITEMS[0])
+        gate = threading.Event()
+        calls = []
+        fetch = self.held(gate, calls)
+        first, out = self.in_background(lambda: market_strip.overview_strip([a], fetch, "en", NOW, cache))
+        self.wait_for_call(calls)
+        cache.retain([a, dict(ITEMS[2])])  # Settings adds another row; A is unchanged
+        gate.set()
+        first.join(5)
+        wait_idle(cache)
+        self.assertEqual(out["result"]["items"][0]["value"], "5 100")
+        market_strip.overview_strip([a], fetch, "en", NOW, cache)
+        self.assertEqual(calls, ["^AAA"])
+
+    def test_the_page_read_before_a_save_is_not_kept_after_the_row_is_added_back(self):
+        from types import SimpleNamespace
+
+        from boersen_agent.web import pages
+
+        cache = market_strip.Cache(ITEMS[:2])
+        a, b = dict(ITEMS[0]), dict(ITEMS[1])
+        cfg = SimpleNamespace(market_items=[dict(a), dict(b)], report_language="en")
+        request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(cfg=cfg, market_cache=cache)))
+        gate, go = threading.Event(), threading.Event()
+        calls = []
+        fetch = self.held(gate, calls)
+        entered = threading.Event()
+        original = market_strip.Cache.collect
+        paused = {"once": True}
+
+        def pausing_collect(self_, rows, fetch_, now, read_gens=None):
+            if paused["once"]:  # the older request: its rows are read, now it waits before asking the cache
+                paused["once"] = False
+                entered.set()
+                go.wait(5)
+            return original(self_, rows, fetch_, now, read_gens)
+
+        with mock.patch.object(market_strip, "provider_closes", lambda _cfg: fetch), \
+                mock.patch.object(market_strip.Cache, "collect", pausing_collect):
+            older, _ = self.in_background(lambda: pages._market_strip(request))
+            self.assertTrue(entered.wait(5))
+            cfg.market_items = [dict(b)]  # Settings saves without A
+            cache.retain(cfg.market_items)
+            go.set()  # the older request now asks the cache: a provider call for A starts
+            self.wait_for_call(calls)
+            cfg.market_items = [dict(a), dict(b)]  # Settings saves with A again, before that call ends
+            cache.retain(cfg.market_items)
+            gate.set()
+            older.join(5)
+            wait_idle(cache)
+            result = pages._market_strip(request)  # the first current load
+        self.assertEqual(calls.count("^AAA"), 2)  # fetched again, not taken from the older call
+        self.assertEqual(result["items"][0]["value"], "5 100")
+
+
 class OverviewPageTests(NoRealProviderCase):
     """The Overview through the app, with a daily run, the strip's fetch injected."""
 
@@ -926,6 +1143,80 @@ class SettingsHookTests(NoRealProviderCase):
         self.save_rows(ITEMS)  # the test rows again, before any load in between
         self.client.get("/")
         self.assertEqual(self.calls[len(ITEMS):], evicted)  # every row the reset dropped is fetched again
+
+
+class StartRowsThroughAppTests(NoRealProviderCase):
+    """#252 review B1: the app's cache starts with the configured rows, so a Settings save that removes a row no load
+    has fetched yet is seen. Built through create_app; the saves go through the real POST /settings."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = ws.make_root()
+        self.addCleanup(ws.cleanup, self.root)
+        ws.seed(self.root)
+        cfg = ws.make_cfg(self.root)
+        cfg = dataclasses.replace(cfg, settings_base=config.base_settings(cfg),
+                                  market_items=[dict(i) for i in ITEMS])  # the rows the app starts with
+        self.app = create_app(cfg, password_hash=auth.hash_password(ws.PASSWORD, n=2 ** 10), secret=ws.TEST_SECRET,
+                              cookie_secure=False)
+        self.calls = []
+        self.gate = threading.Event()  # holds the provider call for A until the test releases it
+
+        def fetch(symbol):
+            self.calls.append(symbol)
+            if symbol == "^AAA":
+                self.gate.wait(5)
+            return CLOSES[symbol]
+        patch = mock.patch.object(market_strip, "provider_closes", return_value=fetch)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.client = self.signed_in_client()
+
+    def signed_in_client(self) -> TestClient:
+        client = TestClient(self.app)  # no redirect followed: following it would load the Overview and fetch every row
+        self.assertEqual(client.post("/login", data={"password": ws.PASSWORD}, follow_redirects=False).status_code, 303)
+        return client
+
+    def save_rows(self, items) -> None:
+        form = {"language": "en", "daily_format": "pdf", "conclusion_page": "5",
+                **settings_market([(i["label"], i["symbol"], i["kind"]) for i in items])}
+        form["csrf"] = re.search(r'name="csrf" value="([^"]*)"', self.client.get("/settings").text).group(1)
+        r = self.client.post("/settings", data=form, follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+
+    def test_saves_without_then_with_a_row_the_app_never_fetched_fetch_it_again_for_a_page_read_before_them(self):
+        older_client = self.signed_in_client()
+        self.assertEqual(self.calls, [])  # no load yet: no row has been fetched, so the first save meets A as new
+        entered, go = threading.Event(), threading.Event()
+        original = market_strip.Cache.collect
+        paused = {"once": True}
+
+        def pausing_collect(cache, rows, fetch, now, read_gens=None):
+            if paused["once"]:  # the older page: its rows and generations are read, it waits before asking the cache
+                paused["once"] = False
+                entered.set()
+                go.wait(5)
+            return original(cache, rows, fetch, now, read_gens)
+
+        out = {}
+        with mock.patch.object(market_strip.Cache, "collect", pausing_collect):
+            older = threading.Thread(target=lambda: out.update(r=older_client.get("/")), daemon=True)
+            older.start()
+            self.assertTrue(entered.wait(5))
+            self.save_rows([i for i in ITEMS if i["symbol"] != "^AAA"])  # Settings removes A; no load has fetched it
+            self.save_rows(ITEMS)  # and adds it back, before the older page asks the cache
+            go.set()
+            end = time.monotonic() + 3.0
+            while "^AAA" not in self.calls and time.monotonic() < end:  # the older page's call for A starts
+                time.sleep(0.01)
+            self.assertIn("^AAA", self.calls)
+            self.gate.set()
+            older.join(5)
+        wait_idle(self.app.state.market_cache)
+        before = self.calls.count("^AAA")
+        html = self.client.get("/").text
+        self.assertEqual(self.calls.count("^AAA"), before + 1)  # the older call's result was not kept for A
+        self.assertIn('<span class="market-value">5 100</span>', html)
 
 
 class FakeFetchTests(NoRealProviderCase):

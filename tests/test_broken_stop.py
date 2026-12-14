@@ -224,6 +224,17 @@ class GermanBrokenStopTests(unittest.TestCase):
         finally:
             i18n.set_lang("en")
 
+    def test_markdown_cell_is_german(self):
+        i18n.set_lang("de")
+        try:
+            _price, stop, dist = report._live_cell(SimpleNamespace(live=BROKEN))
+            self.assertEqual(stop, "100.00 (gebrochen)")
+            self.assertEqual(dist, "-3.4%")
+            self.assertEqual(report._live_cell(SimpleNamespace(live=NEAR))[1], "10.20")  # not broken: no suffix
+        finally:
+            i18n.set_lang("en")
+        self.assertEqual(report._live_cell(SimpleNamespace(live=NEAR))[1], "10.20")
+
 
 class BrokenStopDailyRun(AgentFixture):
     """The daily run on the generated fixture: BSP crashes in its last weeks, so its low is broken."""
@@ -251,6 +262,42 @@ class BrokenStopDailyRun(AgentFixture):
         email = Path(f"{stem}-email.html").read_text(encoding="utf-8")
         self.assertIn("From broken low", email)
         self.assertIn(caption, email)
+
+
+class GermanReportTests(AgentFixture):
+    def tearDown(self):
+        i18n.set_lang("en")
+        super().tearDown()
+
+    def test_german_report_has_no_english_broken(self):
+        self.cfg.report_language = "de"
+        self.run_agent(FakeAI())
+        # the stop tables are in the newsletter report; BSP crashes in the fixture, so its low is broken
+        md = (self.cfg.reports_dir / "2026-22_newsletter-report.md").read_text(encoding="utf-8")
+        self.assertIn("(gebrochen)", md)
+        self.assertNotIn("(broken)", md)
+
+    def test_german_market_context_safety_word(self):
+        seen = []
+        real = report.daily
+
+        def capture(ctx, *args, **kwargs):
+            seen.append(ctx)
+            return real(ctx, *args, **kwargs)
+
+        with mock.patch.object(report, "daily", capture):
+            self.run_agent(FakeAI())
+        ctx, args = seen[0], (self.cfg, agent_mod.datetime(2026, 11, 5, 18, 0))
+        for lang, expected in (("de", ("positiv", "negativ", "unbekannt")), ("en", ("positive", "negative", "unknown"))):
+            i18n.set_lang(lang)
+            for value, word in zip((1, -1, None), expected):
+                with mock.patch.object(type(ctx.market), "safety_effective", new_callable=mock.PropertyMock,
+                                       return_value=value):
+                    line = next(x for x in report.daily(ctx, *args).splitlines() if "Sicherheitssystem" in x)
+                self.assertIn(f"Sicherheitssystem {word};", line)
+                if lang == "de":
+                    for english in ("positive", "negative", "unknown"):
+                        self.assertNotIn(english, line)
 
 
 if __name__ == "__main__":

@@ -1347,28 +1347,63 @@ class UnpricedEquityShareTests(AgentFixture):
                 self.assertEqual(re.findall(label + r'</div><div style="[^"]*">([^<]*)</div>', html), [tile])
                 self.assertEqual(re.findall(row, html), rows)
 
-    UNPRICED_ROWS = ["– · target 10%", "– · target 40%", "–", "– · target 50%", "–"]
-    CASH_ROWS = ["0.0% · target 10%", "0.0% · target 40%", "0.0%", "100.0% · target 50%", "0.0%"]
+    UNPRICED_ROWS = {"en": ["– · target 10%", "– · target 40%", "–", "– · target 50%", "–"],
+                     "de": ["– · Ziel 10 %", "– · Ziel 40 %", "–", "– · Ziel 50 %", "–"]}
+    CASH_ROWS = {"en": ["0.0% · target 10%", "0.0% · target 40%", "0.0%", "100.0% · target 50%", "0.0%"],
+                 "de": ["0,0 % · Ziel 10 %", "0,0 % · Ziel 40 %", "0,0 %", "100,0 % · Ziel 50 %", "0,0 %"]}
 
     def test_unpriced_holding_and_no_cash_shows_a_dash_in_the_tile_and_the_rows(self):
         self.use_holdings("isin,symbol,name,quantity,avg_price,currency,buy_date\n"
                           "DE0000000001,NOPRICE,Unpriced AG,3,10,EUR,2026-01-16\n")
         for language in ("en", "de"):
             with self.subTest(language=language):
-                self.assert_shares(language, "–", self.UNPRICED_ROWS)
+                self.assert_shares(language, "–", self.UNPRICED_ROWS[language])
 
     def test_no_holdings_shows_a_dash_in_the_tile_and_the_rows(self):
         self.use_holdings("isin,symbol,name,quantity,avg_price,currency,buy_date\n")
         for language in ("en", "de"):
             with self.subTest(language=language):
-                self.assert_shares(language, "–", self.UNPRICED_ROWS)
+                self.assert_shares(language, "–", self.UNPRICED_ROWS[language])
 
     def test_cash_only_keeps_the_real_zeros(self):
         self.use_holdings("isin,symbol,name,quantity,avg_price,currency,buy_date\n"
                           ",CASH,Cash,1000,1,EUR,\n")
         for language in ("en", "de"):
             with self.subTest(language=language):
-                self.assert_shares(language, "0%", self.CASH_ROWS)
+                self.assert_shares(language, {"en": "0%", "de": "0 %"}[language], self.CASH_ROWS[language])
+
+
+class GermanBriefNumbers(AgentFixture):
+    """#186: a German daily brief and e-mail built from the test fixture use German numbers and words only."""
+
+    @staticmethod
+    def visible(html):
+        """The text a reader sees and the aria-labels, without styles, tags or other attribute values."""
+        html = re.sub(r"<style.*?</style>", " ", html, flags=re.S)
+        return re.sub(r"<[^>]+>", " ", html) + " " + " ".join(re.findall(r'aria-label="([^"]*)"', html))
+
+    def test_german_brief_and_email_show_german_numbers_and_words(self):
+        self.cfg.report_language = "de"
+        self.cfg.email_enabled, self.cfg.email_daily_format = True, "html"
+        try:
+            with mock.patch.object(agent_mod.mailer, "send_report"):
+                self.run_agent(FakeAI())
+        finally:
+            i18n.set_lang("en")
+        stem = self.cfg.reports_dir / "2026-11-05_daily-brief"
+        for name, path in (("brief", stem.with_name(stem.name + ".html")),
+                           ("e-mail", stem.with_name(stem.name + "-email.html"))):
+            html = path.read_text(encoding="utf-8")
+            text = self.visible(html)
+            with self.subTest(renderer=name):
+                self.assertNotIn("target", text)
+                self.assertNotIn(", stop ", text)
+                self.assertIsNone(re.search(r"\d%", text))
+                self.assertIsNone(re.search(r"\d\.\d+ ?%", text))
+                self.assertIn("Ziel", text)
+                tile = re.findall(re.escape("Aktienquote") + r'</div><div style="[^"]*">([^<]*)</div>', html)
+                self.assertEqual(len(tile), 1)
+                self.assertRegex(tile[0], r"^(\d+ %|–)$")
 
 
 class MarketBackfillTests(AgentFixture):

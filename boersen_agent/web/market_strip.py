@@ -97,7 +97,7 @@ def _value(price: float, kind: str, de: bool) -> str:
     if kind == "fx":
         return _num(price, 4, "", de)
     if kind == "yield":
-        return _num(price, 2, "", de) + "%"
+        return _num(price, 2, "%", de)
     return _num(price, 2, "", de) + " $"
 
 

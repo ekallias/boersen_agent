@@ -96,7 +96,7 @@ class StripFormatTests(NoRealProviderCase):
         self.assertEqual(cells["Index A"]["chg"], "+2,00 %")
         self.assertEqual(cells["Commodity"]["value"], "82,00 $")
         self.assertEqual(cells["Currency"]["value"], "1,0990")
-        self.assertEqual(cells["Yield"]["value"], "4,25%")
+        self.assertEqual(cells["Yield"]["value"], "4,25 %")
 
     def test_matches_the_formats_of_the_daily_brief_in_both_languages(self):
         for lang in ("en", "de"):

@@ -3,7 +3,7 @@ import copy
 import re
 import unittest
 
-from boersen_agent import brief, brief_email
+from boersen_agent import brief, brief_email, i18n
 
 DATA = {
     "lang": "en",
@@ -154,6 +154,63 @@ class UnknownAllocationShareTests(unittest.TestCase):
         row = {"label": "Diversified (funds)", "actual": 0.0, "target": None}
         self.assertIn(">0.0%<", brief_email._alloc(row))
         self.assertIn(">0.0%<", brief.alloc_row(row))
+
+
+class GermanNumberFormatTests(unittest.TestCase):
+    """#186: a German brief writes decimals with a comma, a space before "%" and the German words; the English
+    output is unchanged apart from the chart label's two decimals. Both renderers."""
+
+    def tearDown(self):
+        i18n.set_lang("en")
+
+    @staticmethod
+    def geometry(html):
+        """Bar widths and tick positions, the only numbers that stay with a dot in the German style."""
+        return re.findall(r'(?:width|left)(?:: |=")[\d.]+%', html)
+
+    def test_stop_distance_in_german(self):
+        i18n.set_lang("de")
+        for value, text in {7.4: "+7,4 %", -53.8: "−53,8 %", 12: "+12 %", 0: "+0 %", None: "–"}.items():
+            with self.subTest(value=value):
+                self.assertEqual(brief.stop_distance(value)[1], text)
+
+    def test_stop_distance_in_english_is_unchanged(self):
+        i18n.set_lang("en")
+        for value, text in {7.4: "+7.4%", -53.8: "−53.8%", 12: "+12%", 0: "+0%", None: "–"}.items():
+            with self.subTest(value=value):
+                self.assertEqual(brief.stop_distance(value)[1], text)
+
+    def test_allocation_rows_in_german_on_the_page_and_in_the_email(self):
+        i18n.set_lang("de")
+        for (actual, target), text in {(63.8, 40): "63,8 % · Ziel 40 %", (0.0, None): "0,0 %",
+                                       (20.0, 12.5): "20,0 % · Ziel 12,5 %"}.items():
+            row = {"label": "Stocks", "actual": actual, "target": target}
+            with self.subTest(actual=actual, target=target):
+                self.assertIn(text, brief.alloc_row(row))
+                self.assertIn(text, brief_email._alloc(row))
+
+    def test_bar_widths_and_ticks_are_the_same_in_german_and_english(self):
+        rows = ({"label": "Stocks", "actual": 63.8, "target": 40}, {"label": "Safe", "actual": 20.0, "target": 12.5},
+                {"label": "Cash", "actual": 0.0, "target": None}, {"label": "Unclassified", "actual": None, "target": None})
+        for row in rows:
+            for render in (brief.alloc_row, brief_email._alloc):
+                with self.subTest(row=row["label"], renderer=render.__name__):
+                    i18n.set_lang("de")
+                    de = self.geometry(render(row))
+                    i18n.set_lang("en")
+                    en = self.geometry(render(row))
+                    self.assertEqual(de, en)
+
+    def test_chart_label_in_german_and_english_with_two_decimals(self):
+        cases = (("de", [138.0, 139.75], [129.5, 130.25], "Wochenschlusskurse für Testwerk, 139,75, Stopp 130,25"),
+                 ("en", [138.0, 139.75], [129.5, 130.25], "Weekly closes for Testwerk, 139.75, stop 130.25"),
+                 ("de", [1100.0, 1234.5], [999.0, 1000.0], "Wochenschlusskurse für Testwerk, 1.234,50, Stopp 1.000,00"),
+                 ("en", [1100.0, 1234.5], [999.0, 1000.0], "Weekly closes for Testwerk, 1 234.50, stop 1 000.00"))
+        for language, closes, stops, label in cases:
+            with self.subTest(language=language, label=label):
+                i18n.set_lang(language)
+                card = dict(DATA["actions"][1], name="Testwerk", closes=closes, stops=stops)
+                self.assertIn(f'aria-label="{label}"', brief.action_row(card, brief._labels()))
 
 
 if __name__ == "__main__":

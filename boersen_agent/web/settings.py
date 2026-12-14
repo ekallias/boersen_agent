@@ -189,6 +189,7 @@ async def settings_save(request: Request):
         return _settings_page(request, cfg, form=fields,
                               errors=[i18n._("The settings file could not be written. Nothing was changed.")], status=500)
     request.app.state.cfg = config.with_settings(cfg, overrides)
+    request.app.state.market_cache.retain(request.app.state.cfg.market_items)  # a changed row is fetched again (#190)
     log.info("web settings saved: %s", ", ".join(sorted(overrides)) or "none (config.toml applies)")
     return RedirectResponse("/settings?notice=saved", status_code=303)
 
@@ -217,6 +218,7 @@ async def settings_reset(request: Request):
         return _settings_page(request, cfg, errors=[i18n._("The settings file could not be written. Nothing was changed.")],
                               status=500)
     request.app.state.cfg = config.with_settings(cfg, current)
+    request.app.state.market_cache.retain(request.app.state.cfg.market_items)  # a changed row is fetched again (#190)
     log.info("web setting reset: %s", key)
     return RedirectResponse("/settings?notice=reset", status_code=303)
 

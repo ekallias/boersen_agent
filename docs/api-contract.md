@@ -332,8 +332,12 @@ in its file name (`run_date`). A newsletter report is dated by the printed date 
 of its files. On the same date the newsletter report comes first, then the higher issue key. Re-running a
 newsletter report does not move it. `limit` cuts the list after the sort; one report with its PDF, HTML and
 Markdown files is one item. The Archive page shows every report with no limit, in the same order.
+A daily item (`scope: "daily"`) also has `page` (#224): `true` when a daily analysis is stored for its `run_date`
+(so `/daily/{run_date}` exists), `false` for a rules-only day, which has files but no analysis. The Archive page links
+only days with `page: true`; a rules-only day is plain text with a muted note, and its file buttons stay.
+Newsletter items have no `page` field. The check is one read-only `SELECT` on the analyses table.
 ```
-{ items: { scope, run_date, issue_key: string | null, title: string, files: ReportFile[] }[] }
+{ items: { scope, run_date, issue_key: string | null, title: string, files: ReportFile[], page?: boolean }[] }
 ```
 
 ### `GET /api/reports/{name}`

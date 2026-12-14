@@ -1,14 +1,17 @@
 """Web view behaviour: sign-in, session cookie, JSON endpoints, HTML pages, report files."""
+import dataclasses
 import os
 import re
 import tempfile
 import unittest
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from fastapi.testclient import TestClient
 
+from boersen_agent import i18n
 from boersen_agent.store import Store
 from boersen_agent.web import auth
 from boersen_agent.web import report_text
@@ -831,8 +834,75 @@ class ArchiveOrderTests(ApiTestCase):
         self.login()
         r = self.client.get("/archive")
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.text.count('href="/daily/'), 520)
-        self.assertIn('href="/daily/2024-01-01"', r.text)
+        # No analysis is stored for these days, so they are plain text (#224); each still has its file button.
+        self.assertEqual(r.text.count('href="/api/reports/'), 520)
+        self.assertIn('href="/api/reports/2024-01-01_daily-brief.md"', r.text)
+
+    # ---- a daily item links to a page only when a daily analysis is stored (#224)
+    def add_daily(self, day: str, analysis: bool) -> None:
+        """Daily suggestions for the day; with `analysis`, also its stored daily analysis (without: a rules-only day)."""
+        store = Store(self.root / "data" / "agent.db")
+        if analysis:
+            store.save_analysis(day, "daily", SimpleNamespace(model="test-model", data={}, usage={}),
+                                day + "T08:00:00+01:00")
+        store.save_suggestions(day, "daily", [{"key": "DE0000000001", "name": "Beispiel AG", "action": "SELL",
+                                               "confidence": 70, "isin": "DE0000000001", "symbol": None}])
+        store.close()
+
+    def two_days(self) -> None:
+        self.make_report("2026-02-20_daily-brief.md")
+        self.make_report("2026-02-27_daily-brief.md")
+        self.add_daily("2026-02-20", analysis=True)
+        self.add_daily("2026-02-27", analysis=False)
+
+    def test_daily_with_analysis_has_page_true(self):
+        self.two_days()
+        item = next(i for i in self.archive() if i["run_date"] == "2026-02-20")
+        self.assertIs(item["page"], True)
+
+    def test_rules_only_day_has_page_false(self):
+        self.two_days()
+        item = next(i for i in self.archive() if i["run_date"] == "2026-02-27")
+        self.assertIs(item["page"], False)
+        self.assertEqual([f["url"] for f in item["files"]], ["/api/reports/2026-02-27_daily-brief.md"])
+        self.assertEqual(self.client.get("/daily/2026-02-27").status_code, 404)  # unchanged
+        self.assertEqual(self.client.get("/api/daily/2026-02-27").status_code, 404)
+
+    def test_day_with_files_and_no_database_rows_has_page_false_and_newsletter_has_no_page_field(self):
+        self.make_report("2026-02-20_daily-brief.md")
+        self.make_report("2026-22_newsletter-report.pdf")
+        self.add_issue("2026-22", "2026-02-27")
+        items = {i["title"]: i for i in self.archive()}
+        self.assertIs(items["Daily brief 2026-02-20"]["page"], False)
+        self.assertNotIn("page", items["Newsletter report 2026-22"])
+
+    def test_archive_page_links_only_days_with_a_page(self):
+        self.two_days()
+        self.login()
+        r = self.client.get("/archive")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('href="/daily/2026-02-20"', r.text)
+        self.assertNotIn('href="/daily/2026-02-27"', r.text)
+        self.assertEqual(r.text.count("no AI analysis"), 1)
+        self.assertIn('href="/api/reports/2026-02-27_daily-brief.md"', r.text)  # the file buttons stay
+        self.assertIn('href="/api/reports/2026-02-20_daily-brief.md"', r.text)
+        self.assertEqual(self.client.get("/api/reports/2026-02-27_daily-brief.md").status_code, 200)
+        for link in re.findall(r'href="(/daily/[^"]+)"', r.text):  # no link ends on the 404 page
+            self.assertEqual(self.client.get(link).status_code, 200, link)
+
+    def test_archive_page_german_note(self):
+        self.two_days()
+        self.login()
+        self.addCleanup(i18n.set_lang, "en")
+        self.app_language("de")
+        r = self.client.get("/archive")
+        self.assertIn("keine KI-Analyse", r.text)
+        self.assertNotIn("no AI analysis", r.text)
+        self.assertNotIn('href="/daily/2026-02-27"', r.text)
+
+    def app_language(self, code: str) -> None:
+        app = self.client.app
+        app.state.cfg = dataclasses.replace(app.state.cfg, report_language=code)
 
 
 if __name__ == "__main__":

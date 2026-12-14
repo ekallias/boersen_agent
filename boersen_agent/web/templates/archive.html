@@ -7,7 +7,7 @@
   <tr><th>{{ _("Report") }}</th><th>{{ _("Files") }}</th></tr>
   {% for g in a["items"] %}
   <tr>
-    <td>{% if g.scope == "daily" %}<a href="/daily/{{ g.run_date }}">{{ _("Daily brief") }} {{ g.run_date | date_short }}</a>{% else %}<a href="/issues/{{ g.issue_key }}">{{ _("Newsletter report") }} {{ g.issue_key }}</a>{% endif %}</td>
+    <td>{% if g.scope == "daily" and g.page %}<a href="/daily/{{ g.run_date }}">{{ _("Daily brief") }} {{ g.run_date | date_short }}</a>{% elif g.scope == "daily" %}{{ _("Daily brief") }} {{ g.run_date | date_short }} <span class="muted">{{ _("no AI analysis") }}</span>{% else %}<a href="/issues/{{ g.issue_key }}">{{ _("Newsletter report") }} {{ g.issue_key }}</a>{% endif %}</td>
     <td>{% for f in g.files %}<a class="button" href="{{ f.url }}">{{ f.kind | upper }}</a>{% endfor %}</td>
   </tr>
   {% endfor %}

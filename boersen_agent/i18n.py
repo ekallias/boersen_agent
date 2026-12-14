@@ -346,6 +346,7 @@ DE_WEB = {
     "Newsletter issue": "Newsletter-Ausgabe",
     "Newsletter picks": "Newsletter-Auswahl",
     "Newsletter report": "Newsletter-Bericht",
+    "no AI analysis": "keine KI-Analyse",
     "Next": "Weiter",
     "No": "Nein",
     "No Dispo data": "Keine Dispo-Daten",

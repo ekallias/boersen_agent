@@ -16,6 +16,8 @@ Number rules (quantity and avg_price, both layouts):
   generic:  1200, 12.5, 12,5, 41.50, 1.2000 and 1.200,50 are read as written; 1.200, 1,200 and 12.345 are
             refused as ambiguous (write 1200, or 1.2 for the decimal)
   both:     a comma before a dot (1,200.50) is refused. A refused value stops the import before anything is written.
+Rows (#221): every row must have as many fields as the header (a short row is refused too); currency must be three
+letters, isin must have the ISIN shape (no checksum) and buy_date must be a real YYYY-MM-DD date when given.
 Asset classes: stock | fund | bond | cash (detected from ISIN/name unless given). Bonds are quoted in
 percent of nominal (quantity = nominal) and counted as cash-like, as the newsletter does with its
 Bund position.
@@ -93,9 +95,10 @@ def parse_number(v, broker: bool = False) -> float:
                                   "Write 12,5 for a decimal, or 12500 for a whole number.")
             s = s.replace(".", "")     # 1.200,50 -> 1200,50
         return float(s.replace(",", "."))
-    if AMBIGUOUS.fullmatch(s):
+    if AMBIGUOUS.fullmatch(s):  # the hint is built from the refused value (#221)
         raise NumberError("is ambiguous",
-                          "Write 1200 for the large number, or 1.2 or 1.2000 for the decimal.")
+                          f"Write {s.replace('.', '').replace(',', '')} for the large number, "
+                          f"or {s}0 for the decimal.")
     if "," in s:                       # German format: 1.200,50
         s = s.replace(".", "").replace(",", ".")
     return float(s)
@@ -114,24 +117,64 @@ BROKER_COLS = {"bezeichnung": "name", "wkn": "wkn", "isin": "isin", "währung": 
                "einstandskurs": "avg_price", "bestand": "quantity"}
 
 
-def _read_rows(path: Path) -> tuple[list[dict], bool]:
-    """Returns the rows and whether the file is the broker layout."""
+CURRENCY_SHAPE = re.compile(r"[A-Za-z]{3}")
+ISIN_SHAPE = re.compile(r"[A-Za-z]{2}[A-Za-z0-9]{9}[0-9]")  # format only, no checksum (#221)
+
+
+def _is_iso_date(text: str) -> bool:
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        return False
+    try:
+        date.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _check_shape(r: dict, line: int, word: str) -> None:
+    """Refuses a currency, ISIN or buy date whose shape is wrong (#221). A blank cell stays allowed."""
+    hint = f"A column may be shifted by an unquoted {word}; put a field that contains a {word} in quotes."
+    cur = r.get("currency", "")
+    if cur and not CURRENCY_SHAPE.fullmatch(cur):
+        raise ValueError(f"line {line}: currency must be a three-letter code, got {cur!r}. {hint}")
+    isin = r.get("isin", "")
+    if isin and not ISIN_SHAPE.fullmatch(isin):
+        raise ValueError(f"line {line}: isin must be two letters, nine letters or digits, then one digit, "
+                         f"got {isin!r}. {hint}")
+    bd = r.get("buy_date", "")
+    if bd and not _is_iso_date(bd):
+        raise ValueError(f"line {line}: buy_date must be a real date written YYYY-MM-DD, got {bd!r}. {hint}")
+
+
+def _read_rows(path: Path) -> tuple[list[tuple[int, dict]], bool]:
+    """Returns (line, row) pairs, header is line 1, and whether the file is the broker layout. A row whose field
+    count differs from the header, or whose currency, ISIN or buy date has the wrong shape, is refused here,
+    before anything is written (#221)."""
     text = Path(path).read_text(encoding="utf-8-sig")
     first = text.splitlines()[0] if text else ""
     delim = ";" if first.count(";") > first.count(",") else ","
-    reader = csv.DictReader(text.splitlines(), delimiter=delim)
-    fields = [f.strip().lower() for f in (reader.fieldnames or [])]
+    word = "semicolon" if delim == ";" else "comma"
+    reader = csv.reader(text.splitlines(), delimiter=delim)
+    header = next(reader, [])
+    fields = [f.strip().lower() for f in header]
     broker = {"bezeichnung", "bestand"} <= set(fields)
-    rows = []
-    for r in reader:
-        r = {(k or "").strip().lower(): (v or "").strip() for k, v in r.items()}
-        if broker:
-            r = {BROKER_COLS.get(k, k): v for k, v in r.items()}
-        rows.append(r)
     if not broker:
         missing = REQUIRED - set(fields)
         if missing:
             raise ValueError(f"CSV is missing columns: {', '.join(sorted(missing))}")
+    rows = []
+    for record in reader:
+        line = reader.line_num
+        if not record or (len(record) == 1 and not record[0].strip()):  # blank line
+            continue
+        if len(record) != len(fields):
+            raise ValueError(f"line {line}: expected {len(fields)} columns, found {len(record)}. "
+                             f"Put a field that contains a {word} in quotes.")
+        r = {f: v.strip() for f, v in zip(fields, record)}
+        if broker:
+            r = {BROKER_COLS.get(k, k): v for k, v in r.items()}
+        _check_shape(r, line, word)
+        rows.append((line, r))
     return rows, broker
 
 
@@ -141,7 +184,7 @@ def import_csv(store, path: Path, today: date, replace: bool = False) -> int:
         raise ValueError("portfolio already imported; use --replace to start over (drops all transactions)")
     rows = []
     raw_rows, broker = _read_rows(path)
-    for i, r in enumerate(raw_rows, start=2):
+    for i, r in raw_rows:
         isin = r.get("isin") or None
         symbol = r.get("symbol") or None
         if not isin and not symbol:

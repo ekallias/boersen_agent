@@ -9,9 +9,9 @@ Reuse (#190): the closes of one configured row (symbol, label and kind) are kept
 seconds, so loads close together share them. A row whose fetch failed, came back empty or malformed, or timed out is
 not asked again for RETRY_S seconds counted from its first failure. A row that is changed or removed in Settings is
 dropped from the cache, so a new or changed row is fetched on the next load. A load takes the change marks before it
-reads its rows, and a call's result is kept only for a row read after its last change (#252). Only a Settings change drops rows: a load
-never does, as it may still hold the rows from before that change. A restart empties the cache. Only finished days
-count: a close dated today (Berlin date) or later is dropped when it is fetched.
+reads its rows, and a call's result is kept only for a row read after its last change (#252). Only a Settings change
+drops rows: a load never does, as it may still hold the rows from before that change. A restart empties the cache.
+Only finished days count: a close dated today (Berlin date) or later is dropped when it is fetched.
 
 Every fetch is bounded: each call is cut at CALL_TIMEOUT_S from its own start, and the whole strip at most
 TOTAL_TIMEOUT_S. Running calls are tracked by symbol: no second call for a symbol is started while one runs, whatever

@@ -482,7 +482,7 @@ class AgentEndToEnd(AgentFixture):
     def test_chart_storage_failure_does_not_stop_the_report(self):
         with mock.patch.object(chart_data, "save", side_effect=RuntimeError("disk full")):
             paths = self.run_agent(FakeAI())
-        self.assertTrue(all(p.read_bytes()[:5] == b"%PDF-" for p in paths))
+        self.assertTrue(all(p.read_bytes()[:5] == (b"%PDF-" if p.suffix == ".pdf" else b"<!doc") for p in paths))
         self.assertEqual(self.store.chart_inputs("2026-11-05", "daily"), [])
 
 
@@ -641,7 +641,8 @@ class HandoffMode(AgentFixture):
                 "market_view": {"stance": "neutral", "confidence": 50, "reasoning": "r"}}))
             res = Agent(self.cfg, self.store, self.market, self.pl, datetime(2026, 11, 5, 18, 5)).finish(out)
         self.assertEqual(len(res["reports"]), 2)
-        self.assertTrue(all(Path(p).read_bytes()[:5] == b"%PDF-" for p in res["reports"]))
+        self.assertTrue(all(Path(p).read_bytes()[:5] == (b"%PDF-" if str(p).endswith(".pdf") else b"<!doc")
+                            for p in res["reports"]))
         self.assertEqual(res["problems"], ["issue: no analysis file was written"])
         self.assertEqual(res["headline"], "Session headline")
         daily = (self.cfg.reports_dir / "2026-11-05_daily-brief.md").read_text()
@@ -867,7 +868,7 @@ class HandoffChecks(AgentFixture):
         out = self.prepare_handoff()
         self.write("issue", good_daily(position_calls=self.calls("issue")))
         self.write("daily", good_daily(position_calls=self.calls("daily")))
-        with mock.patch.object(agent_mod.brief, "render_pdf", side_effect=RuntimeError("render broke")), \
+        with mock.patch.object(agent_mod.brief, "render", side_effect=RuntimeError("render broke")), \
              mock.patch.object(agent_mod.weekly, "render_issue", side_effect=RuntimeError("render broke")):
             res = self.finish(out)
         self.assertEqual(res["failed"], ["issue", "daily"])
@@ -1126,6 +1127,10 @@ class GermanReports(AgentFixture):
             i18n.set_lang("en")
         def normalized(path):
             # the brief's eyebrow is set in uppercase with letter-spacing, so compare case- and space-insensitively
+            if path.suffix == ".html":  # the daily brief is an HTML page now; print it to see its text
+                pdf = path.with_suffix(".printed.pdf")
+                brief.write_pdf(path, pdf)
+                path = pdf
             text = subprocess.run(["pdftotext", str(path), "-"], capture_output=True, text=True).stdout
             return "".join(text.split()).upper()
         text = normalized(paths[1])

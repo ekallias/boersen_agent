@@ -26,9 +26,6 @@ WEB_ADDRESS = re.compile(
     rf"(?<!\w)(?:https?://{_ADDRESS_PART}+|data:(?:[\w.+-]+/[\w.+-]+)?(?:;[\w.+=-]+)*,{_ADDRESS_PART}*)",
     re.IGNORECASE,
 )
-# Markers that hold a kept address while the folder rules run.
-_KEEP_OPEN, _KEEP_CLOSE = "", ""
-_KEEP = re.compile(_KEEP_OPEN + r"(\d+)" + _KEEP_CLOSE)
 # A folder starts a path unless a word character, `.`, `/` or `-` comes right before it. So the start of the text and
 # any other character (a space, a quote, a bracket, a backtick, `=`, `:`, `>`, `~`, `)`) count as a start, and
 # `docs/app/readme` keeps its `app` (#238). Kept as it was in #233: `~/app/readme` is served as `~readme`.
@@ -58,48 +55,56 @@ def _forms(folders: list[Path]) -> list[str]:
 
 
 def _file_paths(folders: list[Path]) -> list[str]:
-    """The path part of each folder's file: address, as a file: URL writes it (`/app`, or percent-encoded).
+    """The path part of each folder's file: address, in each way it can be written: percent-encoded as a file: URL
+    writes it (`/srv/my%20app`), as it is (`/srv/my app`, `/srv/a&b`) and HTML-escaped (`/srv/a&amp;b`) (#241).
     Longest first, like `_forms`."""
     paths: set[str] = set()
     for folder in folders:
         for p in {folder, folder.resolve()}:
             if p.is_absolute() and len(p.parts) >= 2:
-                paths.add(p.as_uri()[len("file://"):])
+                paths.update({p.as_uri()[len("file://"):], str(p), html.escape(str(p))})
     return sorted(paths, key=len, reverse=True)
 
 
-def _keep_addresses(text: str) -> tuple[str, list[str]]:
-    """Replaces every web and data: address with a marker. Returns the text and the addresses, in order. A text that
-    already holds the marker characters (never in a real report) holds no addresses, so the markers cannot clash."""
-    if _KEEP_OPEN in text or _KEEP_CLOSE in text:
-        return text, []
+def _marker_chars(text: str) -> tuple[str, str]:
+    """Two private-use characters that the text does not hold, to mark kept addresses (#241). The text itself may hold
+    any of them (text from a PDF can), so the markers are chosen per text and never clash with it."""
+    present = set(text)
+    free = [chr(code) for code in range(0xE000, 0xF900) if chr(code) not in present]
+    return free[0], free[1]
+
+
+def _keep_addresses(text: str) -> tuple[str, list[str], tuple[str, str]]:
+    """Replaces every web and data: address with a marker. Returns the text, the addresses in order and the markers."""
+    open_, close = _marker_chars(text)
     kept: list[str] = []
 
     def hold(m: re.Match) -> str:
         kept.append(m.group(0))
-        return f"{_KEEP_OPEN}{len(kept) - 1}{_KEEP_CLOSE}"
-    return WEB_ADDRESS.sub(hold, text), kept
+        return f"{open_}{len(kept) - 1}{close}"
+    return WEB_ADDRESS.sub(hold, text), kept, (open_, close)
 
 
-def _restore_addresses(text: str, kept: list[str]) -> str:
-    if not kept:
-        return text
-    return _KEEP.sub(lambda m: kept[int(m.group(1))], text)
+def _restore_addresses(text: str, kept: list[str], markers: tuple[str, str]) -> str:
+    open_, close = markers
+    keep = re.compile(re.escape(open_) + r"(\d+)" + re.escape(close))
+    return keep.sub(lambda m: kept[int(m.group(1))], text)
 
 
 def served_text(text: str, folders: list[Path]) -> str:
     """The report text with its `file:` pictures removed and the server's folder paths hidden.
 
     A web address (http:// or https://) and a data: address are served exactly as written, even when they hold a
-    folder's path (#238). Elsewhere a folder is hidden when a path follows it (`<folder>/x` becomes `x`) or when it
-    stands on its own: before a sentence's full stop, a trailing slash, a space, a quote or `<`: it becomes `.`, with
-    the sentence's full stop absorbed (`cannot write to /srv/app.` is served as `cannot write to .`). A folder is
-    hidden only where a path starts with it, not in the middle of a longer path (`docs/app/readme` stays). A file:
-    address of a folder is hidden the same way, with or without `localhost` and in any letter case
-    (`FILE://localhost/app/x` is served as `x`). A longer name that only starts the same way (`<folder>.bak`,
-    `<folder>-old`) is another folder and stays."""
+    folder's path (#238), and whatever private-use characters the text holds (#241). Elsewhere a folder is hidden when
+    a path follows it (`<folder>/x` becomes `x`) or when it stands on its own: before a sentence's full stop, a trailing
+    slash, a space, a quote or `<`: it becomes `.`, with the sentence's full stop absorbed (`cannot write to /srv/app.`
+    is served as `cannot write to .`). A folder is hidden only where a path starts with it, not in the middle of a
+    longer path (`docs/app/readme` stays). A file: address of a folder is hidden the same way, with or without
+    `localhost`, in any letter case, and with the folder percent-encoded, plain or HTML-escaped
+    (`FILE://localhost/app/x` is served as `x`; `file:///srv/my app/x.png` as `x.png`). A longer name that only starts
+    the same way (`<folder>.bak`, `<folder>-old`) is another folder and stays."""
     text = FILE_IMAGE.sub("", text)
-    text, kept = _keep_addresses(text)
+    text, kept, markers = _keep_addresses(text)
     for path in _file_paths(folders):
         text = re.sub(rf"(?<!\w){_FILE_SCHEME}{re.escape(path)}/+(?=[^/\s\"'<>])", "", text)
         text = re.sub(rf"(?<!\w){_FILE_SCHEME}{re.escape(path)}/*(?![\w\-/]|\.[\w\-])\.?", ".", text)
@@ -107,4 +112,4 @@ def served_text(text: str, folders: list[Path]) -> str:
         text = re.sub(_PATH_START + re.escape(form) + r"/+(?=[^/\s\"'<>])", "", text)
         # A folder on its own becomes `.`; a sentence's full stop after it is taken in (no `..`), unless a name follows.
         text = re.sub(_PATH_START + re.escape(form) + r"/*(?![\w\-/]|\.[\w\-])\.?", ".", text)
-    return _restore_addresses(text, kept)
+    return _restore_addresses(text, kept, markers)

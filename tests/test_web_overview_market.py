@@ -13,7 +13,8 @@ from unittest import mock
 from fastapi.testclient import TestClient
 
 from boersen_agent import brief, config, i18n, marketdata
-from boersen_agent.web import market_strip
+from boersen_agent.web import auth, market_strip
+from boersen_agent.web.app import create_app
 from tests import web_support as ws
 from tests.test_web_settings import market as settings_market
 
@@ -1142,6 +1143,80 @@ class SettingsHookTests(NoRealProviderCase):
         self.save_rows(ITEMS)  # the test rows again, before any load in between
         self.client.get("/")
         self.assertEqual(self.calls[len(ITEMS):], evicted)  # every row the reset dropped is fetched again
+
+
+class StartRowsThroughAppTests(NoRealProviderCase):
+    """#252 review B1: the app's cache starts with the configured rows, so a Settings save that removes a row no load
+    has fetched yet is seen. Built through create_app; the saves go through the real POST /settings."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = ws.make_root()
+        self.addCleanup(ws.cleanup, self.root)
+        ws.seed(self.root)
+        cfg = ws.make_cfg(self.root)
+        cfg = dataclasses.replace(cfg, settings_base=config.base_settings(cfg),
+                                  market_items=[dict(i) for i in ITEMS])  # the rows the app starts with
+        self.app = create_app(cfg, password_hash=auth.hash_password(ws.PASSWORD, n=2 ** 10), secret=ws.TEST_SECRET,
+                              cookie_secure=False)
+        self.calls = []
+        self.gate = threading.Event()  # holds the provider call for A until the test releases it
+
+        def fetch(symbol):
+            self.calls.append(symbol)
+            if symbol == "^AAA":
+                self.gate.wait(5)
+            return CLOSES[symbol]
+        patch = mock.patch.object(market_strip, "provider_closes", return_value=fetch)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.client = self.signed_in_client()
+
+    def signed_in_client(self) -> TestClient:
+        client = TestClient(self.app)  # no redirect followed: following it would load the Overview and fetch every row
+        self.assertEqual(client.post("/login", data={"password": ws.PASSWORD}, follow_redirects=False).status_code, 303)
+        return client
+
+    def save_rows(self, items) -> None:
+        form = {"language": "en", "daily_format": "pdf", "conclusion_page": "5",
+                **settings_market([(i["label"], i["symbol"], i["kind"]) for i in items])}
+        form["csrf"] = re.search(r'name="csrf" value="([^"]*)"', self.client.get("/settings").text).group(1)
+        r = self.client.post("/settings", data=form, follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+
+    def test_saves_without_then_with_a_row_the_app_never_fetched_fetch_it_again_for_a_page_read_before_them(self):
+        older_client = self.signed_in_client()
+        self.assertEqual(self.calls, [])  # no load yet: no row has been fetched, so the first save meets A as new
+        entered, go = threading.Event(), threading.Event()
+        original = market_strip.Cache.collect
+        paused = {"once": True}
+
+        def pausing_collect(cache, rows, fetch, now, read_gens=None):
+            if paused["once"]:  # the older page: its rows and generations are read, it waits before asking the cache
+                paused["once"] = False
+                entered.set()
+                go.wait(5)
+            return original(cache, rows, fetch, now, read_gens)
+
+        out = {}
+        with mock.patch.object(market_strip.Cache, "collect", pausing_collect):
+            older = threading.Thread(target=lambda: out.update(r=older_client.get("/")), daemon=True)
+            older.start()
+            self.assertTrue(entered.wait(5))
+            self.save_rows([i for i in ITEMS if i["symbol"] != "^AAA"])  # Settings removes A; no load has fetched it
+            self.save_rows(ITEMS)  # and adds it back, before the older page asks the cache
+            go.set()
+            end = time.monotonic() + 3.0
+            while "^AAA" not in self.calls and time.monotonic() < end:  # the older page's call for A starts
+                time.sleep(0.01)
+            self.assertIn("^AAA", self.calls)
+            self.gate.set()
+            older.join(5)
+        wait_idle(self.app.state.market_cache)
+        before = self.calls.count("^AAA")
+        html = self.client.get("/").text
+        self.assertEqual(self.calls.count("^AAA"), before + 1)  # the older call's result was not kept for A
+        self.assertIn('<span class="market-value">5 100</span>', html)
 
 
 class FakeFetchTests(NoRealProviderCase):

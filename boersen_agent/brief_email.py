@@ -164,10 +164,14 @@ def _action(a: dict, labels: dict) -> str:
 
 def _watch(w: dict, last: bool) -> str:
     border = "" if last else f"border-bottom: 1px solid {RULE};"
+    # An empty explanation or watch-for line is left out, as in the PDF brief (#192).
+    text = (f'<div style="color: {BODY}; font-size: 14px; margin-top: 2px">{esc(w["text"])}</div>'
+            if brief.news_line_filled(w["text"]) else "")
+    nxt = (f'<div style="font-size: 14px; color: {NAVY}; font-weight: 700; margin-top: 4px">→ {esc(w["next"])}</div>'
+           if brief.news_line_filled(w["next"]) else "")
     return (f'<div style="padding: 10px 0; {border}">'
             f'<div style="font-weight: 700">{esc(w["title"])}</div>'
-            f'<div style="color: {BODY}; font-size: 14px; margin-top: 2px">{esc(w["text"])}</div>'
-            f'<div style="font-size: 14px; color: {NAVY}; font-weight: 700; margin-top: 4px">→ {esc(w["next"])}</div>'
+            f"{text}{nxt}"
             f"</div>")
 
 

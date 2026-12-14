@@ -10,7 +10,7 @@ import html
 from pathlib import Path
 
 from . import pricechart, svgcharts
-from .brief import sparkline, write_pdf
+from .brief import news_line_filled, sparkline, write_pdf
 from .i18n import _, action, date_long, date_short, num, reason
 from .names import nice_name
 
@@ -130,9 +130,12 @@ def render_issue(ctx, analysis, ai_error, now, changes: list[str], figs: dict, n
         page1.append(f"<div class='view'><b>{esc(_('Market view:'))}</b> {esc(_(mv['stance'].replace('_', '-')))} "
                      f"({esc(_('confidence'))} {mv['confidence']}) — {esc(mv['reasoning'])}</div>")
         if d.get("market_news"):
-            items = "".join(f"<div class='news'><div class='nt'>{esc(n['headline'])}</div>"
-                            f"<div class='nb'>{esc(n['why_it_matters'])}</div>"
-                            f"<div class='nw'>→ {esc(n['watch_for'])}</div></div>" for n in d["market_news"])
+            # An empty explanation or watch-for line is left out, line by line (#192).
+            items = "".join(
+                f"<div class='news'><div class='nt'>{esc(n['headline'])}</div>"
+                + (f"<div class='nb'>{esc(n['why_it_matters'])}</div>" if news_line_filled(n["why_it_matters"]) else "")
+                + (f"<div class='nw'>→ {esc(n['watch_for'])}</div>" if news_line_filled(n["watch_for"]) else "")
+                + "</div>" for n in d["market_news"])
             page1.append(_h2(_("Market news: what to watch")) + items)
     else:
         page1.append(f"<div class='view warn'>{esc(_('AI analysis unavailable: {err}. The tables show the rule engine\'s results only.').format(err=ai_error or 'disabled in config'))}</div>")

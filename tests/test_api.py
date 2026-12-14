@@ -237,6 +237,20 @@ class ReportFileTests(ApiTestCase):
         self.assertEqual(r.headers["content-type"], "application/pdf")
         self.assertIn("inline", r.headers["content-disposition"])
 
+    def test_a_daily_with_only_html_and_markdown_is_listed_and_served(self):
+        # #264: the daily run writes no PDF; an old PDF in the folder is still served (test above)
+        ws.seed(self.root)
+        reports = self.root / "reports"
+        reports.mkdir(parents=True, exist_ok=True)
+        (reports / f"{ws.DAILY_DATE}_daily-brief.html").write_text("<html><body>Brief</body></html>", encoding="utf-8")
+        (reports / f"{ws.DAILY_DATE}_daily-brief.md").write_text("# Test\n", encoding="utf-8")
+        self.login()
+        daily = self.client.get(f"/api/daily/{ws.DAILY_DATE}")
+        self.assertEqual(daily.status_code, 200, daily.text)
+        self.assertEqual([f["kind"] for f in daily.json()["files"]], ["html", "md"])
+        for name in (f"{ws.DAILY_DATE}_daily-brief.html", f"{ws.DAILY_DATE}_daily-brief.md"):
+            self.assertEqual(self.client.get(f"/api/reports/{name}").status_code, 200, name)
+
     def test_names_outside_the_pattern_are_404(self):
         ws.write_reports(self.root)
         (self.root / "secret.txt").write_text("nope", encoding="utf-8")

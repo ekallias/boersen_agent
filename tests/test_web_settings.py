@@ -35,7 +35,7 @@ DEFAULT_ROWS = [(i["label"], i["symbol"], i["kind"]) for i in config.DEFAULT_MAR
 
 def valid_form(**over) -> dict:
     """The whole form with the current values, so a save that changes nothing stores nothing."""
-    form = {"language": "en", "daily_format": "pdf", "conclusion_page": "5", **market()}
+    form = {"language": "en", "conclusion_page": "5", **market()}
     form.update(over)
     return form
 
@@ -152,7 +152,6 @@ class CsrfTests(SettingsWebBase):
 class ValidationTests(SettingsWebBase):
     CASES = [
         ("language", {"language": "fr"}, "Report language"),
-        ("daily format", {"daily_format": "docx"}, "Daily brief e-mail format"),
         ("conclusion page zero", {"conclusion_page": "0"}, "Conclusion page"),
         ("conclusion page text", {"conclusion_page": "five"}, "Conclusion page"),
         ("no market items", market([]), "Market items"),
@@ -181,14 +180,14 @@ class ValidationTests(SettingsWebBase):
     def test_error_keeps_the_file_that_was_there(self):
         so.save(self.file, {"report.language": "de"})
         before = self.file.read_bytes()
-        self.post("/settings", valid_form(daily_format="docx"))
+        self.post("/settings", valid_form(language="fr"))
         self.assertEqual(self.file.read_bytes(), before)
 
 
 class SaveTests(SettingsWebBase):
     def test_valid_save_writes_one_file_and_applies_without_a_restart(self):
         with mock.patch.object(so.os, "replace", wraps=so.os.replace) as replace:
-            r = self.post("/settings", valid_form(language="de", daily_format="html", conclusion_page="off",
+            r = self.post("/settings", valid_form(language="de", conclusion_page="off",
                                                   **market([("EUR/CHF", "EURCHF=X", "fx")])))
         self.assertEqual(r.status_code, 303)
         self.assertEqual(r.headers["location"], "/settings?notice=saved")
@@ -276,16 +275,15 @@ class BlankMarketRowTests(SettingsWebBase):
 
 class ResetTests(SettingsWebBase):
     def test_reset_returns_one_setting_to_config_toml(self):
-        self.post("/settings", valid_form(language="de", daily_format="html",
+        self.post("/settings", valid_form(language="de", conclusion_page="off",
                                           **market([("EUR/CHF", "EURCHF=X", "fx")])))
         r = self.post("/settings/reset", {"setting": "report.language"})
         self.assertEqual(r.status_code, 303)
         self.assertEqual(r.headers["location"], "/settings?notice=reset")
         self.assertEqual(self.app.state.cfg.report_language, "en")
-        self.assertEqual(self.app.state.cfg.email_daily_format, "html")
         values = so.read(self.file)
         self.assertNotIn("report.language", values)
-        self.assertIn("email.daily_format", values)
+        self.assertIn("report.conclusion_page", values)
 
     def test_last_reset_removes_the_file(self):
         self.post("/settings", valid_form(language="de"))
@@ -432,12 +430,29 @@ class NoOtherValuesTests(SettingsWebBase):
 
     def test_the_page_shows_the_settings_and_the_two_model_choices_only(self):
         text = self.client.get("/settings").text
-        for label in ("Report language", "Daily brief e-mail format", "Conclusion page", "Market strip",
+        for label in ("Report language", "Conclusion page", "Market strip",
                       "Model for the daily brief", "Model for the weekly report"):
             self.assertIn(label, text)
         for other in ("Paperless", "SMTP", "history_years", "fund_allocations", "strategy", "base_url",
                       "max_tokens", "effort", "server_fallbacks", "SENTINEL-AI-GATEWAY"):
             self.assertNotIn(other, text)
+
+    def test_the_page_has_no_daily_format_field(self):
+        text = self.client.get("/settings").text
+        self.assertNotIn("Daily brief e-mail format", text)
+        self.assertNotIn('name="daily_format"', text)
+        so.save(self.file, {"email.daily_format": "pdf"})  # an old file still holds the key
+        page = self.client.get("/settings")
+        self.assertEqual(page.status_code, 200)
+        self.assertNotIn("Daily brief e-mail format", page.text)
+
+    def test_an_old_file_with_the_daily_format_loads_and_can_be_saved_over(self):
+        for value in ("pdf", "html"):
+            so.save(self.file, {"email.daily_format": value, "report.language": "de"})
+            r = self.post("/settings", valid_form(language="en"))
+            self.assertEqual(r.status_code, 303, value)
+            saved = so.read(self.file) if self.file.exists() else {}
+            self.assertNotIn("email.daily_format", saved)
 
     def test_the_web_view_follows_a_german_save(self):
         self.post("/settings", valid_form(language="de"))

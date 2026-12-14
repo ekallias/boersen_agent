@@ -21,11 +21,6 @@
   </select>
   </p>
 
-  <p><label for="daily_format">{{ _("Daily brief e-mail format") }}</label><br>
-  <select class="input" id="daily_format" name="daily_format">
-    {% for code, name in s.formats %}<option value="{{ code }}"{% if s.inputs["email.daily_format"] == code %} selected{% endif %}>{{ name }}</option>{% endfor %}
-  </select></p>
-
   <p><label for="conclusion_page">{{ _("Conclusion page (issue report)") }}</label><br>
   <input class="input" id="conclusion_page" name="conclusion_page" type="text" inputmode="numeric"
          value="{{ s.inputs['report.conclusion_page'] }}" size="6">

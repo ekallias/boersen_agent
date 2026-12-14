@@ -84,7 +84,7 @@ headers the agent needs for structured output and fallbacks
    ANTHROPIC_API_KEY=sk-litellm-virtual-key
    ```
 
-4. **Test it:** run `docker compose run --rm boersen-agent daily`. The PDF's appendix shows the model
+4. **Test it:** run `docker compose run --rm boersen-agent daily`. The daily brief's appendix shows the model
    and token counts. LiteLLM's spend log should show the call.
 
 Things to check on your LiteLLM version:

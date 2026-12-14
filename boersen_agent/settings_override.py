@@ -14,7 +14,7 @@ File layout (TOML, same section names as config.toml):
     market_items = [ { label = "DAX", symbol = "^GDAXI", kind = "index" }, ]
 
     [email]
-    daily_format = "html"        # or "pdf"
+    daily_format = "html"        # still read so old files load; it has no effect (the daily brief is always HTML)
 
     [ai]
     model_daily = "claude-sonnet-5-5"   # model for the daily brief
@@ -34,6 +34,7 @@ from . import i18n
 FILE_NAME = "web-settings.toml"
 KEYS = ("report.language", "brief.market_items", "email.daily_format", "report.conclusion_page",
         "ai.model_daily", "ai.model_issue")
+SHOWN_KEYS = ("report.language", "brief.market_items", "report.conclusion_page", "ai.model_daily", "ai.model_issue")
 MODEL_KEYS = ("ai.model_daily", "ai.model_issue")
 MODEL_LABELS = {"ai.model_daily": "Model for the daily brief", "ai.model_issue": "Model for the weekly report"}
 MAX_MODEL = 100

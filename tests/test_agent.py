@@ -1163,6 +1163,64 @@ class NewsletterColumnTests(AgentFixture):
                                  nice_name("Beispiel Corp"): _newsletter_cell("VERKAUFEN", "V")})
 
 
+def _issue_gesamt(gesamt: dict | None) -> Issue:
+    """issue() with the Gesamtsystem entry of its dashboard replaced (#184). None removes the entry, as
+    newsletter.parse_dashboard does when no score can be read from the issue."""
+    base = issue()
+    dash = dict(base.dashboard)
+    if gesamt is None:
+        dash.pop("gesamt", None)
+    else:
+        dash["gesamt"] = gesamt
+    base.dashboard = dash
+    return base
+
+
+def _gesamt_tile(page: str) -> tuple[str, str, str]:
+    """(value, line below, colour) of the "Gesamtsystem" tile of an issue report (#184)."""
+    m = re.search(r"<div class='kpi'><div class='kl'>Gesamtsystem</div>"
+                  r"<div class='kv' style='color:([^']+)'>(.*?)</div><div class='ks'>(.*?)</div></div>", page)
+    if not m:
+        raise AssertionError("the issue report has no Gesamtsystem tile")
+    return m.group(2), m.group(3), m.group(1)
+
+
+class GesamtsystemTileTests(AgentFixture):
+    """#184: with no Gesamtsystem score read from the issue the tile shows a dash, "unknown" (German "unbekannt") and
+    the neutral colour, never "negative". With a score the tile is unchanged. Generated data only."""
+
+    def build(self, issue_obj, language="en"):
+        """Runs the agent on issue_obj (rules only) and returns the report paths: the PDF first, then the HTML."""
+        self.cfg.report_language = language
+        try:
+            with mock.patch.dict(marketdata.RATE_SOURCES, rates()), \
+                 mock.patch.object(agent_mod, "parse_pdf", return_value=issue_obj):
+                return Agent(self.cfg, self.store, self.market, self.pl, datetime(2026, 11, 5, 18, 0)).run()
+        finally:
+            i18n.set_lang("en")
+
+    def html(self, paths) -> str:
+        return paths[0].with_suffix(".html").read_text(encoding="utf-8")
+
+    def test_missing_score_shows_a_dash_unknown_and_the_neutral_colour(self):
+        paths = self.build(_issue_gesamt(None))
+        self.assertEqual(_gesamt_tile(self.html(paths)), ("–", "unknown", weekly.INK))
+        self.assertGreater(paths[0].stat().st_size, 0, "the PDF is written")
+
+    def test_german_missing_score_shows_unbekannt(self):
+        paths = self.build(_issue_gesamt(None), language="de")
+        self.assertEqual(_gesamt_tile(self.html(paths)), ("–", "unbekannt", weekly.INK))
+        self.assertGreater(paths[0].stat().st_size, 0, "the PDF is written")
+
+    def test_score_with_the_first_number_larger_is_positive_and_green(self):
+        paths = self.build(_issue_gesamt({"positive": True, "score": [2, 1]}))
+        self.assertEqual(_gesamt_tile(self.html(paths)), ("2:1", "positive", weekly.GREEN))
+
+    def test_score_with_the_first_number_smaller_is_negative_and_red(self):
+        paths = self.build(_issue_gesamt({"positive": False, "score": [1, 2]}))
+        self.assertEqual(_gesamt_tile(self.html(paths)), ("1:2", "negative", weekly.RED))
+
+
 class NewsletterReportPathTests(AgentFixture):
     """#233 on generated data: a new newsletter report has no file: picture and no img tag. A failed chart names its
     file in the report, and the web view serves that text without the server's folder."""

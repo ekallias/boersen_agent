@@ -194,8 +194,13 @@ def _history_svg(points: list[dict]) -> Markup | None:
     plot_w = _CHART_W - _CHART_L - _CHART_R
     plot_h = _CHART_H - _CHART_T - _CHART_B
 
+    # Horizontal place by calendar day (#193): the axis runs from the oldest to the newest stored snapshot, so the
+    # distance between two points is their number of days apart. A point with an unknown total still counts here.
+    days = [date.fromisoformat(p["date"]).toordinal() for p in points]
+    first_day, day_span = min(days), (max(days) - min(days)) or 1
+
     def x(i: int) -> float:
-        return _CHART_L + i * plot_w / (n - 1)
+        return _CHART_L + (days[i] - first_day) * plot_w / day_span
 
     def y(v: float) -> float:
         return _CHART_T + (hi - v) / (hi - lo) * plot_h

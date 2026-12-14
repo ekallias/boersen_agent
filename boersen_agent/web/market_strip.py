@@ -13,7 +13,8 @@ finished days count: a close dated today (Berlin date) or later is dropped when 
 
 Every fetch is bounded: one call per row, each cut at CALL_TIMEOUT_S from its own start, and the whole strip at most
 TOTAL_TIMEOUT_S. A call still running after its limit is not waited for, and no second call for that row is started
-while it runs. A call that finishes within its own limit is kept for reuse; a later one is dropped.
+while it runs, even if the row was removed or changed meanwhile. A call that finishes within its own limit is kept for
+reuse unless its row was removed or changed while it ran; a later one is dropped.
 """
 from __future__ import annotations
 
@@ -79,8 +80,9 @@ class _Job:
     """One row's fetch in flight. Its time limit starts when the job starts; `finished` is set under the cache lock
     together with its result, so a waiter that gives up can never miss a result that was already published."""
 
-    def __init__(self):
+    def __init__(self, gen: int):
         self.t0 = time.monotonic()
+        self.gen = gen  # the row's generation when the call started; a removal or change bumps it (#190 round 2)
         self.finished = False
         self.result: tuple[Closes, datetime] | None = None  # closes, and the load time they were fetched at
 
@@ -94,7 +96,8 @@ class Cache:
         self._cond = threading.Condition(threading.Lock())
         self._values: dict[RowKey, tuple[Closes, datetime, float]] = {}  # row -> closes, fetched at, reuse until
         self._failed: dict[RowKey, float] = {}  # row -> clock time of its first failure in the current attempt
-        self._jobs: dict[RowKey, _Job] = {}     # row -> call still running
+        self._jobs: dict[RowKey, _Job] = {}     # row -> call still running; never dropped by eviction
+        self._gen: dict[RowKey, int] = {}       # row -> generation, bumped each time the row is removed or changed
 
     def retain(self, rows: list[dict]) -> None:
         """Drop everything kept for rows that are not in `rows` any more: a removed or changed row is fetched again
@@ -103,9 +106,12 @@ class Cache:
             self._retain_locked({row_key(row) for row in rows})
 
     def _retain_locked(self, keys: set[RowKey]) -> None:
-        for store in (self._values, self._failed, self._jobs):
-            for key in [k for k in store if k not in keys]:
-                del store[key]
+        # A call still running stays registered (_jobs), so no second call starts for the row while it runs. Its
+        # generation is bumped, so its result is not kept when it finishes.
+        for key in {k for k in (*self._values, *self._failed, *self._jobs) if k not in keys}:
+            self._values.pop(key, None)
+            self._failed.pop(key, None)
+            self._gen[key] = self._gen.get(key, 0) + 1
 
     def collect(self, rows: list[dict], fetch: Fetch, now: datetime) -> dict[RowKey, tuple[Closes, datetime] | None]:
         """For each row: its reused or newly fetched closes with the load time they were fetched at, or None.
@@ -142,12 +148,13 @@ class Cache:
             if job.finished:  # decided under the lock: a result published in time is kept, never erased
                 return job.result
             # Still running: a dash now, and not waited for. The first failure time stays; no call is repeated.
-            self._failed.setdefault(key, _clock())
-            self._values.pop(key, None)
+            if self._gen.get(key, 0) == job.gen:  # a row removed meanwhile has no failure to keep
+                self._failed.setdefault(key, _clock())
+                self._values.pop(key, None)
             return None
 
     def _start_locked(self, key: RowKey, symbol: str, fetch: Fetch, now: datetime) -> _Job:
-        job = _Job()
+        job = _Job(self._gen.get(key, 0))
         self._jobs[key] = job
         self._failed.pop(key, None)  # a new attempt: its failure time is its own
         threading.Thread(target=self._run, args=(key, job, symbol, fetch, now), daemon=True).start()
@@ -162,17 +169,18 @@ class Cache:
         finally:
             with self._cond:
                 in_time = bool(closes) and time.monotonic() <= job.t0 + CALL_TIMEOUT_S
-                registered = self._jobs.get(key) is job  # False when the row was removed or changed meanwhile
-                if registered:
+                if self._jobs.get(key) is job:
                     del self._jobs[key]
-                if in_time:
+                # False when the row was removed or changed while the call ran: its result is then not reused (#190 round 2)
+                current = self._gen.get(key, 0) == job.gen
+                if in_time and current:
                     job.result = (closes, now)
-                    if registered:
-                        self._values[key] = (closes, now, _clock() + REUSE_S)
-                        self._failed.pop(key, None)
-                elif registered:  # failed or too late: dropped, and the first failure time is kept
+                    self._values[key] = (closes, now, _clock() + REUSE_S)
+                    self._failed.pop(key, None)
+                elif not in_time and current:  # failed or too late: dropped, and the first failure time is kept
                     self._values.pop(key, None)
                     self._failed.setdefault(key, _clock())
+                # in time but stale: nothing is kept and its waiters show a dash; the next load fetches again
                 job.finished = True
                 self._cond.notify_all()
 

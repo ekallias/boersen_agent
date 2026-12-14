@@ -3,6 +3,7 @@ folder. The provider is never reached: every test injects a fake fetch function,
 constructor is patched to fail if anything asks for it."""
 import dataclasses
 import hashlib
+import re
 import threading
 import time
 import unittest
@@ -11,9 +12,10 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from boersen_agent import brief, i18n, marketdata
+from boersen_agent import brief, config, i18n, marketdata
 from boersen_agent.web import market_strip
 from tests import web_support as ws
+from tests.test_web_settings import market as settings_market
 
 ITEMS = [  # the same shape as [[brief.market_items]]: one row of each kind, plus one row with no closes
     {"label": "Index A", "symbol": "^AAA", "kind": "index"},
@@ -437,7 +439,7 @@ class StripReviewFixTests(ClockedCase):
         row = ITEMS[0]
         key = market_strip.row_key(row)
         fetch, calls = fake_fetch(CLOSES)
-        job = market_strip._Job()
+        job = market_strip._Job(0)
         cache._jobs[key] = job
         cache._run(key, job, "^AAA", fetch, NOW)  # published in time, under the lock
         got = cache._await(key, job, time.monotonic() - 1)  # the waiter gives up afterwards
@@ -451,7 +453,7 @@ class StripReviewFixTests(ClockedCase):
         row = ITEMS[0]
         key = market_strip.row_key(row)
         fetch, calls = fake_fetch(CLOSES)
-        job = market_strip._Job()
+        job = market_strip._Job(0)
         cache._jobs[key] = job
         self.assertIsNone(cache._await(key, job, time.monotonic() - 1))  # the waiter gives up first
         self.assertIn(key, cache._failed)
@@ -465,7 +467,7 @@ class StripReviewFixTests(ClockedCase):
         row = ITEMS[0]
         key = market_strip.row_key(row)
         fetch, calls = fake_fetch(CLOSES)
-        job = market_strip._Job()
+        job = market_strip._Job(0)
         job.t0 = time.monotonic() - 10  # started long ago: its result comes too late
         cache._jobs[key] = job
         self.assertIsNone(cache._await(key, job, time.monotonic() - 1))
@@ -549,6 +551,82 @@ class StripReviewFixTests(ClockedCase):
         s = market_strip.overview_strip([dict(ITEMS[0]), dict(ITEMS[1])], fetch, "en",
                                         NOW + timedelta(minutes=10), cache)  # Index B fetched at 09:15
         self.assertEqual(s["note"], "Closes of 11.12.2026 · fetched 12.12.2026 09:05")
+
+
+class StripInFlightTests(ClockedCase):
+    """Review round 2 of #190: a call still running is never repeated, even when its row is removed or changed
+    meanwhile; a call that finishes after its row was removed or changed is not kept for reuse."""
+
+    def blocking_fetch(self, release, calls, started=None):
+        def fetch(symbol):
+            calls.append(symbol)
+            if started is not None:
+                started.set()
+            release.wait(5)
+            return CLOSES[symbol]
+        return fetch
+
+    def test_a_row_removed_and_added_back_while_its_timed_out_call_runs_starts_no_second_call(self):
+        cache = market_strip.Cache()
+        release, calls = threading.Event(), []
+        row = dict(ITEMS[0])
+        fetch = self.blocking_fetch(release, calls)
+        with mock.patch.object(market_strip, "CALL_TIMEOUT_S", 0.2), \
+                mock.patch.object(market_strip, "TOTAL_TIMEOUT_S", 2.0):
+            self.assertTrue(market_strip.overview_strip([row], fetch, "en", NOW, cache)["unavailable"])  # times out
+            cache.retain([])  # Settings saves without the row
+            self.assertTrue(market_strip.overview_strip([row], fetch, "en", NOW, cache)["unavailable"])  # added back
+            self.assertEqual(calls, ["^AAA"])  # the running call is shared, not repeated
+            release.set()
+            wait_idle(cache)
+            self.clock.t += RETRY_WAIT_S
+            shown = market_strip.overview_strip([row], fetch, "en", NOW, cache)
+        self.assertEqual(calls, ["^AAA", "^AAA"])  # the result of the call that ran through the removal was not kept
+        self.assertEqual(shown["items"][0]["value"], "5 100")
+
+    def test_an_old_snapshot_load_cannot_let_a_new_snapshot_start_a_second_call(self):
+        cache = market_strip.Cache()
+        release, calls, started = threading.Event(), [], threading.Event()
+        row = dict(ITEMS[0])
+        fetch = self.blocking_fetch(release, calls, started)
+        results = {}
+
+        def load(name):
+            results[name] = market_strip.overview_strip([row], fetch, "en", NOW, cache)
+        with mock.patch.object(market_strip, "CALL_TIMEOUT_S", 2.0), \
+                mock.patch.object(market_strip, "TOTAL_TIMEOUT_S", 4.0):
+            first = threading.Thread(target=load, args=("new",))
+            first.start()
+            self.assertTrue(started.wait(3))  # the new snapshot's call is running
+            cache.retain([])  # an overlapping request that holds the old settings, without the row
+            second = threading.Thread(target=load, args=("second",))
+            second.start()
+            time.sleep(0.05)
+            release.set()
+            first.join(5)
+            second.join(5)
+            wait_idle(cache)
+            self.assertEqual(calls, ["^AAA"])  # one call in all
+            self.assertTrue(results["new"]["unavailable"])  # finished after its row was removed: not kept
+            self.assertTrue(results["second"]["unavailable"])
+            shown = market_strip.overview_strip([row], fetch, "en", NOW, cache)  # the next load asks again, at once
+        self.assertEqual(calls, ["^AAA", "^AAA"])
+        self.assertEqual(shown["items"][0]["value"], "5 100")
+
+    def test_a_call_finishing_after_its_row_was_removed_is_not_kept_even_within_its_limit(self):
+        cache = market_strip.Cache()
+        row = ITEMS[0]
+        key = market_strip.row_key(row)
+        fetch, calls = fake_fetch(CLOSES)
+        job = market_strip._Job(0)
+        cache._jobs[key] = job  # the call is running
+        cache.retain([])  # its row is removed while it runs
+        cache._run(key, job, "^AAA", fetch, NOW)  # it finishes well within its own limit
+        self.assertIsNone(cache._await(key, job, time.monotonic() + 1))  # its waiters show a dash
+        self.assertNotIn(key, cache._values)
+        self.assertNotIn(key, cache._failed)  # a removed row has no failure to keep
+        self.assertEqual(market_strip.overview_strip([row], fetch, "en", NOW, cache)["items"][0]["value"], "5 100")
+        self.assertEqual(calls, ["^AAA", "^AAA"])  # the finished call, then the next load's own call
 
 
 class OverviewPageTests(NoRealProviderCase):
@@ -691,6 +769,59 @@ class OverviewPageTests(NoRealProviderCase):
         body = client.get("/api/overview").json()
         self.assertNotIn("market_strip", body)
         self.assertEqual(self.calls, [])  # the JSON API does not fetch quotes
+
+
+class SettingsHookTests(NoRealProviderCase):
+    """Review round 2 of #190, optional: a market row removed or changed by Settings is fetched again on the next
+    load. Saves and resets go through the application, so a missing or misordered hook in settings.py is caught."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = ws.make_root()
+        self.addCleanup(ws.cleanup, self.root)
+        ws.seed(self.root)
+        self.fetch, self.calls = fake_fetch(CLOSES)
+        patch = mock.patch.object(market_strip, "provider_closes", return_value=self.fetch)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.app = ws.make_app(self.root)
+        base = config.base_settings(self.app.state.cfg)  # config.toml's values: the default rows, what a reset returns to
+        self.app.state.cfg = dataclasses.replace(self.app.state.cfg, market_items=[dict(i) for i in ITEMS],
+                                                 settings_base=base)  # the rows as a saved Settings change left them
+        self.client = TestClient(self.app)
+        self.assertEqual(self.client.post("/login", data={"password": ws.PASSWORD}).status_code, 200)
+
+    def token(self) -> str:
+        return re.search(r'name="csrf" value="([^"]*)"', self.client.get("/settings").text).group(1)
+
+    def save_rows(self, items) -> None:
+        form = {"language": "en", "daily_format": "pdf", "conclusion_page": "5",
+                **settings_market([(i["label"], i["symbol"], i["kind"]) for i in items])}
+        form["csrf"] = self.token()
+        self.assertEqual(self.client.post("/settings", data=form, follow_redirects=False).status_code, 303)
+
+    def reset(self, key: str) -> None:
+        r = self.client.post("/settings/reset", data={"setting": key, "csrf": self.token()}, follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+
+    def test_a_row_removed_in_settings_and_saved_back_is_fetched_again_and_the_others_are_not(self):
+        self.client.get("/")
+        self.assertEqual(len(self.calls), len(ITEMS))
+        self.save_rows([i for i in ITEMS if i["symbol"] != "^AAA"])
+        self.save_rows(ITEMS)  # back again, before any load in between
+        html = self.client.get("/").text
+        self.assertEqual(self.calls[len(ITEMS):], ["^AAA"])  # only the removed row; the others are reused
+        self.assertIn('<span class="market-value">5 100</span>', html)
+
+    def test_a_row_reset_in_settings_is_fetched_again_once_it_is_back(self):
+        self.client.get("/")
+        self.assertEqual(len(self.calls), len(ITEMS))
+        self.reset("brief.market_items")  # back to the config.toml rows; a row of ITEMS not among them is dropped
+        default_keys = {market_strip.row_key(d) for d in config.DEFAULT_MARKET_ITEMS}
+        evicted = [i["symbol"] for i in ITEMS if market_strip.row_key(i) not in default_keys]
+        self.save_rows(ITEMS)  # the test rows again, before any load in between
+        self.client.get("/")
+        self.assertEqual(self.calls[len(ITEMS):], evicted)  # every row the reset dropped is fetched again
 
 
 class FakeFetchTests(NoRealProviderCase):

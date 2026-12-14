@@ -8,7 +8,8 @@ is an HTTP call only, and the web view opens the database read-only.
 Reuse (#190): the closes of one configured row (symbol, label and kind) are kept in this web process for REUSE_S
 seconds, so loads close together share them. A row whose fetch failed, came back empty or malformed, or timed out is
 not asked again for RETRY_S seconds counted from its first failure. A row that is changed or removed in Settings is
-dropped from the cache, so a new or changed row is fetched on the next load. Only a Settings change drops rows: a load
+dropped from the cache, so a new or changed row is fetched on the next load. A load takes the change marks before it
+reads its rows, and a call's result is kept only for a row read after its last change (#252). Only a Settings change drops rows: a load
 never does, as it may still hold the rows from before that change. A restart empties the cache. Only finished days
 count: a close dated today (Berlin date) or later is dropped when it is fetched.
 
@@ -96,13 +97,16 @@ class Cache:
     its first failure; a call still running is shared by every load that needs its symbol and never repeated. Nothing
     here is saved (#190)."""
 
-    def __init__(self):
+    def __init__(self, rows: list[dict] | None = None):
+        """`rows` are the configured rows at start-up. Knowing them lets the first Settings save recognise a removed
+        row even if no load has fetched it yet (#252)."""
         self._cond = threading.Condition(threading.Lock())
         self._values: dict[RowKey, tuple[Closes, datetime, float]] = {}  # row -> closes, fetched at, reuse until
         self._failed: dict[RowKey, float] = {}  # row -> clock time of its first failure in the current attempt
         self._jobs: dict[str, _Job] = {}        # symbol -> call still running; never dropped by a Settings change
         self._gen: dict[RowKey, int] = {}       # row -> generation, bumped each time Settings removes or changes it
         self._rows: set[RowKey] | None = None   # the rows of the last Settings change; None before the first one
+        self._start: set[RowKey] = {row_key(row) for row in rows or ()}  # rows at start-up: only to spot a removal
 
     def retain(self, rows: list[dict]) -> None:
         """Take `rows` as the configured rows and drop everything kept for any other row: a removed or changed row is
@@ -110,7 +114,7 @@ class Cache:
         are current; a load can still hold the rows from before a change."""
         keys = {row_key(row) for row in rows}
         with self._cond:
-            seen = {*self._values, *self._failed, *(self._rows or ())}
+            seen = {*self._values, *self._failed, *(self._rows or ()), *self._start}
             seen.update(key for job in self._jobs.values() for key in job.rows)
             # A call still running stays registered (_jobs), so no second call starts for its symbol while it runs.
             # The generation is bumped, so its result is not kept for these rows.
@@ -120,13 +124,21 @@ class Cache:
                 self._gen[key] = self._gen.get(key, 0) + 1
             self._rows = keys
 
+    def generations(self) -> dict[RowKey, int]:
+        """A copy of the row generations. A load takes it before it reads the configured rows, so a Settings save
+        that lands in between shows up as a change for every row it touched (#252)."""
+        with self._cond:
+            return dict(self._gen)
+
     def _configured(self, key: RowKey) -> bool:
         """Whether something may be kept for this row: not for one a load still holds after Settings removed it."""
         return self._rows is None or key in self._rows
 
-    def collect(self, rows: list[dict], fetch: Fetch, now: datetime) -> dict[RowKey, tuple[Closes, datetime] | None]:
+    def collect(self, rows: list[dict], fetch: Fetch, now: datetime,
+                read_gens: dict[RowKey, int] | None = None) -> dict[RowKey, tuple[Closes, datetime] | None]:
         """For each row: its reused or newly fetched closes with the load time they were fetched at, or None.
-        Every needed call is started at once; each is waited for only up to its own limit and the strip's total limit."""
+        Every needed call is started at once; each is waited for only up to its own limit and the strip's total limit.
+        `read_gens` is the generation copy taken before the rows were read (#252); without it, the current one is used."""
         deadline = time.monotonic() + TOTAL_TIMEOUT_S
         out: dict[RowKey, tuple[Closes, datetime] | None] = {}
         waiting: dict[RowKey, _Job] = {}
@@ -135,6 +147,7 @@ class Cache:
                 key = row_key(row)
                 if key in out or key in waiting:
                     continue
+                read_gen = read_gens.get(key, 0) if read_gens is not None else self._gen.get(key, 0)
                 value = self._values.get(key)
                 if value is not None and _clock() < value[2]:
                     out[key] = (value[0], value[1])
@@ -152,7 +165,8 @@ class Cache:
                     job = self._start_locked(symbol, fetch, now)
                 if key not in job.rows:
                     self._failed.pop(key, None)  # a new attempt for this row: its failure time is its own
-                job.rows[key] = self._gen.get(key, 0)
+                # The newest read wins: the result is kept only if some load read the row after its last change (#252).
+                job.rows[key] = max(job.rows.get(key, read_gen), read_gen)
                 waiting[key] = job
         for key, job in waiting.items():
             out[key] = self._await(key, job, deadline)
@@ -250,7 +264,7 @@ def _cell(row: dict, closes: Closes, de: bool, closes_day: date) -> dict:
 
 
 def overview_strip(items: list[dict], fetch: Fetch, lang: str = "en", now: datetime | None = None,
-                   cache: Cache | None = None) -> dict:
+                   cache: Cache | None = None, read_gens: dict[RowKey, int] | None = None) -> dict:
     """The strip for one Overview load. Without a cache every load fetches afresh (for tests and one-off calls);
     the web view passes its process cache. The heading and the unavailable state come only from the rows whose
     values are actually shown: `unavailable` is True when none is, and the page then shows the heading and one
@@ -259,7 +273,7 @@ def overview_strip(items: list[dict], fetch: Fetch, lang: str = "en", now: datet
     lang_key = "de" if de else "en"
     now = now or datetime.now()
     cache = cache if cache is not None else Cache()
-    got = cache.collect(items, fetch, now)
+    got = cache.collect(items, fetch, now, read_gens)
     shown = {key: value for key, value in got.items() if value}
     if not shown:
         return {"title": TITLE[lang_key], "note": "", "unavailable": True, "items": []}

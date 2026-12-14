@@ -1371,6 +1371,39 @@ class UnpricedEquityShareTests(AgentFixture):
                 self.assert_shares(language, "0%", self.CASH_ROWS)
 
 
+class GermanBriefNumbers(AgentFixture):
+    """#186: a German daily brief and e-mail built from the test fixture use German numbers and words only."""
+
+    @staticmethod
+    def visible(html):
+        """The text a reader sees and the aria-labels, without styles, tags or other attribute values."""
+        html = re.sub(r"<style.*?</style>", " ", html, flags=re.S)
+        return re.sub(r"<[^>]+>", " ", html) + " " + " ".join(re.findall(r'aria-label="([^"]*)"', html))
+
+    def test_german_brief_and_email_show_german_numbers_and_words(self):
+        self.cfg.report_language = "de"
+        self.cfg.email_enabled, self.cfg.email_daily_format = True, "html"
+        try:
+            with mock.patch.object(agent_mod.mailer, "send_report"):
+                self.run_agent(FakeAI())
+        finally:
+            i18n.set_lang("en")
+        stem = self.cfg.reports_dir / "2026-11-05_daily-brief"
+        for name, path in (("brief", stem.with_name(stem.name + ".html")),
+                           ("e-mail", stem.with_name(stem.name + "-email.html"))):
+            html = path.read_text(encoding="utf-8")
+            text = self.visible(html)
+            with self.subTest(renderer=name):
+                self.assertNotIn("target", text)
+                self.assertNotIn(", stop ", text)
+                self.assertIsNone(re.search(r"\d%", text))
+                self.assertIsNone(re.search(r"\d\.\d+ ?%", text))
+                self.assertIn("Ziel", text)
+                tile = re.findall(re.escape("Aktienquote") + r'</div><div style="[^"]*">([^<]*)</div>', html)
+                self.assertEqual(len(tile), 1)
+                self.assertRegex(tile[0], r"^(\d+ %|–)$")
+
+
 class MarketBackfillTests(AgentFixture):
     """The full-history backfill (#154) starts at Market.start even when prices are stored; the daily refresh
     stays forward-only (unchanged)."""

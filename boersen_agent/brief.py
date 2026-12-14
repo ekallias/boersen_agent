@@ -12,7 +12,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import pricechart
+from . import i18n, pricechart
 from .config import DEFAULT_MARKET_ITEMS
 from .i18n import _, action, date_long, date_short, num, reason
 from .names import nice_name
@@ -98,12 +98,26 @@ def chip(c: dict) -> str:
             f'font-size: 12.5px; font-weight: 600">{sign} {esc(c["text"])}</div>')
 
 
+def plain_pct(v: float) -> str:
+    """A percentage with as many decimals as it has: 7.4 → 7.4% (German 7,4 %), 12 → 12%, 0 → 0% (#186)."""
+    text = f"{v:g}"
+    return text.replace(".", ",") + " %" if i18n.LANG == "de" else text + "%"
+
+
+def alloc_text(actual, target) -> str:
+    """The right-hand text of an allocation row: the share (a dash when unknown, #185), then the target (#186)."""
+    right = num(actual, 1, "%") if actual is not None else "–"
+    if target is not None:
+        right += f" · {_('target')} {plain_pct(target)}"
+    return right
+
+
 def stop_distance(value) -> tuple[float | None, str]:
     """The distance above the stop and its caption; an unknown distance (None) shows as a dash, not as 0."""
     if value is None:
         return None, "–"
     pct = float(value)
-    return pct, f"{'+' if pct >= 0 else '−'}{abs(pct):g}%"
+    return pct, f"{'+' if pct >= 0 else '−'}{plain_pct(abs(pct))}"
 
 
 def recovery_text(live: dict) -> str | None:
@@ -137,7 +151,8 @@ def action_row(a: dict, labels: dict) -> str:
         width = max(2.0, min(pct / 40 * 100, 100))
         bar = f'<div style="width: {width:.2f}%; height: 8px; background: {fill}"></div>'
     if a.get("closes"):
-        label = f'{labels["weekly_closes"]} {a["name"]}, {a["closes"][-1]:g}, stop {a["stops"][-1]:g}'
+        label = (f'{labels["weekly_closes"]} {a["name"]}, {num(a["closes"][-1], 2)}, '
+                 f'{labels["stop"]} {num(a["stops"][-1], 2)}')
         spark = sparkline(a["closes"], a["stops"], a.get("today"), colour=fill, label=label, dates=a.get("dates"))
     else:
         spark = f'<div style="font-size: 12px; color: {MUTED}">{esc(labels["no_history"])}</div>'
@@ -181,7 +196,7 @@ def alloc_row(r: dict) -> str:
     # No share (nothing priced, #185): a dash and an empty bar; the target text and tick stay.
     actual, target = r.get("actual"), r.get("target")
     known = actual is not None
-    right = (f"{float(actual):.1f}%" if known else "–") + (f" · target {target:g}%" if target is not None else "")
+    right = alloc_text(actual, target)
     bar_colour = STOP_GREY if target is None else NAVY
     fill = (f'<div style="width: {min(float(actual), 100):.1f}%; height: 10px; background: {bar_colour}; '
             f'border-radius: 5px 0 0 5px"></div>' if known and actual > 0 else "")
@@ -318,6 +333,7 @@ def _labels() -> dict:
         "action_items": _("Action items"),
         "watch": _("What to watch today"),
         "allocation": _("Allocation"),
+        "stop": _("stop"),
         "weekly_closes": _("Weekly closes for"),
         "no_history": _("No price history available"),
     }
@@ -376,7 +392,7 @@ def market_quotes(quote, now, market_items: list[dict] | None = None) -> dict | 
         elif kind == "fx":
             value = num(price, 4)
         elif kind == "yield":
-            value = num(price, 2) + "%"
+            value = num(price, 2, "%")
         else:
             value = num(price, 2) + " $"
         change = (price / q.previous_close - 1) * 100 if q.previous_close else None
@@ -407,7 +423,7 @@ def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total
          "sub": _("all positions priced") if port["total_eur"] is not None else _("incomplete"), "tone": "ink"},
         # None when nothing is priced (no share to show, #185); a priced portfolio of cash only is a real 0.
         {"label": _("Equity share"),
-         "value": f"{num(port['equity_share'], 0)}%" if port["equity_share"] is not None else "–",
+         "value": f"{num(port['equity_share'], 0, '%')}" if port["equity_share"] is not None else "–",
          "sub": _("stocks + known fund exposure"), "tone": "ink"},
         {"label": _("Market regime"), "value": regime.capitalize(), "sub": "Sicherheitssystem",
          "tone": "green" if safe == 1 else "red" if safe == -1 else "ink"},

@@ -138,7 +138,7 @@ def _alloc(r: dict) -> str:
     share, target = r.get("actual"), r.get("target")
     known = share is not None
     actual = float(share) if known else 0.0
-    right = (f"{actual:.1f}%" if known else "–") + (f" · target {target:g}%" if target is not None else "")
+    right = brief.alloc_text(share, target)
     colour = brief.STOP_GREY if target is None else NAVY
     return (f'<div style="margin-bottom: 14px">'
             f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'

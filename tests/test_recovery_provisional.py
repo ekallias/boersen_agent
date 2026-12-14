@@ -2,12 +2,16 @@
 above the broken level in the open week is shown in the daily brief, the AI facts and the system prompt. The rule
 still says SELL. All prices here are generated; no AI call, no network."""
 import dataclasses
+import re
 import sqlite3
 import subprocess
 import unittest
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
+
+import anthropic
 
 from boersen_agent import agent as agent_mod
 from boersen_agent import analyst, brief, brief_email, i18n
@@ -231,6 +235,172 @@ class RecoveryDailyRun(AgentFixture):
         self.assertIn("Pages:           1", pages)
         text = subprocess.run(["pdftotext", str(daily_pdf), "-"], capture_output=True, text=True, check=True).stdout
         self.assertGreaterEqual(text.count("Back at or above 24.68"), 4)
+
+
+GERMAN_PILL = "↺ Wieder ab 24,68 (vorläufig) · Signal endet bei Wochenschluss ab 24,68"
+ENGLISH_PILL = "↺ Back at or above 24.68 (provisional) · signal ends on a weekly close at or above 24.68"
+LIVE_FLAG = {"recovery_provisional": True, "breach_level": 24.68, "stop_breach_confirmed": True}
+
+
+def _flagged(real, level=24.68):
+    """Wrap agent_mod.live_metrics so the BSP low reads as a provisional recovery at a fixed level. The generated
+    fixture breaks at a level that differs between runs (24.68 or 129.75), so the German text is pinned here."""
+    def wrapped(*args, **kwargs):
+        lv = real(*args, **kwargs)
+        if lv is not None and lv.stop_breach_confirmed:
+            return dataclasses.replace(lv, recovery_provisional=True, breach_level=level)
+        return lv
+    return wrapped
+
+
+def assert_pill(test, html, text):
+    """The pill is an element with the brief's green (background #DCEBE2, text #14502F) and carries the text."""
+    test.assertRegex(html, r"background: #DCEBE2; color: #14502F[^>]*>" + re.escape(text))
+
+
+def no_credentials_client(*args, **kwargs):
+    """Stands in for anthropic.Anthropic with no credentials, as the SDK behaves: the constructor refuses with the same
+    TypeError, so analyst maps it to AnalystError and no messages request is ever sent."""
+    raise TypeError("Could not resolve authentication method: no API key")
+
+
+class _FlaggedRun(AgentFixture):
+    """Daily runs on the generated fixture, with or without the provisional flag, in one report language."""
+
+    def run_daily(self, lang="en", ai=None, flagged=True):
+        self.cfg.email_enabled, self.cfg.email_daily_format, self.cfg.report_language = True, "html", lang
+        # The breach level is pinned on purpose (see the PR body): the German text is checked at 24,68.
+        live = _flagged(agent_mod.live_metrics) if flagged else agent_mod.live_metrics
+        with mock.patch.object(agent_mod, "live_metrics", side_effect=live), \
+             mock.patch.object(agent_mod.mailer, "send_report"):
+            return self.run_agent(ai)
+
+    def read_report(self, name):
+        return (self.cfg.reports_dir / f"2026-11-05_{name}").read_text(encoding="utf-8")
+
+
+class RecoveryGermanBriefTests(_FlaggedRun):
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(i18n.set_lang, "en")
+
+    def test_german_brief_shows_the_pill_and_german_lang(self):
+        self.run_daily("de", FakeAI())
+        html = self.read_report("daily-brief.html")
+        self.assertIn('<html lang="de">', html)
+        self.assertIn(GERMAN_PILL, html)
+        self.assertNotIn("Back at or above", html)
+        self.assertNotIn("(provisional)", html)
+        assert_pill(self, html, GERMAN_PILL)
+
+    def test_german_e_mail_shows_the_pill_in_a_row_without_flex_or_grid(self):
+        self.run_daily("de", FakeAI())
+        email = self.read_report("daily-brief-email.html")
+        self.assertIn(GERMAN_PILL, email)
+        self.assertNotIn("Back at or above", email)
+        self.assertNotIn("(provisional)", email)
+        self.assertNotIn("display: flex", email)
+        self.assertNotIn("display: grid", email)
+        assert_pill(self, email, GERMAN_PILL)
+
+    def test_german_row_without_the_flag_has_no_pill(self):
+        self.run_daily("de", FakeAI(), flagged=False)
+        html = self.read_report("daily-brief.html")
+        email = self.read_report("daily-brief-email.html")
+        self.assertIn('<html lang="de">', html)
+        for text in (html, email):
+            self.assertNotIn("↺", text)
+            self.assertNotIn("Wieder ab", text)
+
+    def test_english_run_after_a_german_run_is_english_again(self):
+        self.run_daily("de", FakeAI())
+        self.run_daily("en", FakeAI())
+        html = self.read_report("daily-brief.html")
+        self.assertIn('<html lang="en">', html)
+        self.assertIn(ENGLISH_PILL, html)
+        self.assertNotIn("Wieder ab", html)
+
+    def test_fixed_level_german_row_text_in_brief_and_e_mail_renderers(self):
+        captured = {}
+        real_daily = brief.daily_data
+
+        def capture(*args, **kwargs):
+            captured["data"] = real_daily(*args, **kwargs)
+            return captured["data"]
+
+        with mock.patch.object(brief, "daily_data", side_effect=capture), \
+             mock.patch.object(agent_mod.mailer, "send_report"):
+            self.run_daily("de", FakeAI(), flagged=False)
+        data = dict(captured["data"])
+        self.assertTrue(data["actions"], "the fixture has at least one action row")
+        i18n.set_lang("de")
+        data["lang"] = "de"
+        data["actions"] = [dict(data["actions"][0], recovery_text=brief.recovery_text(LIVE_FLAG))]
+        self.assertIn(GERMAN_PILL, brief.render(data))
+        self.assertIn(GERMAN_PILL, brief_email.render_email(data))
+
+
+class RecoveryRulesOnlyTests(_FlaggedRun):
+    """A run with no AI client (no key in the environment): the rules alone carry the pill and the SELL."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(i18n.set_lang, "en")
+
+    def run_rules_only(self, lang="en", flagged=True):
+        with mock.patch.dict("os.environ", {}, clear=True), \
+             mock.patch.object(anthropic, "Anthropic", no_credentials_client):
+            self.run_daily(lang, ai=None, flagged=flagged)
+
+    def bsp_card(self):
+        cards = {it["key"]: it["data"] for it in self.store.chart_inputs("2026-11-05", "daily")
+                 if it["kind"] == "brief_action"}
+        return cards["US0000000009"]
+
+    def first_reason(self):
+        stored = ReadOnlyStore(sqlite3.connect(self.cfg.db_path)).suggestions("2026-11-05", "daily")
+        detail = next(x for x in stored if x["key"] == "US0000000009")["detail"]
+        return brief.reason(detail["reasons"][0]["text"])
+
+    def test_rules_only_run_shows_the_pill_in_the_html_card_and_the_e_mail(self):
+        self.run_rules_only()
+        html = self.read_report("daily-brief.html")
+        email = self.read_report("daily-brief-email.html")
+        for text in (html, email):
+            self.assertIn(ENGLISH_PILL, text)
+            assert_pill(self, text, ENGLISH_PILL)
+        bsp = self.bsp_card()
+        self.assertEqual(bsp["action"], "SELL")
+        self.assertEqual(bsp["recovery_text"], ENGLISH_PILL)
+
+    def test_rules_only_card_text_is_the_rules_first_reason(self):
+        self.run_rules_only()
+        reason = self.first_reason()
+        self.assertTrue(reason)
+        self.assertEqual(self.bsp_card()["text"], reason)
+        for text in (self.read_report("daily-brief.html"), self.read_report("daily-brief-email.html")):
+            self.assertIn(brief.esc(reason), text)
+
+    def test_rules_only_run_sends_no_ai_request_and_has_no_ai_text(self):
+        # The client constructor is still tried (twice in a run) and refuses without credentials, so no request is
+        # ever sent; the report carries no AI text. Only the reports are asserted, not the attempts.
+        self.run_rules_only()
+        for name in ("daily-brief.html", "daily-brief-email.html"):
+            text = self.read_report(name)
+            self.assertNotIn("Test headline", text)
+            self.assertNotIn("test rationale", text)
+
+    def test_rules_only_run_without_the_flag_has_no_pill(self):
+        self.run_rules_only(flagged=False)
+        for name in ("daily-brief.html", "daily-brief-email.html"):
+            self.assertNotIn("↺", self.read_report(name))
+
+    def test_german_rules_only_run_shows_the_german_pill(self):
+        self.run_rules_only("de")
+        for name in ("daily-brief.html", "daily-brief-email.html"):
+            text = self.read_report(name)
+            self.assertIn(GERMAN_PILL, text)
+            assert_pill(self, text, GERMAN_PILL)
 
 
 if __name__ == "__main__":

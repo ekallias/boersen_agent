@@ -258,13 +258,10 @@ def assert_pill(test, html, text):
     test.assertRegex(html, r"background: #DCEBE2; color: #14502F[^>]*>" + re.escape(text))
 
 
-def no_credentials_client(attempts):
-    """Stands in for anthropic.Anthropic with no credentials, as the SDK behaves: the constructor records the attempt
-    and refuses with the same TypeError, so analyst maps it to AnalystError and no messages request is ever sent."""
-    def create(*args, **kwargs):
-        attempts.append(kwargs)
-        raise TypeError("Could not resolve authentication method: no API key")
-    return create
+def no_credentials_client(*args, **kwargs):
+    """Stands in for anthropic.Anthropic with no credentials, as the SDK behaves: the constructor refuses with the same
+    TypeError, so analyst maps it to AnalystError and no messages request is ever sent."""
+    raise TypeError("Could not resolve authentication method: no API key")
 
 
 class _FlaggedRun(AgentFixture):
@@ -351,9 +348,8 @@ class RecoveryRulesOnlyTests(_FlaggedRun):
         self.addCleanup(i18n.set_lang, "en")
 
     def run_rules_only(self, lang="en", flagged=True):
-        self.ai_attempts = []
         with mock.patch.dict("os.environ", {}, clear=True), \
-             mock.patch.object(anthropic, "Anthropic", no_credentials_client(self.ai_attempts)):
+             mock.patch.object(anthropic, "Anthropic", no_credentials_client):
             self.run_daily(lang, ai=None, flagged=flagged)
 
     def bsp_card(self):

@@ -213,5 +213,59 @@ class GermanNumberFormatTests(unittest.TestCase):
                 self.assertIn(f'aria-label="{label}"', brief.action_row(card, brief._labels()))
 
 
+class TargetTickAndCaptionTests(unittest.TestCase):
+    """#187: the chart caption stays on the page but not in the e-mail; each allocation row with a target gets
+    one dark tick; the legend starts with the same mark as the page."""
+
+    def tearDown(self):
+        i18n.set_lang("en")
+
+    def tick_html(self, row):
+        return f"width:2px; height:16px; background:{brief.INK}"
+
+    def test_caption_stays_on_the_page_but_not_in_the_email(self):
+        html = brief_email.render_email(DATA)
+        self.assertNotIn("2 positions reviewed", html)
+        self.assertIn("Action items", html)
+        self.assertIn("2 positions reviewed", brief.render(DATA))
+
+    def test_german_caption_is_not_in_the_email(self):
+        i18n.set_lang("de")
+        header = "Wochenschlusskurse, letzte 12 Monate · gestrichelt = laufender 9-Monats-Stopp"
+        data = copy.deepcopy(DATA)
+        data["labels"] = brief._labels()
+        data["actions_header"] = header
+        html = brief_email.render_email(data)
+        self.assertNotIn(header, html)
+        self.assertIn(data["labels"]["action_items"], html)
+        self.assertIn(header, brief.render(data))
+
+    def test_one_tick_in_each_row_with_a_target_and_none_without(self):
+        cases = (("Stocks", 44.0, 50), ("High risk", 50.0, 50), ("Safe", 70.0, 50),
+                 ("Diversified (funds)", 20.0, None), ("Unclassified", None, None))
+        for label, share, target in cases:
+            with self.subTest(label=label):
+                html = brief_email._alloc({"label": label, "actual": share, "target": target})
+                self.assertEqual(html.count(self.tick_html(None)), 0 if target is None else 1)
+
+    def test_fill_ends_at_the_share_whether_it_is_below_equal_or_above_the_target(self):
+        for share in (44.0, 50.0, 70.0):
+            with self.subTest(share=share):
+                html = brief_email._alloc({"label": "Stocks", "actual": share, "target": 50})
+                filled = [float(w) for w in re.findall(r'<td width="([\d.]+)%"', html)]
+                self.assertAlmostEqual(sum(filled), share, places=1)
+                self.assertEqual(html.count(self.tick_html(None)), 1)
+
+    def test_row_without_a_share_keeps_its_tick_and_draws_no_fill(self):
+        html = brief_email._alloc({"label": "Stocks", "actual": None, "target": 50})
+        self.assertEqual(html.count(self.tick_html(None)), 1)
+        self.assertNotIn('<td width="', html)
+
+    def test_legend_starts_with_the_tick_mark(self):
+        html = brief_email.render_email(DATA)
+        self.assertRegex(html, r'<span style="display: inline-block; width: 2px; height: 10px; background: '
+                               + re.escape(brief.INK) + r'[^"]*"></span>Strategy target')
+
+
 if __name__ == "__main__":
     unittest.main()

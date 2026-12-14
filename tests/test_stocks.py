@@ -256,6 +256,7 @@ class ReadOnlyTests(StocksTestCase):
 
 
 ISIN_KEY, ISIN_DATE = "2026-40", "2026-12-10"
+WARNING = "Test warning: price data check"  # a stored price-status reason, shown as is
 SIEMENS_ISIN = "DE0000000101"  # the symbols row of 'Siemens AG' (RS-only) and of 'Siemens Dispo AG' (Dispo)
 
 
@@ -310,6 +311,7 @@ class IsinByNameTests(unittest.TestCase):
         self.assertIsNone(body["dispo"])
         self.assertIn(SIEMENS_ISIN, self.client.get(f"/stocks/{key}").text)
         self.assertEqual(self.items_by_key()[key]["isin"], SIEMENS_ISIN)
+        self.assertEqual(body["call"], {"key": SIEMENS_ISIN, "name": "Siemens Dispo AG"})  # via the found ISIN
 
     def test_case_and_extra_spaces_are_ignored_in_the_name_match(self):
         self.assertEqual(self.items_by_key()[rs_key(LIST_EU, "Europa Nur")]["isin"], "DE0000000501")
@@ -341,6 +343,20 @@ class IsinByNameTests(unittest.TestCase):
         self.assertEqual(self.stock(rs_key(LIST_700, "Siemens AG"))["calculated_rs"]["symbol"], "NAME.DE")
         # The Dispo stock keeps the series of its own ISIN.
         self.assertEqual(self.stock(SIEMENS_ISIN)["calculated_rs"]["symbol"], "SIE.DE")
+
+    def test_chart_and_warning_follow_the_name_series_not_the_found_isin(self):
+        # Closes and a warning sit on 'test:NAME.DE' only. Keyed by the found ISIN, the stock would look at
+        # 'test:SIE.DE', which has nothing: the chart would be missing and the warning gone.
+        key = rs_key(LIST_700, "Siemens AG")
+        store = Store(self.root / "data" / "agent.db")
+        closes = [(f"2026-11-{day:02d}", 10.0 + day) for day in range(1, 21)]
+        store.save_prices("test:NAME.DE", closes, "2026-12-10T08:00:00+01:00")
+        store.price_status_set("test:NAME.DE", WARNING, "2026-12-10")
+        store.close()
+        page = self.client.get(f"/stocks/{key}").text
+        self.assertNotIn("No price history stored", page)           # the chart is drawn from the name series
+        self.assertIn(WARNING, page)
+        self.assertIn(WARNING, self.client.get("/stocks").text)     # the list warning too
 
     def test_security_page_links_to_the_dispo_entry_when_the_isins_match(self):
         text = self.client.get(f"/securities/{SIEMENS_ISIN}").text

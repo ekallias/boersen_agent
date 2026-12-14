@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
+from boersen_agent.newsletter import name_key
 from boersen_agent.store import Store
 from boersen_agent.web.stocks import rs_key
 from tests import web_support as ws
@@ -252,6 +253,115 @@ class ReadOnlyTests(StocksTestCase):
                     "/stocks", "/stocks/DE0000000001", "/api/stocks/DE9999999999"):
             self.client.get(url)
         self.assertEqual(hashlib.sha256(db.read_bytes()).hexdigest(), before)
+
+
+ISIN_KEY, ISIN_DATE = "2026-40", "2026-12-10"
+WARNING = "Test warning: price data check"  # a stored price-status reason, shown as is
+SIEMENS_ISIN = "DE0000000101"  # the symbols row of 'Siemens AG' (RS-only) and of 'Siemens Dispo AG' (Dispo)
+
+
+def seed_isin_by_name(root):
+    """Generated data only (#159): an RS-only stock gets the ISIN of its one exact-name symbols row, no more."""
+    store = Store(root / "data" / "agent.db")
+    save_issue(store, ISIN_KEY, ISIN_DATE, [
+        dispo("DE0000000002", "Henkel Vz"),                       # its symbols row (other ISIN) must not be used
+        dispo("DE0000000003", "Ohne RS AG"),                      # its own symbols row (other ISIN) must not win
+        dispo(SIEMENS_ISIN, "Siemens Dispo AG"),                  # same ISIN as the RS-only 'Siemens AG'
+    ], [
+        rs(LIST_700, 1, "Siemens AG", rs=45.0),
+        rs(LIST_700, 2, "Henkel", rs=70.0),
+        rs(LIST_700, 3, "Nur RS SE", rs=60.0),
+        rs(LIST_700, 4, "Doppelt AG", rs=50.0),
+        rs(LIST_EU, 1, "Doppelt AG", rs=30.0),
+        rs(LIST_EU, 2, "Europa Nur", rs=20.0),
+    ])
+    store.set_symbol(SIEMENS_ISIN, "SIE.DE", "siemens  ag", "EUR", "lookup", True)   # case and spaces ignored
+    store.set_symbol("DE0000000202", "HEN3.DE", "Henkel Vz", "EUR", "user", False)
+    store.set_symbol("DE0000000303", "OHN.DE", "Ohne RS AG", "EUR", "user", False)
+    store.set_symbol("DE0000000401", "DOP1.DE", "Doppelt AG", "EUR", "user", False)  # two rows of one name: none
+    store.set_symbol("DE0000000402", "DOP2.DE", "Doppelt AG", "EUR", "user", False)
+    store.set_symbol("DE0000000501", "EUN.DE", "EUROPA   nur", "EUR", "user", True)
+    store.set_name_symbol(name_key("Nur RS SE"), "Nur RS SE", "NRS.DE", "user", True)  # name_symbols: no ISIN
+    store.set_name_symbol(name_key("Siemens AG"), "Siemens AG", "NAME.DE", "user", True)
+    store.save_suggestions(RUN_DATE, f"issue:{ISIN_KEY}", [
+        {"key": SIEMENS_ISIN, "name": "Siemens Dispo AG", "action": "BUY", "confidence": 40, "isin": SIEMENS_ISIN},
+    ])
+    store.close()
+
+
+class IsinByNameTests(unittest.TestCase):
+    def setUp(self):
+        self.root = ws.make_root()
+        self.addCleanup(ws.cleanup, self.root)
+        seed_isin_by_name(self.root)
+        self.client = TestClient(ws.make_app(self.root))
+        self.client.post("/api/login", json={"password": ws.PASSWORD})
+
+    def stock(self, key):
+        return self.client.get(f"/api/stocks/{key}").json()
+
+    def items_by_key(self):
+        return {i["key"]: i for i in self.client.get("/api/stocks").json()["items"]}
+
+    def test_rs_only_stock_shows_the_isin_of_its_exact_name_match(self):
+        key = rs_key(LIST_700, "Siemens AG")
+        body = self.stock(key)
+        self.assertEqual(body["isin"], SIEMENS_ISIN)
+        self.assertEqual(body["key"], key)                                  # the key does not change
+        self.assertIsNone(body["dispo"])
+        self.assertIn(SIEMENS_ISIN, self.client.get(f"/stocks/{key}").text)
+        self.assertEqual(self.items_by_key()[key]["isin"], SIEMENS_ISIN)
+        self.assertEqual(body["call"], {"key": SIEMENS_ISIN, "name": "Siemens Dispo AG"})  # via the found ISIN
+
+    def test_case_and_extra_spaces_are_ignored_in_the_name_match(self):
+        self.assertEqual(self.items_by_key()[rs_key(LIST_EU, "Europa Nur")]["isin"], "DE0000000501")
+
+    def test_search_by_the_found_isin_finds_the_rs_only_stock(self):
+        keys = {i["key"] for i in self.client.get(f"/api/stocks?q={SIEMENS_ISIN}").json()["items"]}
+        self.assertEqual(keys, {SIEMENS_ISIN, rs_key(LIST_700, "Siemens AG")})
+
+    def test_two_symbols_rows_with_the_same_name_give_no_isin(self):
+        self.assertIsNone(self.stock(rs_key(LIST_700, "Doppelt AG"))["isin"])
+        self.assertIsNone(self.stock(rs_key(LIST_EU, "Doppelt AG"))["isin"])
+
+    def test_a_name_symbols_row_gives_no_isin(self):
+        key = rs_key(LIST_700, "Nur RS SE")
+        self.assertIsNone(self.stock(key)["isin"])
+        self.assertIn('<p class="muted">Latest issue 2026-40', self.client.get(f"/stocks/{key}").text)  # no ISIN shown
+
+    def test_henkel_does_not_take_the_henkel_vz_symbols_row(self):
+        self.assertIsNone(self.stock(rs_key(LIST_700, "Henkel"))["isin"])          # bug #39: no name_key merge
+        self.assertEqual(self.stock("DE0000000002")["isin"], "DE0000000002")
+        self.assertNotIn("DE0000000202", self.items_by_key())
+
+    def test_dispo_isin_wins_over_a_symbols_row_with_the_same_name(self):
+        self.assertEqual(self.stock("DE0000000003")["isin"], "DE0000000003")
+        self.assertNotIn("DE0000000303", self.items_by_key())
+
+    def test_found_isin_changes_no_price_series(self):
+        # The RS-only stock keeps the name_symbols series ('NAME.DE'), not the symbols row of its found ISIN.
+        self.assertEqual(self.stock(rs_key(LIST_700, "Siemens AG"))["calculated_rs"]["symbol"], "NAME.DE")
+        # The Dispo stock keeps the series of its own ISIN.
+        self.assertEqual(self.stock(SIEMENS_ISIN)["calculated_rs"]["symbol"], "SIE.DE")
+
+    def test_chart_and_warning_follow_the_name_series_not_the_found_isin(self):
+        # Closes and a warning sit on 'test:NAME.DE' only. Keyed by the found ISIN, the stock would look at
+        # 'test:SIE.DE', which has nothing: the chart would be missing and the warning gone.
+        key = rs_key(LIST_700, "Siemens AG")
+        store = Store(self.root / "data" / "agent.db")
+        closes = [(f"2026-11-{day:02d}", 10.0 + day) for day in range(1, 21)]
+        store.save_prices("test:NAME.DE", closes, "2026-12-10T08:00:00+01:00")
+        store.price_status_set("test:NAME.DE", WARNING, "2026-12-10")
+        store.close()
+        page = self.client.get(f"/stocks/{key}").text
+        self.assertNotIn("No price history stored", page)           # the chart is drawn from the name series
+        self.assertIn(WARNING, page)
+        self.assertIn(WARNING, self.client.get("/stocks").text)     # the list warning too
+
+    def test_security_page_links_to_the_dispo_entry_when_the_isins_match(self):
+        text = self.client.get(f"/securities/{SIEMENS_ISIN}").text
+        self.assertIn(f'<a href="/stocks/{SIEMENS_ISIN}">Newsletter data</a>', text)
+        self.assertNotIn(rs_key(LIST_700, "Siemens AG"), text)
 
 
 if __name__ == "__main__":

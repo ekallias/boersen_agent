@@ -3,7 +3,7 @@
 {% from "_flag.html" import price_line %}
 {% block content %}
 <h1>{{ s.name }}</h1>
-{{ price_line(prices.reason(s.name, s.isin or s.key)) }}
+{{ price_line(prices.reason(s.name, s.key)) }}
 <p class="muted">{% if s.isin %}{{ s.isin }} · {% endif %}{{ _("Latest issue") }} {{ s.issue_key }} ({{ s.issue_date | date_short }})</p>
 {% if s.call %}<p><a href="/securities/{{ s.call.key | urlencode }}">{{ _("Call in the latest run:") }} {{ s.call.name }}</a></p>{% endif %}
 

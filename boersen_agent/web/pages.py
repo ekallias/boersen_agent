@@ -448,7 +448,7 @@ STOCK_CHART_SIZE = (720, 240)  # width and height of the stock page's price-hist
 def _stock_chart(store: ReadOnlyStore, prices: PriceFlags, s: dict) -> Markup | None:
     """The stock page's price-history chart (#160): every stored close of the stock's series, oldest first, drawn on
     the server by pricechart.price_svg. None with fewer than two closes: the page then says so in text. Read-only."""
-    rows = store.price_closes(prices.series(s["name"], s["isin"] or s["key"]))
+    rows = store.price_closes(prices.series(s["name"], s["key"]))
     if len(rows) < 2:
         return None
     w, h = STOCK_CHART_SIZE

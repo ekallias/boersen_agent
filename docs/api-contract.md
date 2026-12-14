@@ -439,6 +439,13 @@ strength of the detail (`calculated_rs`, #161). A Dispo stock is joined to
 an RS row only when its full name matches exactly one Dispo row and exactly one RS row (case and extra spaces
 ignored). Stocks without a Dispo row are RS-only entries.
 
+`isin` of an RS-only stock (#159): the ISIN of the one `symbols` row whose name matches the stock's full name exactly
+(case and extra spaces ignored, nothing else; name_symbols is not used). It is `null` when no symbols row or two or
+more rows have that name. A Dispo stock's `isin` is its Dispo ISIN, and a Dispo row always wins. The found ISIN is
+for showing and searching the stock and for the links to its stored call and security page (where a Dispo entry
+with the same ISIN wins). It does not change the stock's `key`, and the price series (chart, price warning,
+`calculated_rs`) never use it.
+
 ### `GET /api/stocks?q=&list=`
 `q` filters by part of the name or the ISIN; `list` filters by a newsletter list (a value from `list_options`).
 Exception to the `limit` convention above: there is no `limit`, every matching stock is returned, sorted by name. With no ingested issue, `issue_key` and `issue_date`

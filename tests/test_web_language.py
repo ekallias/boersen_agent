@@ -33,7 +33,6 @@ class LanguageWebBase(unittest.TestCase):
         ws.seed(self.root)
         self.app = ws.make_app(self.root)
         self.client = TestClient(self.app)
-        self.client.post("/login", data={"password": ws.PASSWORD})
         # No network in these tests (#191 review). The Overview's market strip gets generated closes, and any HTTP
         # call made through marketdata or urllib fails the test instead of reaching a real provider.
         self.http_calls: list = []
@@ -55,6 +54,9 @@ class LanguageWebBase(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.addCleanup(self.assertEqual, self.http_calls, [])
+        # Sign in only after the guard is in place: the login redirect renders the Overview, and that load fills
+        # the market strip. Before this order it reached the real provider (#191 round 2).
+        self.client.post("/login", data={"password": ws.PASSWORD})
 
     def set_language(self, code: str) -> None:
         """Change the report language in the running app's config, as a saved Settings change does."""
@@ -505,6 +507,20 @@ class GermanEdgeCaseTests(LanguageWebBase):
         self.assertNotIn("issue:2026-22", text)
         self.set_language("en")
         self.assertIn("issue:2026-22", visible_text(self.client.get("/securities/name%3Atestpick").text))
+
+    def test_issue_scope_text_on_a_rules_only_run(self):
+        """Generated data: the newest run is a rules-only issue run, so its scope text shows on the security page."""
+        store = Store(self.root / "data" / "agent.db")
+        store.save_suggestions("2026-11-20", "issue:2026-22", [{"key": "name:testpick", "name": "Testpick",
+                                                                "action": "BUY", "confidence": 50, "isin": None,
+                                                                "symbol": None}])
+        store.close()
+        de = visible_text(self.client.get("/securities/name%3Atestpick").text)
+        self.assertIn(i18n.DE["rules only (no AI call in {date} {scope})"].format(date="20.11.2026",
+                                                                                  scope="Ausgabe 2026-22"), de)
+        self.set_language("en")
+        en = visible_text(self.client.get("/securities/name%3Atestpick").text)
+        self.assertIn("rules only (no AI call in 20 Nov 2026 issue:2026-22)", en)
 
     def test_missing_rule_value_shows_a_dash_in_german_only(self):
         store = Store(self.root / "data" / "agent.db")

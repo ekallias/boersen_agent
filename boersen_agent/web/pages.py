@@ -271,7 +271,7 @@ def archive_page(request: Request, store: ReadOnlyStore = Depends(_store)):
     if not _authed(request):
         return RedirectResponse("/login", status_code=303)
     # Every report on disk, in the API's order (#180): no limit on the page.
-    data = api.archive_payload(_reports(request), store.issue_dates(), None)
+    data = api.archive_payload(_reports(request), store.issue_dates(), None, store.daily_analysis_dates())
     return _page(request, "archive.html", i18n._("Archive"), a=data)
 
 

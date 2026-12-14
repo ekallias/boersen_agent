@@ -716,11 +716,13 @@ def whatif_payload(store: ReadOnlyStore, stocks: float, bonds: float, cash: floa
             "delta_pct": delta, "notes": notes}
 
 
-def archive_payload(reports: Path, issue_dates: dict[str, str], limit: int | None) -> dict:
+def archive_payload(reports: Path, issue_dates: dict[str, str], limit: int | None,
+                    daily_dates: set[str]) -> dict:
     """Every report on disk, newest first across both kinds (#180). A daily brief is dated by its file name, a
     newsletter report by the printed date of its issue; without one, by the newest change time of its files.
     On one date the newsletter report comes first, then the higher issue key. `limit` cuts after the sort
-    (None: every report). One report, with all its formats, is one item."""
+    (None: every report). One report, with all its formats, is one item. A daily item has `page`: true when a daily
+    analysis is stored for its date (`daily_dates`), so /daily/<date> exists; a rules-only day has none (#224)."""
     groups: dict[tuple[str, str], dict] = {}
     changed: dict[tuple[str, str], float] = {}
     if reports.is_dir():
@@ -732,7 +734,7 @@ def archive_payload(reports: Path, issue_dates: dict[str, str], limit: int | Non
             if kind == "daily-brief":
                 key = ("daily", ident)
                 entry = {"scope": "daily", "run_date": ident, "issue_key": None,
-                         "title": f"Daily brief {ident}"}
+                         "title": f"Daily brief {ident}", "page": ident in daily_dates}
             else:
                 key = ("issue", ident)
                 entry = {"scope": "issue", "run_date": None, "issue_key": ident,
@@ -854,7 +856,7 @@ def strategy_whatif(stocks: float, bonds: float, cash: float, store: ReadOnlySto
 
 @router.get("/api/archive", dependencies=[Depends(require_session)])
 def archive(limit: int = 50, store: ReadOnlyStore = Depends(get_store), reports: Path = Depends(reports_dir)):
-    return archive_payload(reports, store.issue_dates(), _limit(limit))
+    return archive_payload(reports, store.issue_dates(), _limit(limit), store.daily_analysis_dates())
 
 
 @router.get("/api/reports/{name}", dependencies=[Depends(require_session)])

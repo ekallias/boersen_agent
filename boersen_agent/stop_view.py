@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from .i18n import _, num
+
 
 def stop_broken(live: Mapping | None) -> bool:
     """True when the security's 9-month low is broken and a live price exists to measure from."""
@@ -37,3 +39,17 @@ def shown_stop(live: Mapping | None) -> dict:
     level = float(live["breach_level"])
     dist = (float(live["price"]) - level) / level * 100 if level else None
     return {"stop": level, "dist_to_stop_pct": dist, "stop_broken": True}
+
+
+def stop_caption(live: Mapping | None) -> str:
+    """The chart caption of a security: `Price <price> · <stop word> <stop>` as a new run writes it (#173, #219).
+
+    Broken: `low broken at <broken low>`. Not broken: `stop <stored stop>`. Empty string when the price or the stop
+    is unknown; the daily brief keeps its own "No live price" text for that case.
+    """
+    view = shown_stop(live)
+    price = (live or {}).get("price")
+    if price is None or view["stop"] is None:
+        return ""
+    stop_word = _("low broken at") if view["stop_broken"] else _("stop")
+    return f"{_('Price')} {num(price, 2)} · {stop_word} {num(view['stop'], 2)}"

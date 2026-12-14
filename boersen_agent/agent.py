@@ -9,9 +9,9 @@ from pathlib import Path
 
 from . import attachments, backfill, brief, brief_email, chart_data, charts, mailer, pdfreport, pricechart, report, splits, weekly
 from . import rules as R
-from .i18n import _, num
+from .i18n import _
 from .names import nice_name
-from .stop_view import shown_stop
+from .stop_view import stop_caption
 from .analyst import AnalystError, analyse, build_facts
 from .marketdata import DataError
 from .newsletter import Issue, issue_age_days, name_key, parse_pdf
@@ -370,10 +370,7 @@ class Agent:
             dates = brief._chart_dates([d for d, _c in done], len(closes))
             live = s.live or {}
             price = live.get("price")
-            view = shown_stop(live)  # a broken 9-month low is the caption's stop (#173)
-            stop_word = _("low broken at") if view["stop_broken"] else _("stop")
-            caption = (f"{_('Price')} {num(price, 2)} · {stop_word} {num(view['stop'], 2)}"
-                       if price is not None and view["stop"] is not None else "")
+            caption = stop_caption(live)  # a broken 9-month low is the caption's stop (#173, #219)
             uni = s.universe or {}
             strategy = self.ctx_strategy(ctx)
             out.append({"name": nice_name(s.name), "action": code, "closes": closes, "stops": stops,

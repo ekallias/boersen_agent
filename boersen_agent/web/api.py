@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from .. import __version__, chart_data, i18n
 from ..names import nice_name
-from ..stop_view import shown_stop
+from ..stop_view import shown_stop, stop_broken, stop_caption
 from . import auth
 from .report_text import program_folders, served_text
 from .stocks import newsletter_stock, stock_payload, stocks_payload
@@ -111,6 +111,15 @@ def _live(sugg: dict | None) -> dict:
     return ((sugg or {}).get("detail") or {}).get("live") or {}
 
 
+def _shown_caption(stored: str | None, live: dict) -> str:
+    """The caption a page shows (#219). A stored run from before #173 kept `stop <new low>` for a broken security;
+    a broken security is shown with the same words a new run writes. Nothing is stored or changed. An empty or
+    not broken caption is shown as stored."""
+    if stored and stop_broken(live):
+        return stop_caption(live)
+    return stored or ""
+
+
 def _display_name(name: str | None) -> str | None:
     """The name as the report prints it: a broker spelling is tidied by nice_name. Stored data is not changed."""
     return nice_name(name) if name else name
@@ -149,7 +158,7 @@ def _call(key: str, analysis_call: dict | None, sugg: dict | None, chart: dict |
         "rule_agreement": c.get("rule_agreement"),
         "override_reason": c.get("override_reason", ""),
         "series": _series(chart),
-        "caption": chart.get("caption") or "",
+        "caption": _shown_caption(chart.get("caption"), _live(s)),
         "dist_to_stop_pct": shown_stop(_live(s))["dist_to_stop_pct"],
         "stop_broken": shown_stop(_live(s))["stop_broken"],
     }
@@ -264,7 +273,7 @@ def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
                 view = shown_stop(live)
                 attention.append({"key": s["key"], "name": _display_name(s["name"]), "action": shown["action"],
                                   "confidence": shown["confidence"], "source": shown["source"],
-                                  "caption": (chart.get(s["key"]) or {}).get("caption") or "",
+                                  "caption": _shown_caption((chart.get(s["key"]) or {}).get("caption"), live),
                                   "price": live.get("price"), "stop": view["stop"],
                                   "dist_to_stop_pct": view["dist_to_stop_pct"], "stop_broken": view["stop_broken"]})
     history = [{"date": r["date"], "total_eur": _published_total(r["total_eur"], r["date"] in unpriced)}

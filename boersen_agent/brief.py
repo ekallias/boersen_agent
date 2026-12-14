@@ -16,7 +16,7 @@ from . import i18n, pricechart
 from .config import DEFAULT_MARKET_ITEMS
 from .i18n import _, action, date_long, date_short, num, reason
 from .names import nice_name
-from .stop_view import recovery_shown, shown_stop
+from .stop_view import recovery_shown, shown_stop, stop_caption
 
 # --- design tokens -----------------------------------------------------------------
 PAPER, INK, MUTED, RULE, TRACK = "#F6F4EE", "#14171C", "#5B616B", "#CFCABB", "#E4E0D5"
@@ -450,7 +450,7 @@ def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total
         dates = _chart_dates(dates_full, len(closes)) if dates_full else None
         price = live.get("price")
         view = shown_stop(live)
-        dist, stop = view["dist_to_stop_pct"], view["stop"]
+        dist = view["dist_to_stop_pct"]
         sub = " · ".join(x for x in (s.symbol, s.isin) if x)
         override = None
         if call:
@@ -463,9 +463,7 @@ def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total
         else:
             text = reason(s.reasons[0]["text"]) if s.reasons else ""
             confidence = s.confidence
-        stop_word = _("low broken at") if view["stop_broken"] else _("stop")
-        caption = (f"{_('Price')} {num(price, 2)} · {stop_word} {num(stop, 2)}"
-                   if price is not None and stop is not None else _("No live price"))
+        caption = stop_caption(live) or _("No live price")
         actions.append({
             "action": code, "confidence": confidence, "name": nice_name(s.name), "sub": sub,
             "text": text, "override": override, "above_stop_pct": round(dist, 1) if dist is not None else None,

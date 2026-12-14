@@ -134,8 +134,11 @@ def _watch(w: dict, last: bool) -> str:
 
 
 def _alloc(r: dict) -> str:
-    actual, target = float(r["actual"]), r.get("target")
-    right = f"{actual:.1f}%" + (f" · target {target:g}%" if target is not None else "")
+    # No share (nothing priced, #185): a dash and an empty bar; the target text stays.
+    share, target = r.get("actual"), r.get("target")
+    known = share is not None
+    actual = float(share) if known else 0.0
+    right = (f"{actual:.1f}%" if known else "–") + (f" · target {target:g}%" if target is not None else "")
     colour = brief.STOP_GREY if target is None else NAVY
     return (f'<div style="margin-bottom: 14px">'
             f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'

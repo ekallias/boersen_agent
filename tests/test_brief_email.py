@@ -127,5 +127,34 @@ class StopDistanceTests(unittest.TestCase):
                     self.assertEqual((float(got_width), got_fill), (float(width), fill))
 
 
+class UnknownAllocationShareTests(unittest.TestCase):
+    """#185: an allocation row without a share (nothing priced) shows a dash, keeps its target text and draws
+    no filled bar. Both renderers."""
+
+    def test_row_without_a_share_shows_a_dash_with_its_target_and_no_fill(self):
+        row = {"label": "Stocks", "actual": None, "target": 50}
+        for name, html in (("brief", brief.alloc_row(row)), ("e-mail", brief_email._alloc(row))):
+            with self.subTest(renderer=name):
+                self.assertIn("– · target 50%", html)
+                self.assertNotIn("0.0%", html)
+                self.assertNotIn(f"background: {brief.NAVY}", html)
+                self.assertNotIn(f'bgcolor="{brief.NAVY}"', html)
+                self.assertNotIn("border-radius: 5px 0 0 5px", html)  # the filled part of the brief's bar
+                self.assertNotIn('<td width="', html)                  # the filled part of the e-mail's bar
+
+    def test_row_without_a_share_or_target_shows_a_dash_only(self):
+        row = {"label": "Unclassified", "actual": None, "target": None}
+        for name, html in (("brief", brief.alloc_row(row)), ("e-mail", brief_email._alloc(row))):
+            with self.subTest(renderer=name):
+                self.assertIn(">–<", html)
+                self.assertNotIn("0.0%", html)
+                self.assertNotIn('<td width="', html)
+
+    def test_a_real_zero_share_still_shows_zero_percent(self):
+        row = {"label": "Diversified (funds)", "actual": 0.0, "target": None}
+        self.assertIn(">0.0%<", brief_email._alloc(row))
+        self.assertIn(">0.0%<", brief.alloc_row(row))
+
+
 if __name__ == "__main__":
     unittest.main()

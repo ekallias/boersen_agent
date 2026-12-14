@@ -8,13 +8,15 @@ is an HTTP call only, and the web view opens the database read-only.
 Reuse (#190): the closes of one configured row (symbol, label and kind) are kept in this web process for REUSE_S
 seconds, so loads close together share them. A row whose fetch failed, came back empty or malformed, or timed out is
 not asked again for RETRY_S seconds counted from its first failure. A row that is changed or removed in Settings is
-dropped from the cache, so a new or changed row is fetched on the next load. A restart empties the cache. Only
-finished days count: a close dated today (Berlin date) or later is dropped when it is fetched.
+dropped from the cache, so a new or changed row is fetched on the next load. Only a Settings change drops rows: a load
+never does, as it may still hold the rows from before that change. A restart empties the cache. Only finished days
+count: a close dated today (Berlin date) or later is dropped when it is fetched.
 
-Every fetch is bounded: one call per row, each cut at CALL_TIMEOUT_S from its own start, and the whole strip at most
-TOTAL_TIMEOUT_S. A call still running after its limit is not waited for, and no second call for that row is started
-while it runs, even if the row was removed or changed meanwhile. A call that finishes within its own limit is kept for
-reuse unless its row was removed or changed while it ran; a later one is dropped.
+Every fetch is bounded: each call is cut at CALL_TIMEOUT_S from its own start, and the whole strip at most
+TOTAL_TIMEOUT_S. Running calls are tracked by symbol: no second call for a symbol is started while one runs, whatever
+happens to its rows meanwhile. A row that needs the symbol of a call still within its limit shares it; one past its
+limit is not waited for. A call that finishes within its limit is kept for reuse, for the rows that shared it and were
+not removed or changed in Settings while it ran; a later one is dropped.
 """
 from __future__ import annotations
 
@@ -77,50 +79,58 @@ def _checked(series, day: str) -> Closes:
 
 
 class _Job:
-    """One row's fetch in flight. Its time limit starts when the job starts; `finished` is set under the cache lock
-    together with its result, so a waiter that gives up can never miss a result that was already published."""
+    """One symbol's provider call in flight, and the rows that asked for it. Its time limit starts when the job starts;
+    `finished` is set under the cache lock together with its result, so a waiter that gives up can never miss a result
+    that was already published."""
 
-    def __init__(self, gen: int):
+    def __init__(self):
         self.t0 = time.monotonic()
-        self.gen = gen  # the row's generation when the call started; a removal or change bumps it (#190 round 2)
+        self.rows: dict[RowKey, int] = {}  # row that asked -> its generation then; a Settings change bumps it
         self.finished = False
         self.result: tuple[Closes, datetime] | None = None  # closes, and the load time they were fetched at
+        self.kept: set[RowKey] = set()     # rows the result is for
 
 
 class Cache:
     """Per web process: the closes fetched for each configured row, reused for REUSE_S; a failure waits RETRY_S from
-    its first failure; a call still running is shared by every load that needs it and never repeated. Nothing here
-    is saved (#190)."""
+    its first failure; a call still running is shared by every load that needs its symbol and never repeated. Nothing
+    here is saved (#190)."""
 
     def __init__(self):
         self._cond = threading.Condition(threading.Lock())
         self._values: dict[RowKey, tuple[Closes, datetime, float]] = {}  # row -> closes, fetched at, reuse until
         self._failed: dict[RowKey, float] = {}  # row -> clock time of its first failure in the current attempt
-        self._jobs: dict[RowKey, _Job] = {}     # row -> call still running; never dropped by eviction
-        self._gen: dict[RowKey, int] = {}       # row -> generation, bumped each time the row is removed or changed
+        self._jobs: dict[str, _Job] = {}        # symbol -> call still running; never dropped by a Settings change
+        self._gen: dict[RowKey, int] = {}       # row -> generation, bumped each time Settings removes or changes it
+        self._rows: set[RowKey] | None = None   # the rows of the last Settings change; None before the first one
 
     def retain(self, rows: list[dict]) -> None:
-        """Drop everything kept for rows that are not in `rows` any more: a removed or changed row is fetched again
-        when it is next shown. Called by Settings when it saves, and by each Overview load."""
+        """Take `rows` as the configured rows and drop everything kept for any other row: a removed or changed row is
+        fetched again when it is next shown. Only Settings calls this (save and reset), as only it knows which rows
+        are current; a load can still hold the rows from before a change."""
+        keys = {row_key(row) for row in rows}
         with self._cond:
-            self._retain_locked({row_key(row) for row in rows})
+            seen = {*self._values, *self._failed, *(self._rows or ())}
+            seen.update(key for job in self._jobs.values() for key in job.rows)
+            # A call still running stays registered (_jobs), so no second call starts for its symbol while it runs.
+            # The generation is bumped, so its result is not kept for these rows.
+            for key in seen - keys:
+                self._values.pop(key, None)
+                self._failed.pop(key, None)
+                self._gen[key] = self._gen.get(key, 0) + 1
+            self._rows = keys
 
-    def _retain_locked(self, keys: set[RowKey]) -> None:
-        # A call still running stays registered (_jobs), so no second call starts for the row while it runs. Its
-        # generation is bumped, so its result is not kept when it finishes.
-        for key in {k for k in (*self._values, *self._failed, *self._jobs) if k not in keys}:
-            self._values.pop(key, None)
-            self._failed.pop(key, None)
-            self._gen[key] = self._gen.get(key, 0) + 1
+    def _configured(self, key: RowKey) -> bool:
+        """Whether something may be kept for this row: not for one a load still holds after Settings removed it."""
+        return self._rows is None or key in self._rows
 
     def collect(self, rows: list[dict], fetch: Fetch, now: datetime) -> dict[RowKey, tuple[Closes, datetime] | None]:
         """For each row: its reused or newly fetched closes with the load time they were fetched at, or None.
-        Every needed row is started at once; each waits only up to its own limit and the strip's total limit."""
+        Every needed call is started at once; each is waited for only up to its own limit and the strip's total limit."""
         deadline = time.monotonic() + TOTAL_TIMEOUT_S
         out: dict[RowKey, tuple[Closes, datetime] | None] = {}
         waiting: dict[RowKey, _Job] = {}
         with self._cond:
-            self._retain_locked({row_key(row) for row in rows})
             for row in rows:
                 key = row_key(row)
                 if key in out or key in waiting:
@@ -129,13 +139,20 @@ class Cache:
                 if value is not None and _clock() < value[2]:
                     out[key] = (value[0], value[1])
                     continue
-                job = self._jobs.get(key)
+                symbol = row["symbol"]
+                job = self._jobs.get(symbol)
+                if job is not None and time.monotonic() >= job.t0 + CALL_TIMEOUT_S:
+                    out[key] = None  # past its limit: not waited for, and not repeated while it runs
+                    continue
                 if job is None:
                     failed = self._failed.get(key)
                     if failed is not None and _clock() - failed < RETRY_S:
                         out[key] = None
                         continue
-                    job = self._start_locked(key, row["symbol"], fetch, now)
+                    job = self._start_locked(symbol, fetch, now)
+                if key not in job.rows:
+                    self._failed.pop(key, None)  # a new attempt for this row: its failure time is its own
+                job.rows[key] = self._gen.get(key, 0)
                 waiting[key] = job
         for key, job in waiting.items():
             out[key] = self._await(key, job, deadline)
@@ -146,21 +163,20 @@ class Cache:
         with self._cond:
             self._cond.wait_for(lambda: job.finished, timeout=max(0.0, limit - time.monotonic()))
             if job.finished:  # decided under the lock: a result published in time is kept, never erased
-                return job.result
-            # Still running: a dash now, and not waited for. The first failure time stays; no call is repeated.
-            if self._gen.get(key, 0) == job.gen:  # a row removed meanwhile has no failure to keep
+                return job.result if key in job.kept else None
+            # Still running: a dash now. The first failure time stays; no call is repeated.
+            if self._gen.get(key, 0) == job.rows.get(key) and self._configured(key):
                 self._failed.setdefault(key, _clock())
                 self._values.pop(key, None)
             return None
 
-    def _start_locked(self, key: RowKey, symbol: str, fetch: Fetch, now: datetime) -> _Job:
-        job = _Job(self._gen.get(key, 0))
-        self._jobs[key] = job
-        self._failed.pop(key, None)  # a new attempt: its failure time is its own
-        threading.Thread(target=self._run, args=(key, job, symbol, fetch, now), daemon=True).start()
+    def _start_locked(self, symbol: str, fetch: Fetch, now: datetime) -> _Job:
+        job = _Job()
+        self._jobs[symbol] = job
+        threading.Thread(target=self._run, args=(job, symbol, fetch, now), daemon=True).start()
         return job
 
-    def _run(self, key: RowKey, job: _Job, symbol: str, fetch: Fetch, now: datetime) -> None:
+    def _run(self, job: _Job, symbol: str, fetch: Fetch, now: datetime) -> None:
         closes = None
         try:
             closes = _checked(fetch(symbol), now.date().isoformat())
@@ -169,18 +185,23 @@ class Cache:
         finally:
             with self._cond:
                 in_time = bool(closes) and time.monotonic() <= job.t0 + CALL_TIMEOUT_S
-                if self._jobs.get(key) is job:
-                    del self._jobs[key]
-                # False when the row was removed or changed while the call ran: its result is then not reused (#190 round 2)
-                current = self._gen.get(key, 0) == job.gen
-                if in_time and current:
+                if self._jobs.get(symbol) is job:
+                    del self._jobs[symbol]
+                if in_time:
                     job.result = (closes, now)
-                    self._values[key] = (closes, now, _clock() + REUSE_S)
-                    self._failed.pop(key, None)
-                elif not in_time and current:  # failed or too late: dropped, and the first failure time is kept
-                    self._values.pop(key, None)
-                    self._failed.setdefault(key, _clock())
-                # in time but stale: nothing is kept and its waiters show a dash; the next load fetches again
+                for key, gen in job.rows.items():
+                    if self._gen.get(key, 0) != gen:
+                        continue  # removed or changed while the call ran: nothing is kept for it (#190 round 2)
+                    if in_time:
+                        job.kept.add(key)
+                    if not self._configured(key):
+                        continue
+                    if in_time:
+                        self._values[key] = (closes, now, _clock() + REUSE_S)
+                        self._failed.pop(key, None)
+                    else:  # failed or too late: dropped, and the first failure time is kept
+                        self._values.pop(key, None)
+                        self._failed.setdefault(key, _clock())
                 job.finished = True
                 self._cond.notify_all()
 

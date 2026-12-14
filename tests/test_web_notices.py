@@ -120,6 +120,40 @@ class CurrentNoticesTests(NoticeBase):
         self.record_run(0, "2026-11-06T08:00:00")
         self.assertIsNotNone(pages._failed_run_notice(ReadOnlyStore.open(self.db)))
 
+    def test_price_and_stop_fields_hold_numbers_not_the_stop_view(self):
+        self.sugg([self.held("A", "Alpha", dist_to_stop_pct=1.0, price=100.0, stop=99.0),
+                   self.held("B", "Beta", stop_breach_confirmed=True, breach_level=90.0, price=85.0, stop=80.0)])
+        by_kind = {n["kind"]: n for n in self.notices()}
+        self.assertEqual((by_kind["near-stop"]["price"], by_kind["near-stop"]["stop"]), (100.0, 99.0))
+        self.assertEqual((by_kind["breach"]["price"], by_kind["breach"]["stop"]), (85.0, 90.0))  # the broken low
+
+    def test_two_calls_give_the_same_ids_in_the_same_order(self):
+        self.sugg([self.held("B", "Zeta", dist_to_stop_pct=1.0), self.held("A", "Alpha", dist_to_stop_pct=1.0),
+                   self.held("C", "Beta", stop_breach_confirmed=True, breach_level=90.0)])
+        self.record_run(0, "2026-11-06T08:00:00")
+        first = [n["id"] for n in self.notices()]
+        self.assertEqual(first, [n["id"] for n in self.notices()])
+        self.assertEqual(len(first), 4)
+
+    def test_an_empty_store_gives_no_notice(self):
+        root = ws.make_root()
+        self.addCleanup(ws.cleanup, root)
+        Store(root / "data" / "agent.db").close()
+        self.assertEqual(notices.current_notices(ReadOnlyStore.open(root / "data" / "agent.db"), self.today), [])
+
+    def test_a_held_security_with_no_live_values_gives_no_notice(self):
+        self.sugg([{"key": "A", "name": "Alpha", "action": "hold", "confidence": "low", "in_portfolio": True},
+                   {"key": "B", "name": "Beta", "action": "hold", "confidence": "low", "in_portfolio": True,
+                    "live": {}}])
+        self.assertEqual(self.notices(), [])
+
+    def test_the_same_stop_state_in_two_iso_weeks_gives_two_ids(self):
+        self.sugg([self.held("A", "Alpha", dist_to_stop_pct=1.0)])
+        week45 = self.notices()[0]["id"]
+        self.sugg([self.held("A", "Alpha", dist_to_stop_pct=1.0)], day="2026-11-12")
+        got = self.notices(date(2026, 11, 12))[0]["id"]
+        self.assertEqual((week45, got), ("near-stop:A:2026-W45", "near-stop:A:2026-W46"))
+
     def test_reading_leaves_the_database_untouched(self):
         self.sugg([self.held("A", "Alpha", dist_to_stop_pct=1.0)])
         before = hashlib.sha256(self.db.read_bytes()).hexdigest()
@@ -164,6 +198,35 @@ class AcknowledgedStoreTests(unittest.TestCase):
         self.assertNotIn("secret-content", cm.output[0])
         notices.acknowledge(self.dir, "a", ["a"], self.now)
         self.assertEqual(notices.acknowledged_ids(self.dir), {"a"})
+
+    def test_a_valid_json_file_of_the_wrong_shape_is_damaged(self):
+        path = self.dir / notices.FILE_NAME
+        for content in ('{"acknowledged": ["x", "y"]}', '"just a string"', '["x"]', '{"acknowledged": {"x": 5}}',
+                        '{"other": {}}', "null"):
+            with self.subTest(content=content):
+                path.write_text(content, encoding="utf-8")
+                with self.assertLogs(notices.log, "WARNING") as cm:
+                    self.assertEqual(notices.acknowledged_ids(self.dir), set())
+                self.assertIn(notices.FILE_NAME, cm.output[0])
+                self.assertNotIn("just a string", cm.output[0])
+                self.assertTrue(notices.acknowledge(self.dir, "a", ["a"], self.now))
+                self.assertEqual(notices.acknowledged_ids(self.dir), {"a"})
+                path.unlink()
+
+    def test_a_naive_time_is_read_as_berlin_time(self):
+        notices.acknowledge(self.dir, "a", ["a"], self.now)
+        self.assertTrue(notices.acknowledge(self.dir, "b", ["b"], datetime(2026, 11, 6, 9, 0)))
+        self.assertEqual(notices.acknowledged_ids(self.dir), {"a", "b"})
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root can write to a read-only folder")
+    def test_a_real_read_only_data_folder_raises_one_clear_error(self):
+        self.dir.chmod(0o500)
+        self.addCleanup(self.dir.chmod, 0o700)
+        with self.assertRaises(RuntimeError) as cm:
+            notices.acknowledge(self.dir, "a", ["a"], self.now)
+        self.assertIn(notices.FILE_NAME, str(cm.exception))
+        self.dir.chmod(0o700)
+        self.assertEqual(list(self.dir.glob("*acknowledged*")), [])
 
     def test_unwritable_folder_raises_one_clear_error_and_leaves_no_temp_file(self):
         with mock.patch.object(os, "replace", side_effect=OSError(13, "Permission denied")):

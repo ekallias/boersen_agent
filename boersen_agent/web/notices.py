@@ -90,7 +90,7 @@ def current_notices(store, today: date | None = None, near_stop_pct: float | Non
         if event is None:
             continue
         out.append(_notice(f"{event}:{sugg['key']}:{week}", event, sugg["name"], _(_STATE_TEXT[event]),
-                           live.get("price"), stop_view.shown_stop(live)))
+                           live.get("price"), stop_view.shown_stop(live)["stop"]))
     return _sorted(out)
 
 
@@ -102,26 +102,27 @@ def _path(data_dir) -> Path:
     return Path(data_dir) / FILE_NAME
 
 
-def acknowledged_ids(data_dir) -> set[str]:
-    """The acknowledged ids. A missing file means none; a damaged file means none, with a warning that names the file."""
+def _read(data_dir) -> dict[str, str]:
+    """The stored entries {id: time}. A missing file means none. A file that cannot be read, is not JSON, or has
+    any other shape than {"acknowledged": {id: time}} is damaged: none, with a warning that names the file (never
+    its content); the next write replaces it."""
     path = _path(data_dir)
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-        return {str(k) for k in raw["acknowledged"]}
+        entries = raw["acknowledged"]
+        if not isinstance(raw, dict) or not isinstance(entries, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) for k, v in entries.items()):
+            raise ValueError("wrong shape")
+        return dict(entries)
     except FileNotFoundError:
-        return set()
+        return {}
     except (OSError, ValueError, KeyError, TypeError):
         log.warning("%s is damaged and is read as empty; the next acknowledgement replaces it", path)
-        return set()
-
-
-def _entries(data_dir) -> dict[str, str]:
-    path = _path(data_dir)
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        return {str(k): str(v) for k, v in raw["acknowledged"].items()}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}
+
+
+def acknowledged_ids(data_dir) -> set[str]:
+    return set(_read(data_dir))
 
 
 def acknowledge(data_dir, notice_id: str, shown_ids, now: datetime | None = None) -> bool:
@@ -130,11 +131,16 @@ def acknowledge(data_dir, notice_id: str, shown_ids, now: datetime | None = None
     if notice_id not in set(shown_ids):
         return False
     now = now or datetime.now(BERLIN)
+    if now.tzinfo is None:  # a naive time is read as Berlin time, so it compares with the stored times
+        now = now.replace(tzinfo=BERLIN)
     cutoff = now - timedelta(days=KEEP_DAYS)
     entries = {}
-    for k, v in _entries(data_dir).items():
+    for k, v in _read(data_dir).items():
         try:
-            if datetime.fromisoformat(v) >= cutoff:
+            when = datetime.fromisoformat(v)
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=BERLIN)
+            if when >= cutoff:
                 entries[k] = v
         except ValueError:
             continue

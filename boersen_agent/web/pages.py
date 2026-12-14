@@ -140,7 +140,8 @@ def login_submit(request: Request, password: str = Form(...)):
 
 
 @router.post("/logout")
-def logout_submit():
+def logout_submit(request: Request):
+    request.app.state.sessions.revoke(request.cookies.get(auth.COOKIE))
     response = RedirectResponse("/login?signed_out=1", status_code=303)
     response.delete_cookie(auth.COOKIE, path="/")
     return response

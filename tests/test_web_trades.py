@@ -75,6 +75,22 @@ class SignInTests(TradeWebBase):
         self.assertEqual(r.status_code, 303)
         self.assertEqual(len(self.rows()), 1)
 
+    def test_signed_out_cookie_with_old_tokens_writes_nothing(self):
+        cookie = self.client.cookies.get(auth.COOKIE)
+        review = self.review(NEW_BUY)
+        csrf = _field(review.text, "csrf")
+        token = self.token_from(review)
+        self.assertEqual(self.client.post("/logout", follow_redirects=False).status_code, 303)
+
+        replay = TestClient(self.app, cookies={auth.COOKIE: cookie})
+        r_rev = replay.post("/trades/record/review", data=dict(NEW_BUY, csrf=csrf), follow_redirects=False)
+        self.assertEqual(r_rev.status_code, 303)
+        self.assertEqual(r_rev.headers["location"], "/login")
+        r_save = replay.post("/trades/record/save", data={"csrf": csrf, "token": token}, follow_redirects=False)
+        self.assertEqual(r_save.status_code, 303)
+        self.assertEqual(r_save.headers["location"], "/login")
+        self.assertEqual(len(self.rows()), 1)
+
 
 class CsrfTests(TradeWebBase):
     def test_review_with_forged_token_is_refused_and_writes_nothing(self):

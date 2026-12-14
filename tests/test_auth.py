@@ -1,6 +1,9 @@
 """Owner login: password hashing, signed session tokens, login rate limit, cookie Secure switch."""
+import json
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from boersen_agent.web import auth
@@ -40,8 +43,8 @@ class SessionTests(unittest.TestCase):
 
     def test_tampered_expiry_is_rejected(self):
         token = self.sessions.issue(now=1000.0)
-        _, sig = token.split(".", 1)
-        forged = f"{10 ** 12}.{sig}"
+        _, sid, sig = token.split(".", 2)
+        forged = f"{10 ** 12}.{sid}.{sig}"
         self.assertFalse(self.sessions.valid(forged, now=1001.0))
 
     def test_token_from_other_secret_is_rejected(self):
@@ -49,8 +52,107 @@ class SessionTests(unittest.TestCase):
         self.assertFalse(self.sessions.valid(other.issue(now=1000.0), now=1001.0))
 
     def test_missing_or_garbage_token_is_rejected(self):
-        for token in (None, "", "no-dot-here", "abc.def"):
+        for token in (None, "", "no-dot-here", "abc.def", "123.sid.bad"):
             self.assertFalse(self.sessions.valid(token, now=1001.0))
+
+    def test_two_sign_ins_at_same_time_stay_separate(self):
+        t1 = self.sessions.issue(now=1000.0)
+        t2 = self.sessions.issue(now=1000.0)
+        self.assertNotEqual(t1, t2)
+        self.assertTrue(self.sessions.revoke(t1, now=1001.0))
+        self.assertFalse(self.sessions.valid(t1, now=1002.0))
+        self.assertTrue(self.sessions.valid(t2, now=1002.0))
+
+    def test_revoke_invalid_or_already_revoked_is_noop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = Path(tmp) / auth.REVOKED_FILENAME
+            s = auth.Sessions(b"unit-test-secret", revoked_path=rec, now=1000.0)
+            self.assertFalse(s.revoke(None, now=1001.0))
+            self.assertFalse(s.revoke("garbage", now=1001.0))
+            self.assertFalse(rec.exists())
+            tok = s.issue(now=1000.0)
+            self.assertTrue(s.revoke(tok, now=1001.0))
+            self.assertFalse(s.revoke(tok, now=1002.0))
+
+
+class RevokedRecordTests(unittest.TestCase):
+    """Persistent sign-out record (#194): survives restart, prunes expired entries, handles damage and write errors."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.data_dir = Path(self.tmp.name)
+        self.rec = self.data_dir / auth.REVOKED_FILENAME
+        self.secret = b"fixed-restart-secret"
+
+    def test_first_start_without_record_logs_no_warning(self):
+        with self.assertNoLogs("boersen_agent.web.auth", level="WARNING"):
+            s = auth.Sessions(self.secret, revoked_path=self.rec, now=1000.0)
+        self.assertTrue(s.valid(s.issue(now=1000.0), now=1001.0))
+
+    def test_signed_out_cookie_stays_refused_across_restart_while_other_stays_valid(self):
+        s1 = auth.Sessions(self.secret, revoked_path=self.rec, now=1000.0)
+        revoked_tok = s1.issue(now=1000.0)
+        kept_tok = s1.issue(now=1000.0)
+        self.assertTrue(s1.revoke(revoked_tok, now=1001.0))
+
+        s2 = auth.Sessions(self.secret, revoked_path=self.rec, now=1002.0)
+        self.assertFalse(s2.valid(revoked_tok, now=1002.0))
+        self.assertTrue(s2.valid(kept_tok, now=1002.0))
+
+    def test_record_holds_no_signin_material_and_prunes_expired_entries(self):
+        s = auth.Sessions(self.secret, revoked_path=self.rec, now=1000.0)
+        t_old = s.issue(now=1000.0)
+        self.assertTrue(s.revoke(t_old, now=1001.0))
+        raw = self.rec.read_text(encoding="utf-8")
+        _, sid_old, sig_old = t_old.split(".", 2)
+        self.assertNotIn(t_old, raw)
+        self.assertNotIn(sid_old, raw)
+        self.assertNotIn(sig_old, raw)
+
+        # Move clock past t_old's expiry and revoke a newer token: the expired entry is pruned.
+        later = 1000.0 + auth.SESSION_SECONDS + 10.0
+        t_new = s.issue(now=later)
+        self.assertTrue(s.revoke(t_new, now=later + 1.0))
+        stored = json.loads(self.rec.read_text(encoding="utf-8"))
+        self.assertEqual(len(stored["revoked"]), 1)
+
+    def test_damaged_record_never_revives_signed_out_cookie_and_allows_new_signin(self):
+        s1 = auth.Sessions(self.secret, revoked_path=self.rec, now=1000.0)
+        old_tok = s1.issue(now=1000.0)
+        self.assertTrue(s1.revoke(old_tok, now=1001.0))
+        self.rec.write_text("{not valid json", encoding="utf-8")
+
+        with self.assertLogs("boersen_agent.web.auth", level="WARNING") as logs:
+            s2 = auth.Sessions(self.secret, revoked_path=self.rec, now=1002.0)
+        self.assertNotIn(old_tok, "\n".join(logs.output))
+        self.assertFalse(s2.valid(old_tok, now=1002.0))
+        new_tok = s2.issue(now=1002.0)
+        self.assertTrue(s2.valid(new_tok, now=1003.0))
+
+    def test_unreadable_record_never_revives_signed_out_cookie_and_allows_new_signin(self):
+        s1 = auth.Sessions(self.secret, revoked_path=self.rec, now=1000.0)
+        old_tok = s1.issue(now=1000.0)
+        self.assertTrue(s1.revoke(old_tok, now=1001.0))
+        os.chmod(self.rec, 0o000)
+        self.addCleanup(os.chmod, self.rec, 0o600)
+
+        with self.assertLogs("boersen_agent.web.auth", level="WARNING") as logs:
+            s2 = auth.Sessions(self.secret, revoked_path=self.rec, now=1002.0)
+        self.assertNotIn(old_tok, "\n".join(logs.output))
+        self.assertFalse(s2.valid(old_tok, now=1002.0))
+        new_tok = s2.issue(now=1002.0)
+        self.assertTrue(s2.valid(new_tok, now=1003.0))
+
+    def test_unwritable_record_still_refuses_session_in_process_and_warns(self):
+        # Point revoked_path at a directory so os.replace / write fails with OSError.
+        self.rec.mkdir()
+        s = auth.Sessions(self.secret, revoked_path=self.rec, now=1000.0)
+        tok = s.issue(now=1000.0)
+        with self.assertLogs("boersen_agent.web.auth", level="WARNING") as logs:
+            self.assertTrue(s.revoke(tok, now=1001.0))
+        self.assertNotIn(tok, "\n".join(logs.output))
+        self.assertFalse(s.valid(tok, now=1002.0))
 
 
 class LoginLimiterTests(unittest.TestCase):

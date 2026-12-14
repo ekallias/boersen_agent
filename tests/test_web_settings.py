@@ -103,6 +103,22 @@ class SignInTests(SettingsWebBase):
     def test_page_is_linked_from_the_navigation_when_signed_in(self):
         self.assertIn('href="/settings"', self.client.get("/").text)
 
+    def test_signed_out_cookie_with_old_csrf_token_writes_nothing(self):
+        cookie = self.client.cookies.get(auth.COOKIE)
+        csrf = self.token()
+        self.assertEqual(self.client.post("/api/logout").status_code, 204)
+
+        replay = TestClient(self.app, cookies={auth.COOKIE: cookie})
+        r = replay.post("/settings", data={**valid_form(language="de"), "csrf": csrf}, follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(r.headers["location"], "/login")
+        self.assertFalse(self.file.exists())
+
+        r_reset = replay.post("/settings/reset", data={"setting": "report.language", "csrf": csrf},
+                              follow_redirects=False)
+        self.assertEqual(r_reset.status_code, 303)
+        self.assertEqual(r_reset.headers["location"], "/login")
+
 
 class CsrfTests(SettingsWebBase):
     def test_form_without_a_token_is_rejected_and_nothing_is_saved(self):

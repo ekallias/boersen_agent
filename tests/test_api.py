@@ -142,6 +142,46 @@ class LoginTests(ApiTestCase):
         self.assertEqual(self.client.post("/api/logout").status_code, 204)
         self.assertEqual(self.client.get("/api/session").json(), {"authenticated": False})
 
+    def test_copied_cookie_is_refused_after_api_and_form_logout(self):
+        ws.seed(self.root)
+        ws.write_reports(self.root)
+        app = ws.make_app(self.root)
+        for route in ("/api/logout", "/logout"):
+            with self.subTest(route=route):
+                c = TestClient(app)
+                self.assertEqual(c.post("/api/login", json={"password": ws.PASSWORD}).status_code, 200)
+                copied_cookie = c.cookies.get(auth.COOKIE)
+                self.assertTrue(copied_cookie)
+                r = c.post(route, follow_redirects=False)
+                self.assertIn(r.status_code, (204, 303))
+
+                replay = TestClient(app, cookies={auth.COOKIE: copied_cookie})
+                self.assertEqual(replay.get("/api/session").json(), {"authenticated": False})
+                self.assertEqual(replay.get("/api/overview").status_code, 401)
+                self.assertEqual(replay.get(f"/api/reports/{ws.DAILY_DATE}_daily-brief.md").status_code, 401)
+                page = replay.get("/", follow_redirects=False)
+                self.assertEqual(page.status_code, 303)
+                self.assertEqual(page.headers["location"], "/login")
+
+    def test_two_sign_ins_in_same_second_stay_separate(self):
+        app = ws.make_app(self.root)
+        c1, c2 = TestClient(app), TestClient(app)
+        with mock.patch("boersen_agent.web.auth.time.time", return_value=1_800_000_000.0):
+            self.assertEqual(c1.post("/api/login", json={"password": ws.PASSWORD}).status_code, 200)
+            self.assertEqual(c2.post("/api/login", json={"password": ws.PASSWORD}).status_code, 200)
+        self.assertNotEqual(c1.cookies.get(auth.COOKIE), c2.cookies.get(auth.COOKIE))
+        self.assertEqual(c1.post("/api/logout").status_code, 204)
+        self.assertEqual(c1.get("/api/session").json(), {"authenticated": False})
+        self.assertEqual(c2.get("/api/session").json(), {"authenticated": True})
+
+    def test_logout_without_session_answers_normally_and_records_nothing(self):
+        rec = self.root / "data" / auth.REVOKED_FILENAME
+        self.assertEqual(self.client.post("/api/logout").status_code, 204)
+        r = self.client.post("/logout", follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(r.headers["location"], "/login?signed_out=1")
+        self.assertFalse(rec.exists())
+
 
 class DataEndpointTests(ApiTestCase):
     def test_empty_database_gives_empty_shapes(self):
@@ -227,7 +267,7 @@ class ReportFileTests(ApiTestCase):
         self.assertNotIn("<link", r.text)
         self.assertIn("<style>body { font-family: Inter }</style>", r.text)
         self.assertEqual(r.headers["content-security-policy"],
-                         "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:")
+                         "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; sandbox")
         self.assertEqual(path.read_text(encoding="utf-8"), old, "the file on disk must not change")
 
     def test_pdf_and_markdown_reports_carry_no_csp_header(self):

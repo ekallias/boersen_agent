@@ -96,6 +96,11 @@ class Sessions:
             raw = self.revoked_path.read_text(encoding="utf-8")
         except FileNotFoundError:
             return
+        except UnicodeDecodeError as exc:
+            log.warning("Sign-out record %s is damaged (%s); treating earlier sessions as signed out.",
+                        self.revoked_path, exc.reason)
+            self._not_before = int(now)
+            return
         except OSError as exc:
             log.warning("Could not read sign-out record %s (%s); treating earlier sessions as signed out.",
                         self.revoked_path, exc)

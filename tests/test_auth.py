@@ -2,6 +2,7 @@
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -130,6 +131,19 @@ class RevokedRecordTests(unittest.TestCase):
         new_tok = s2.issue(now=1002.0)
         self.assertTrue(s2.valid(new_tok, now=1003.0))
 
+    def test_non_utf8_record_starts_app_refuses_signed_out_cookie_and_allows_new_signin(self):
+        s1 = auth.Sessions(self.secret, revoked_path=self.rec, now=1000.0)
+        old_tok = s1.issue(now=1000.0)
+        self.assertTrue(s1.revoke(old_tok, now=1001.0))
+        self.rec.write_bytes(b"\xff\xfe\x80")
+
+        with self.assertLogs("boersen_agent.web.auth", level="WARNING") as logs:
+            s2 = auth.Sessions(self.secret, revoked_path=self.rec, now=1002.0)
+        self.assertNotIn(old_tok, "\n".join(logs.output))
+        self.assertFalse(s2.valid(old_tok, now=1002.0))
+        new_tok = s2.issue(now=1002.0)
+        self.assertTrue(s2.valid(new_tok, now=1003.0))
+
     def test_unreadable_record_never_revives_signed_out_cookie_and_allows_new_signin(self):
         s1 = auth.Sessions(self.secret, revoked_path=self.rec, now=1000.0)
         old_tok = s1.issue(now=1000.0)
@@ -208,3 +222,32 @@ class CookieSwitchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RestartWiringTests(unittest.TestCase):
+    """#194 N1: a signed-out cookie is refused by a fresh create_app on the same data folder and secret."""
+
+    def test_signed_out_cookie_is_refused_by_restarted_app(self):
+        from fastapi.testclient import TestClient
+        from boersen_agent.web.app import create_app
+        from tests.web_support import make_cfg
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "data").mkdir()
+        cfg = make_cfg(root)
+        secret = b"restart-wiring-secret"
+        password_hash = auth.hash_password("pw", n=2 ** 10)
+
+        app1 = create_app(cfg, password_hash=password_hash, secret=secret)
+        tok = app1.state.sessions.issue(now=time.time())
+        c1 = TestClient(app1)
+        c1.cookies.set(auth.COOKIE, tok)
+        self.assertTrue(c1.get("/api/session").json()["authenticated"])
+        self.assertIn(c1.post("/api/logout").status_code, (200, 204))
+
+        app2 = create_app(cfg, password_hash=password_hash, secret=secret)
+        c2 = TestClient(app2)
+        c2.cookies.set(auth.COOKIE, tok)
+        self.assertFalse(c2.get("/api/session").json()["authenticated"])

@@ -869,6 +869,8 @@ class ReportHtmlSandboxBrowserTests(BrowserTestCase):
         )
         self.assertIn("Fraunces", loaded)
         self.assertIn("Inter", loaded)
+        self.assertEqual(seen["errors"], [], "console or network errors on the HTML brief")
+        self.assertEqual(seen["external"], [], "requests outside the local server from the HTML brief")
         context.close()
 
 

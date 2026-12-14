@@ -64,6 +64,104 @@ BROKER = ("﻿Bezeichnung;WKN;ISIN;Währung;Einstandskurs;Bestand\r\n"
           "1,0% BUNDESANLEIHE TEST 15.2.30;999999;DE0000000003;EUR;99,25;25.000,00\r\n")
 
 
+class BondFeeTests(unittest.TestCase):
+    """#189: a bond's fee is money in the trade's currency, so a buy adds fee / 0.01 to its total in percent of
+    nominal. The cash, the sale and the stored rows keep their figures; stocks and funds are unchanged."""
+    BOND = "XS0000000004"
+    BOND_NAME = "1,0% Testanleihe 2030"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.tmp.name) / "a.db")
+        self.store.add_transaction(date="2026-11-01", kind="cash", isin=None, symbol="CASH", name="Cash EUR",
+                                   quantity=50000, price=1, currency="EUR", fee=0, note=None, asset="cash")
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def buy(self, isin, quantity, price, fee, name=BOND_NAME, currency="EUR", day="2026-11-05"):
+        record_trade(self.store, "buy", quantity, price, currency, date.fromisoformat(day), isin=isin,
+                     name=name, fee=fee, when=day)
+
+    def holding(self, key):
+        return {h.key: h for h in holdings(self.store)}[key]
+
+    def cash(self, currency="EUR"):
+        return {h.key: h for h in holdings(self.store)}[f"CASH:{currency}"].quantity
+
+    def test_buy_with_fee_moves_the_average_to_the_cash_paid(self):  # criterion 1
+        self.buy(self.BOND, 10000, 98, 50)
+        h = self.holding(self.BOND)
+        self.assertAlmostEqual(h.avg_price, 98.5)
+        self.assertAlmostEqual(h.avg_price * h.quantity * 0.01, 9850)
+        self.assertAlmostEqual(self.cash(), 50000 - 9850)
+
+    def test_second_buy_then_part_sale(self):  # criteria 2 and 3
+        self.buy(self.BOND, 10000, 98, 50)
+        self.buy(self.BOND, 10000, 100, 30, day="2026-11-06")
+        h = self.holding(self.BOND)
+        self.assertAlmostEqual(h.avg_price, 99.4)
+        self.assertAlmostEqual(h.avg_price * h.quantity * 0.01, 19880)
+        self.assertAlmostEqual(self.cash(), 50000 - 9850 - 10030)
+        record_trade(self.store, "sell", 5000, 101, "EUR", date(2026, 11, 7), isin=self.BOND, fee=10,
+                     when="2026-11-07")
+        h = self.holding(self.BOND)
+        self.assertAlmostEqual(h.realized, 70)
+        self.assertAlmostEqual(h.avg_price, 99.4)
+        self.assertAlmostEqual(h.avg_price * h.quantity * 0.01, 14910)
+        self.assertAlmostEqual(self.cash(), 50000 - 9850 - 10030 + 5050 - 10)
+
+    def test_sale_at_the_average_price_without_fee_realises_nothing(self):  # criterion 4
+        self.buy(self.BOND, 10000, 98, 50)
+        record_trade(self.store, "sell", 4000, 98.5, "EUR", date(2026, 11, 6), isin=self.BOND, fee=0,
+                     when="2026-11-06")
+        h = self.holding(self.BOND)
+        self.assertAlmostEqual(h.realized, 0)
+        self.assertAlmostEqual(h.avg_price, 98.5)
+
+    def test_bond_in_another_currency_follows_the_same_rule(self):  # criterion 5
+        self.store.add_transaction(date="2026-11-01", kind="cash", isin=None, symbol="CASH", name="Cash USD",
+                                   quantity=20000, price=1, currency="USD", fee=0, note=None, asset="cash")
+        self.buy("XS0000000009", 10000, 98, 50, currency="USD")
+        self.assertAlmostEqual(self.holding("XS0000000009").avg_price, 98.5)
+        self.assertAlmostEqual(self.cash("USD"), 20000 - 9850)
+        self.assertAlmostEqual(self.cash("EUR"), 50000)
+
+    def test_valuation_with_and_without_a_quote_and_the_total_is_unchanged(self):  # criteria 6 and 7
+        from types import SimpleNamespace
+
+        from boersen_agent.portfolio import valuation
+        cfg = SimpleNamespace(symbols={})
+        resolve = lambda h: (h.symbol, True)  # noqa: E731
+        before = valuation(holdings(self.store), SimpleNamespace(quote=lambda s: None), cfg, resolve)
+        self.buy(self.BOND, 10000, 98, 50)
+        no_quote = valuation(holdings(self.store), SimpleNamespace(quote=lambda s: None), cfg, resolve)
+        bond = next(r for r in no_quote["rows"] if r["key"] == self.BOND)
+        self.assertAlmostEqual(bond["value_eur"], 9850)
+        self.assertEqual(no_quote["at_cost"], [self.BOND_NAME])
+        self.assertAlmostEqual(no_quote["total_eur"], before["total_eur"])
+        quoted = valuation(holdings(self.store), SimpleNamespace(
+            quote=lambda s: SimpleNamespace(price=98.5, currency="EUR") if s == self.BOND else None),
+            cfg, lambda h: (self.BOND if h.key == self.BOND else None, True))
+        bond = next(r for r in quoted["rows"] if r["key"] == self.BOND)
+        self.assertAlmostEqual(bond["pnl_pct"], 0.0)
+
+    def test_bond_without_fee_and_stock_or_fund_with_fee_are_unchanged(self):  # criterion 8
+        self.buy(self.BOND, 10000, 98, 0)
+        self.assertAlmostEqual(self.holding(self.BOND).avg_price, 98)
+        self.buy("DE0000000001", 10, 50, 5, name="Beispiel AG")
+        self.assertAlmostEqual(self.holding("DE0000000001").avg_price, 50.5)
+        self.buy("IE0000000002", 4, 100, 8, name="Test World UCITS ETF")
+        self.assertAlmostEqual(self.holding("IE0000000002").avg_price, 102)
+
+    def test_stored_trade_rows_are_not_changed_by_the_holdings(self):  # criterion 10
+        self.buy(self.BOND, 10000, 98, 50)
+        rows = self.store.transactions()
+        holdings(self.store)
+        self.assertEqual(self.store.transactions(), rows)
+
+
 class BrokerImportTests(unittest.TestCase):
     def test_broker_export_is_detected_and_classified(self):
         from boersen_agent.portfolio import classify  # noqa: F401

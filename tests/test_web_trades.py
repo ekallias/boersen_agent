@@ -496,5 +496,17 @@ class WebNumberTests(TradeWebBase):
                 self.assertEqual((after["quantity"], after["price"], after["fee"]), (12.345, 1.234, 1.125))
 
 
+class BondFeeReviewTests(TradeWebBase):
+    """#189, criterion 9: the review of a bond buy with a fee shows the average price the trade leaves."""
+
+    def test_bond_buy_with_fee_shows_the_average_of_98_5(self):
+        review = self.review({"kind": "buy", "security": "new", "isin": "XS0000000004", "symbol": "",
+                              "name": "1,0% Testanleihe 2030", "quantity": "10000", "price": "98", "currency": "EUR",
+                              "fee": "50", "date": "2026-10-02"})
+        self.assertEqual(review.status_code, 200)
+        self.assertIn("98.5000", review.text)
+        self.assertNotIn("98.0050", review.text)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,8 @@ folder. The provider is never reached: every test injects a fake fetch function,
 constructor is patched to fail if anything asks for it."""
 import dataclasses
 import hashlib
+import re
+import threading
 import time
 import unittest
 from datetime import date, datetime, timedelta
@@ -10,9 +12,10 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from boersen_agent import brief, i18n, marketdata
+from boersen_agent import brief, config, i18n, marketdata
 from boersen_agent.web import market_strip
 from tests import web_support as ws
+from tests.test_web_settings import market as settings_market
 
 ITEMS = [  # the same shape as [[brief.market_items]]: one row of each kind, plus one row with no closes
     {"label": "Index A", "symbol": "^AAA", "kind": "index"},
@@ -99,19 +102,20 @@ class StripFormatTests(NoRealProviderCase):
         self.assertEqual(cells["Yield"]["value"], "4,25 %")
 
     def test_matches_the_formats_of_the_daily_brief_in_both_languages(self):
+        # The cells only: the heading differs from the brief's ("Markets" here, "Markets today" in the brief).
         for lang in ("en", "de"):
             with self.subTest(lang=lang):
                 ours = self.strip(lang)
                 theirs = brief_strip(ITEMS, CLOSES, lang)
                 self.assertEqual(ours["items"], theirs["items"])
-                self.assertEqual(ours["title"], theirs["title"])
 
-    def test_the_title_is_the_brief_title(self):
-        self.assertEqual(self.strip()["title"], "Markets today")
-        self.assertEqual(self.strip("de")["title"], "Märkte heute")
+    def test_the_title_is_markets(self):
+        self.assertEqual(self.strip()["title"], "Markets")
+        self.assertEqual(self.strip("de")["title"], "Märkte")
 
-    def test_the_note_is_the_load_time_in_brief_format(self):
-        self.assertEqual(self.strip()["note"], "12.12.2026 09:05")
+    def test_the_heading_gives_the_closing_day_and_the_fetch_time(self):
+        self.assertEqual(self.strip()["note"], "Closes of 11.12.2026 · fetched 12.12.2026 09:05")
+        self.assertEqual(self.strip("de")["note"], "Schlusskurse vom 11.12.2026 · abgerufen 12.12.2026 09:05")
 
     def test_a_row_with_no_closes_shows_dashes_and_no_direction(self):
         cell = {c["label"]: c for c in self.strip()["items"]}["Empty"]
@@ -122,10 +126,35 @@ class StripFormatTests(NoRealProviderCase):
         cell = {c["label"]: c for c in self.strip(table=table)["items"]}["Index A"]
         self.assertEqual(cell, {"label": "Index A", "value": "5 100", "chg": "–", "dir": None})
 
-    def test_the_load_time_is_used_for_the_note(self):
+    def test_the_fetch_time_is_the_load_time_the_closes_came_with(self):
         fetch, _ = fake_fetch(CLOSES)
-        self.assertEqual(market_strip.overview_strip(ITEMS, fetch, "en", datetime(2026, 1, 2, 3, 4))["note"],
-                         "02.01.2026 03:04")
+        s = market_strip.overview_strip(ITEMS, fetch, "en", datetime(2026, 12, 12, 17, 30))
+        self.assertEqual(s["note"], "Closes of 11.12.2026 · fetched 12.12.2026 17:30")
+
+    def test_a_price_dated_today_is_not_used_and_the_cell_shows_the_last_finished_day(self):
+        table = dict(CLOSES, **{"^AAA": [("2026-12-10", 5000.0), ("2026-12-11", 5100.0), ("2026-12-12", 5200.0)]})
+        cell = {c["label"]: c for c in self.strip(table=table)["items"]}["Index A"]
+        self.assertEqual(cell, {"label": "Index A", "value": "5 100", "chg": "+2.00%", "dir": "up"})
+
+    def test_a_cell_whose_last_close_is_older_than_the_heading_day_shows_its_own_date(self):
+        table = dict(CLOSES, **{"^BBB": [("2026-12-09", 20100.0), ("2026-12-10", 20000.0)]})
+        cells = {c["label"]: c for c in self.strip(table=table)["items"]}
+        self.assertEqual(cells["Index B"]["date"], "10.12.")
+        self.assertEqual(cells["Index B"]["value"], "20 000")
+        self.assertNotIn("date", cells["Index A"])
+        self.assertNotIn("date", cells["Commodity"])
+
+    def test_the_heading_uses_the_newest_closing_day_among_the_items(self):
+        table = dict(CLOSES, **{"^BBB": [("2026-12-08", 1.0), ("2026-12-09", 2.0)]})
+        s = self.strip(table=table)
+        self.assertEqual(s["note"], "Closes of 11.12.2026 · fetched 12.12.2026 09:05")
+        self.assertEqual({c["label"]: c for c in s["items"]}["Index B"]["date"], "09.12.")
+
+    def test_everything_unavailable_gives_the_plain_heading_and_no_dates(self):
+        table = {row["symbol"]: TimeoutError("timed out") for row in ITEMS}
+        s = self.strip(table=table)
+        self.assertEqual(s, {"title": "Markets", "note": "", "unavailable": True, "items": []})
+        self.assertEqual(self.strip("de", table=table)["title"], "Märkte")
 
 
 class StripFetchTests(NoRealProviderCase):
@@ -199,6 +228,511 @@ class StripFetchTests(NoRealProviderCase):
         self.assertEqual(market_strip.TOTAL_TIMEOUT_S, 10.0)
 
 
+VALUED = [row for row in ITEMS if row["symbol"] != "^EMP"]  # every row with closes
+
+
+class FakeClock:
+    """The reuse and retry windows read this clock; a test moves it by hand."""
+
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def running_job(cache, row):
+    """A call registered as running for the row, started by hand so that a test decides when it finishes."""
+    job = market_strip._Job()
+    job.rows[market_strip.row_key(row)] = 0
+    cache._jobs[row["symbol"]] = job
+    return job
+
+
+def wait_idle(cache, seconds=3.0):
+    """Wait until no call is still running in the cache (a timed-out call finishes after its load returned)."""
+    end = time.monotonic() + seconds
+    while cache._jobs and time.monotonic() < end:
+        time.sleep(0.01)
+    if cache._jobs:
+        raise AssertionError("a call is still running")
+
+
+class StripReuseTests(NoRealProviderCase):
+    """#190: closes are reused in this process for 15 minutes; a failed, empty or timed-out item waits a minute; a
+    call still running is shared and never repeated; only finished days are used."""
+
+    def setUp(self):
+        super().setUp()
+        self.clock = FakeClock()
+        patch = mock.patch.object(market_strip, "_clock", self.clock)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_two_loads_within_fifteen_minutes_make_one_call_per_item_and_show_the_same_values(self):
+        cache = market_strip.Cache()
+        fetch, calls = fake_fetch(CLOSES)
+        first = market_strip.overview_strip(VALUED, fetch, "en", NOW, cache)
+        self.clock.t += 14 * 60 + 59
+        second = market_strip.overview_strip(VALUED, fetch, "en", NOW + timedelta(minutes=14), cache)
+        self.assertEqual(sorted(calls), sorted(row["symbol"] for row in VALUED))
+        self.assertEqual(second, first)
+
+    def test_a_load_fifteen_minutes_after_the_fetch_asks_again(self):
+        cache = market_strip.Cache()
+        fetch, calls = fake_fetch(CLOSES)
+        market_strip.overview_strip(VALUED, fetch, "en", NOW, cache)
+        self.clock.t += 15 * 60
+        market_strip.overview_strip(VALUED, fetch, "en", NOW + timedelta(minutes=15), cache)
+        self.assertEqual(len(calls), 2 * len(VALUED))
+
+    def test_a_failed_or_empty_item_is_not_asked_for_a_minute_and_the_others_keep_their_values(self):
+        cache = market_strip.Cache()
+        table = dict(CLOSES, **{"CC=F": marketdata.DataError("yahoo: no data for CC=F")})
+        fetch, calls = fake_fetch(table)
+        market_strip.overview_strip(ITEMS, fetch, "en", NOW, cache)
+        self.assertEqual(len(calls), len(ITEMS))
+        self.clock.t += 30
+        second = market_strip.overview_strip(ITEMS, fetch, "en", NOW, cache)
+        self.assertEqual(len(calls), len(ITEMS))  # nothing asked again within the minute
+        self.assertEqual({c["label"]: c for c in second["items"]}["Index A"]["value"], "5 100")
+        self.assertEqual({c["label"]: c for c in second["items"]}["Commodity"]["value"], "–")
+        self.clock.t += 30  # one minute after the failure
+        market_strip.overview_strip(ITEMS, fetch, "en", NOW, cache)
+        self.assertEqual(sorted(calls[len(ITEMS):]), ["CC=F", "^EMP"])  # only the two that failed are asked again
+
+    def test_a_load_where_every_item_failed_is_not_repeated_within_the_minute(self):
+        cache = market_strip.Cache()
+        fetch, calls = fake_fetch({row["symbol"]: TimeoutError("timed out") for row in ITEMS})
+        market_strip.overview_strip(ITEMS, fetch, "en", NOW, cache)
+        self.clock.t += 59
+        s = market_strip.overview_strip(ITEMS, fetch, "en", NOW, cache)
+        self.assertEqual(len(calls), len(ITEMS))
+        self.assertTrue(s["unavailable"])
+
+    def test_two_loads_at_once_share_one_call_per_item_and_both_show_the_values(self):
+        cache = market_strip.Cache()
+        entered, release, calls, results = threading.Event(), threading.Event(), [], {}
+
+        def fetch(symbol):
+            calls.append(symbol)
+            entered.set()
+            release.wait(5)
+            return CLOSES[symbol]
+
+        def load(name):
+            results[name] = market_strip.overview_strip(VALUED, fetch, "en", NOW, cache)
+        first = threading.Thread(target=load, args=("first",))
+        first.start()
+        self.assertTrue(entered.wait(2))
+        second = threading.Thread(target=load, args=("second",))
+        second.start()
+        time.sleep(0.2)  # the second load arrives while the calls are still running
+        release.set()
+        first.join(5)
+        second.join(5)
+        self.assertEqual(sorted(calls), sorted(row["symbol"] for row in VALUED))
+        for name in ("first", "second"):
+            with self.subTest(load=name):
+                self.assertEqual({c["label"]: c["value"] for c in results[name]["items"]}["Index A"], "5 100")
+                self.assertFalse(results[name]["unavailable"])
+
+    def test_a_timed_out_call_still_running_is_not_repeated_and_later_loads_do_not_wait_for_it(self):
+        cache = market_strip.Cache()
+        release, calls = threading.Event(), []
+        items = [row for row in ITEMS if row["symbol"] in ("^AAA", "^BBB")]
+
+        def fetch(symbol):
+            calls.append(symbol)
+            if symbol == "^AAA":
+                release.wait(5)
+            return CLOSES[symbol]
+        with mock.patch.object(market_strip, "CALL_TIMEOUT_S", 0.3), \
+                mock.patch.object(market_strip, "TOTAL_TIMEOUT_S", 2.0):
+            first = market_strip.overview_strip(items, fetch, "en", NOW, cache)
+            started = time.monotonic()
+            second = market_strip.overview_strip(items, fetch, "en", NOW, cache)
+            elapsed = time.monotonic() - started
+            self.assertEqual({c["label"]: c for c in first["items"]}["Index A"]["value"], "–")
+            self.assertLess(elapsed, 0.25)  # the later load does not wait for the call that is still running
+            self.assertEqual({c["label"]: c for c in second["items"]}["Index A"]["value"], "–")
+            self.assertEqual(calls.count("^AAA"), 1)  # no second call while the first runs
+            release.set()
+            wait_idle(cache)
+            self.clock.t += RETRY_WAIT_S
+            third = market_strip.overview_strip(items, fetch, "en", NOW, cache)
+        self.assertEqual(calls.count("^AAA"), 2)  # asked again once the minute was over
+        self.assertEqual({c["label"]: c for c in third["items"]}["Index A"]["value"], "5 100")
+
+    def test_a_price_dated_today_is_not_kept_for_later_loads(self):
+        cache = market_strip.Cache()
+        table = dict(CLOSES, **{"^AAA": [("2026-12-10", 5000.0), ("2026-12-11", 5100.0), ("2026-12-12", 5200.0)]})
+        fetch, _ = fake_fetch(table)
+        market_strip.overview_strip(VALUED, fetch, "en", NOW, cache)  # NOW is 12 Dec 09:05: 12 Dec is still open
+        self.clock.t += 10 * 60
+        later = datetime(2026, 12, 13, 0, 10)  # past midnight, still within the reuse window
+        s = market_strip.overview_strip(VALUED, fetch, "en", later, cache)
+        self.assertEqual({c["label"]: c for c in s["items"]}["Index A"]["value"], "5 100")
+        self.assertEqual(s["note"], "Closes of 11.12.2026 · fetched 12.12.2026 09:05")
+        self.clock.t += REUSE_WAIT_S  # reuse ends: the closes are fetched again, and 12 Dec is finished now
+        s = market_strip.overview_strip(VALUED, fetch, "en", later, cache)
+        self.assertEqual({c["label"]: c for c in s["items"]}["Index A"]["value"], "5 200")
+        self.assertEqual(s["note"], "Closes of 12.12.2026 · fetched 13.12.2026 00:10")
+
+    def test_a_cache_is_not_shared_between_strips_built_without_one(self):
+        fetch, calls = fake_fetch(CLOSES)
+        market_strip.overview_strip(VALUED, fetch, "en", NOW)
+        market_strip.overview_strip(VALUED, fetch, "en", NOW)
+        self.assertEqual(len(calls), 2 * len(VALUED))
+
+
+RETRY_WAIT_S = market_strip.RETRY_S + 1
+REUSE_WAIT_S = market_strip.REUSE_S
+
+
+class ClockedCase(NoRealProviderCase):
+    def setUp(self):
+        super().setUp()
+        self.clock = FakeClock()
+        patch = mock.patch.object(market_strip, "_clock", self.clock)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+
+class StripReviewFixTests(ClockedCase):
+    """Review round 1 of #190: a timed-out row keeps its first failure time; a call that finishes in time is never
+    lost to a waiter that gave up; a changed or removed row is fetched again; malformed provider data is a failed
+    row, not a failed page; and the heading comes only from the rows that are shown."""
+
+    def blocking_fetch(self, release, calls):
+        def fetch(symbol):
+            calls.append(symbol)
+            release.wait(5)
+            return CLOSES[symbol]
+        return fetch
+
+    def test_a_call_still_running_past_the_retry_window_is_not_repeated(self):
+        cache = market_strip.Cache()
+        release, calls = threading.Event(), []
+        rows = [row for row in ITEMS if row["symbol"] == "^AAA"]
+        fetch = self.blocking_fetch(release, calls)
+        with mock.patch.object(market_strip, "CALL_TIMEOUT_S", 0.2), \
+                mock.patch.object(market_strip, "TOTAL_TIMEOUT_S", 2.0):
+            self.assertTrue(market_strip.overview_strip(rows, fetch, "en", NOW, cache)["unavailable"])
+            self.clock.t += RETRY_WAIT_S  # past the minute, and the call is still running
+            self.assertTrue(market_strip.overview_strip(rows, fetch, "en", NOW, cache)["unavailable"])
+            self.assertEqual(calls, ["^AAA"])  # not repeated while it runs
+            release.set()
+            wait_idle(cache)  # the late result is dropped; the failure time is the first one
+            third = market_strip.overview_strip(rows, fetch, "en", NOW, cache)
+        self.assertEqual(calls, ["^AAA", "^AAA"])  # asked again at once: the minute since the first failure is over
+        self.assertEqual({c["label"]: c for c in third["items"]}["Index A"]["value"], "5 100")
+
+    def test_repeat_loads_while_a_call_runs_do_not_start_another(self):
+        cache = market_strip.Cache()
+        release, calls = threading.Event(), []
+        rows = [row for row in ITEMS if row["symbol"] == "^AAA"]
+        fetch = self.blocking_fetch(release, calls)
+        with mock.patch.object(market_strip, "CALL_TIMEOUT_S", 0.2), \
+                mock.patch.object(market_strip, "TOTAL_TIMEOUT_S", 2.0):
+            for seconds in (0, 10, 20):
+                self.clock.t += seconds
+                self.assertTrue(market_strip.overview_strip(rows, fetch, "en", NOW, cache)["unavailable"])
+            self.assertEqual(calls, ["^AAA"])
+            release.set()
+            wait_idle(cache)
+
+    def test_a_call_that_finishes_before_the_wait_gives_up_is_kept_for_later_loads(self):
+        cache = market_strip.Cache()
+        row = ITEMS[0]
+        key = market_strip.row_key(row)
+        fetch, calls = fake_fetch(CLOSES)
+        job = running_job(cache, row)
+        cache._run(job, "^AAA", fetch, NOW)  # published in time, under the lock
+        got = cache._await(key, job, time.monotonic() - 1)  # the waiter gives up afterwards
+        self.assertEqual(got[0][-1][1], 5100.0)
+        self.assertNotIn(key, cache._failed)
+        self.assertEqual(market_strip.overview_strip([row], fetch, "en", NOW, cache)["items"][0]["value"], "5 100")
+        self.assertEqual(calls, ["^AAA"])
+
+    def test_a_call_that_finishes_in_time_after_the_wait_gave_up_is_kept_for_later_loads(self):
+        cache = market_strip.Cache()
+        row = ITEMS[0]
+        key = market_strip.row_key(row)
+        fetch, calls = fake_fetch(CLOSES)
+        job = running_job(cache, row)
+        self.assertIsNone(cache._await(key, job, time.monotonic() - 1))  # the waiter gives up first
+        self.assertIn(key, cache._failed)
+        cache._run(job, "^AAA", fetch, NOW)  # then the call finishes, still within its own limit
+        self.assertNotIn(key, cache._failed)
+        self.assertEqual(market_strip.overview_strip([row], fetch, "en", NOW, cache)["items"][0]["value"], "5 100")
+        self.assertEqual(calls, ["^AAA"])
+
+    def test_a_late_call_publishes_nothing_and_keeps_the_first_failure_time(self):
+        cache = market_strip.Cache()
+        row = ITEMS[0]
+        key = market_strip.row_key(row)
+        fetch, calls = fake_fetch(CLOSES)
+        job = running_job(cache, row)
+        job.t0 = time.monotonic() - 10  # started long ago: its result comes too late
+        self.assertIsNone(cache._await(key, job, time.monotonic() - 1))
+        first = cache._failed[key]
+        self.clock.t += RETRY_WAIT_S
+        cache._run(job, "^AAA", fetch, NOW)
+        self.assertNotIn(key, cache._values)
+        self.assertEqual(cache._failed[key], first)  # the minute counts from the first failure
+        market_strip.overview_strip([row], fetch, "en", NOW, cache)
+        self.assertEqual(calls, ["^AAA", "^AAA"])
+
+    def test_a_changed_label_or_kind_is_fetched_on_the_next_load_and_unchanged_rows_are_not(self):
+        cache = market_strip.Cache()
+        fetch, calls = fake_fetch(CLOSES)
+        market_strip.overview_strip([dict(ITEMS[0]), dict(ITEMS[1])], fetch, "en", NOW, cache)
+        self.assertEqual(calls, ["^AAA", "^BBB"])
+        market_strip.overview_strip([dict(ITEMS[0], label="Index A renamed"), dict(ITEMS[1])], fetch, "en", NOW, cache)
+        self.assertEqual(calls, ["^AAA", "^BBB", "^AAA"])  # the renamed row only
+        s = market_strip.overview_strip([dict(ITEMS[0], label="Index A renamed", kind="fx"), dict(ITEMS[1])],
+                                        fetch, "en", NOW, cache)
+        self.assertEqual(calls, ["^AAA", "^BBB", "^AAA", "^AAA"])  # a changed kind is fetched too
+        self.assertEqual(s["items"][0]["value"], "5 100.0000")  # and shown in its new kind's format (fx: 4 decimals)
+
+    def test_a_row_removed_and_added_back_within_the_window_is_fetched_again(self):
+        cache = market_strip.Cache()
+        fetch, calls = fake_fetch(CLOSES)
+        rows = [dict(ITEMS[0]), dict(ITEMS[1])]
+        market_strip.overview_strip(rows, fetch, "en", NOW, cache)
+        cache.retain([dict(ITEMS[1])])  # Settings saves without Index A
+        cache.retain(rows)              # and then with it again, before any load in between
+        market_strip.overview_strip(rows, fetch, "en", NOW, cache)
+        self.assertEqual(calls, ["^AAA", "^BBB", "^AAA"])
+
+    def test_a_load_with_other_rows_drops_nothing_as_only_settings_does(self):
+        cache = market_strip.Cache()
+        fetch, calls = fake_fetch(CLOSES)
+        rows = [dict(ITEMS[0]), dict(ITEMS[1])]
+        market_strip.overview_strip(rows, fetch, "en", NOW, cache)
+        market_strip.overview_strip([dict(ITEMS[1])], fetch, "en", NOW, cache)  # an older request's rows, say
+        market_strip.overview_strip(rows, fetch, "en", NOW, cache)
+        self.assertEqual(calls, ["^AAA", "^BBB"])
+
+    def test_malformed_provider_rows_are_a_failed_row_and_the_others_still_show(self):
+        cache = market_strip.Cache()
+        table = dict(CLOSES, **{"CC=F": [(None, 80.0), ("2026-12-11", 82.0)],
+                                "XX=X": [("2026-13-45", 1.1), ("2026-12-11", 1.099)],
+                                "^YYY": [("2026-12-11", "4.25")]})
+        fetch, calls = fake_fetch(table)
+        s = market_strip.overview_strip(ITEMS, fetch, "en", NOW, cache)  # must not raise
+        cells = {c["label"]: c for c in s["items"]}
+        self.assertEqual(cells["Commodity"]["value"], "–")
+        self.assertEqual(cells["Currency"]["value"], "–")
+        self.assertEqual(cells["Yield"]["value"], "–")
+        self.assertEqual(cells["Index A"]["value"], "5 100")
+        self.clock.t += RETRY_WAIT_S
+        market_strip.overview_strip(ITEMS, fetch, "en", NOW, cache)
+        self.assertEqual(sorted(calls[len(ITEMS):]), sorted(["CC=F", "XX=X", "^YYY", "^EMP"]))  # only the failed rows
+
+    def test_a_zero_newest_close_counts_as_unavailable(self):
+        table = {row["symbol"]: [("2026-12-10", 1.0), ("2026-12-11", 0.0)] for row in ITEMS}
+        fetch, _ = fake_fetch(table)
+        s = market_strip.overview_strip(ITEMS, fetch, "en", NOW)
+        self.assertEqual(s, {"title": "Markets", "note": "", "unavailable": True, "items": []})
+
+    def test_a_zero_newest_close_does_not_set_the_heading_day_or_the_fetch_time(self):
+        items = [dict(ITEMS[0]), dict(ITEMS[1])]  # Index A (valid, last 10 Dec), Index B (zero, last 11 Dec)
+        table = {"^AAA": [("2026-12-09", 5000.0), ("2026-12-10", 5100.0)], "^BBB": [("2026-12-11", 0.0)]}
+        fetch, _ = fake_fetch(table)
+        s = market_strip.overview_strip(items, fetch, "en", NOW)
+        self.assertEqual(s["note"], "Closes of 10.12.2026 · fetched 12.12.2026 09:05")
+        cells = {c["label"]: c for c in s["items"]}
+        self.assertEqual(cells["Index B"]["value"], "–")
+        self.assertNotIn("date", cells["Index B"])
+        self.assertNotIn("date", cells["Index A"])
+
+    def test_the_heading_fetch_time_is_the_oldest_of_a_cached_and_a_new_value(self):
+        cache = market_strip.Cache()
+        fetch, _ = fake_fetch(CLOSES)
+        market_strip.overview_strip([dict(ITEMS[0])], fetch, "en", NOW, cache)  # Index A fetched at 09:05
+        self.clock.t += 600
+        s = market_strip.overview_strip([dict(ITEMS[0]), dict(ITEMS[1])], fetch, "en",
+                                        NOW + timedelta(minutes=10), cache)  # Index B fetched at 09:15
+        self.assertEqual(s["note"], "Closes of 11.12.2026 · fetched 12.12.2026 09:05")
+
+
+class StripInFlightTests(ClockedCase):
+    """Review round 2 of #190: a call still running is never repeated, even when its row is removed or changed
+    meanwhile; a call that finishes after its row was removed or changed is not kept for reuse."""
+
+    def blocking_fetch(self, release, calls, started=None):
+        def fetch(symbol):
+            calls.append(symbol)
+            if started is not None:
+                started.set()
+            release.wait(5)
+            return CLOSES[symbol]
+        return fetch
+
+    def test_a_row_removed_and_added_back_while_its_timed_out_call_runs_starts_no_second_call(self):
+        cache = market_strip.Cache()
+        release, calls = threading.Event(), []
+        row = dict(ITEMS[0])
+        fetch = self.blocking_fetch(release, calls)
+        with mock.patch.object(market_strip, "CALL_TIMEOUT_S", 0.2), \
+                mock.patch.object(market_strip, "TOTAL_TIMEOUT_S", 2.0):
+            self.assertTrue(market_strip.overview_strip([row], fetch, "en", NOW, cache)["unavailable"])  # times out
+            cache.retain([])  # Settings saves without the row
+            self.assertTrue(market_strip.overview_strip([row], fetch, "en", NOW, cache)["unavailable"])  # added back
+            self.assertEqual(calls, ["^AAA"])  # the running call is shared, not repeated
+            release.set()
+            wait_idle(cache)
+            self.clock.t += RETRY_WAIT_S
+            shown = market_strip.overview_strip([row], fetch, "en", NOW, cache)
+        self.assertEqual(calls, ["^AAA", "^AAA"])  # the result of the call that ran through the removal was not kept
+        self.assertEqual(shown["items"][0]["value"], "5 100")
+
+    def changed_while_timed_out(self, **change):
+        """The row is changed in Settings while its timed-out call runs: no second call for the symbol, a dash
+        without waiting, and the changed row is fetched by the first load after the call has finished."""
+        cache = market_strip.Cache()
+        release, calls = threading.Event(), []
+        row, changed = dict(ITEMS[0]), dict(ITEMS[0], **change)
+        fetch = self.blocking_fetch(release, calls)
+        with mock.patch.object(market_strip, "CALL_TIMEOUT_S", 0.2), \
+                mock.patch.object(market_strip, "TOTAL_TIMEOUT_S", 2.0):
+            market_strip.overview_strip([row], fetch, "en", NOW, cache)  # times out
+            cache.retain([changed])  # Settings saves the change
+            started = time.monotonic()
+            self.assertTrue(market_strip.overview_strip([changed], fetch, "en", NOW, cache)["unavailable"])
+            self.assertLess(time.monotonic() - started, 0.15)  # not waited for
+            self.assertEqual(calls, ["^AAA"])
+            release.set()
+            wait_idle(cache)
+            shown = market_strip.overview_strip([changed], fetch, "en", NOW, cache)  # at once, no retry wait
+        self.assertEqual(calls, ["^AAA", "^AAA"])
+        return shown["items"][0]
+
+    def test_a_label_change_while_the_timed_out_call_runs_starts_no_second_call(self):
+        cell = self.changed_while_timed_out(label="Index A renamed")
+        self.assertEqual((cell["label"], cell["value"]), ("Index A renamed", "5 100"))
+
+    def test_a_kind_change_while_the_timed_out_call_runs_starts_no_second_call(self):
+        self.assertEqual(self.changed_while_timed_out(kind="fx")["value"], "5 100.0000")
+
+    def test_a_changed_row_shares_a_call_that_is_still_within_its_limit(self):
+        for change in ({"label": "Index A renamed"}, {"kind": "fx"}):
+            with self.subTest(change=change):
+                cache = market_strip.Cache()
+                release, calls, started = threading.Event(), [], threading.Event()
+                row, changed = dict(ITEMS[0]), dict(ITEMS[0], **change)
+                fetch = self.blocking_fetch(release, calls, started)
+                results = {}
+
+                def load(name, rows):
+                    results[name] = market_strip.overview_strip(rows, fetch, "en", NOW, cache)
+                with mock.patch.object(market_strip, "CALL_TIMEOUT_S", 2.0), \
+                        mock.patch.object(market_strip, "TOTAL_TIMEOUT_S", 4.0):
+                    first = threading.Thread(target=load, args=("old", [row]))
+                    first.start()
+                    self.assertTrue(started.wait(3))
+                    cache.retain([changed])
+                    second = threading.Thread(target=load, args=("changed", [changed]))
+                    second.start()
+                    time.sleep(0.05)
+                    release.set()
+                    first.join(5)
+                    second.join(5)
+                    wait_idle(cache)
+                    load("next", [changed])
+                self.assertEqual(calls, ["^AAA"])  # one call for the symbol, and reused afterwards
+                self.assertTrue(results["old"]["unavailable"])  # its row was changed: not for it
+                self.assertNotEqual(results["changed"]["items"][0]["value"], "–")
+                self.assertEqual(results["next"]["items"], results["changed"]["items"])
+
+    def test_two_rows_with_one_symbol_share_one_call(self):
+        cache = market_strip.Cache()
+        fetch, calls = fake_fetch(CLOSES)
+        rows = [dict(ITEMS[0]), dict(ITEMS[0], label="Index A again")]
+        s = market_strip.overview_strip(rows, fetch, "en", NOW, cache)
+        self.assertEqual(calls, ["^AAA"])
+        self.assertEqual([c["value"] for c in s["items"]], ["5 100", "5 100"])
+
+    def test_two_rows_with_one_symbol_both_wait_a_minute_after_a_shared_failed_call(self):
+        cache = market_strip.Cache()
+        fetch, calls = fake_fetch({"^AAA": []})
+        rows = [dict(ITEMS[0]), dict(ITEMS[0], label="Index A again")]
+        market_strip.overview_strip(rows, fetch, "en", NOW, cache)
+        self.clock.t += RETRY_WAIT_S
+        market_strip.overview_strip(rows, fetch, "en", NOW, cache)  # one shared retry, which fails too
+        market_strip.overview_strip(rows, fetch, "en", NOW, cache)  # within the minute for both rows
+        self.assertEqual(calls, ["^AAA", "^AAA"])
+
+    def old_snapshot_load(self, finished_first: bool):
+        """An older request takes the rows [A] and pauses; Settings adds B; a new load starts B's call; then the older
+        request goes on with [A], while B's call runs or after it has finished. B's value is shown and reused."""
+        cache = market_strip.Cache()
+        release_a, release_b, b_started = threading.Event(), threading.Event(), threading.Event()
+        release_a.set()
+        calls, results = [], {}
+        a, b = dict(ITEMS[0]), dict(ITEMS[1])
+
+        def fetch(symbol):
+            calls.append(symbol)
+            if symbol == "^BBB":
+                b_started.set()
+                release_b.wait(5)
+            return CLOSES[symbol]
+
+        def load(name, rows):
+            results[name] = market_strip.overview_strip(rows, fetch, "en", NOW, cache)
+        with mock.patch.object(market_strip, "CALL_TIMEOUT_S", 2.0), \
+                mock.patch.object(market_strip, "TOTAL_TIMEOUT_S", 4.0):
+            old_rows = [dict(a)]     # taken by the older request before the change
+            cache.retain([a, b])     # Settings adds B
+            new = threading.Thread(target=load, args=("new", [a, b]))
+            new.start()
+            self.assertTrue(b_started.wait(3))
+            if finished_first:
+                release_b.set()
+                new.join(5)
+            load("old", old_rows)    # the older request goes on
+            release_b.set()
+            new.join(5)
+            wait_idle(cache)
+            load("next", [a, b])
+        self.assertEqual(calls, ["^AAA", "^BBB"])
+        self.assertEqual(results["new"]["items"][1]["value"], "19 800")
+        self.assertEqual(results["next"]["items"], results["new"]["items"])
+
+    def test_an_old_snapshot_load_leaves_the_running_call_of_a_new_row_alone(self):
+        self.old_snapshot_load(finished_first=False)
+
+    def test_an_old_snapshot_load_leaves_the_reused_value_of_a_new_row_alone(self):
+        self.old_snapshot_load(finished_first=True)
+
+    def test_an_old_snapshot_load_keeps_nothing_for_a_row_that_settings_removed(self):
+        cache = market_strip.Cache()
+        fetch, calls = fake_fetch(CLOSES)
+        a, b = dict(ITEMS[0]), dict(ITEMS[1])
+        cache.retain([b])  # Settings removes A
+        market_strip.overview_strip([a, b], fetch, "en", NOW, cache)  # a request that still holds A
+        cache.retain([a, b])  # A is added back
+        market_strip.overview_strip([a, b], fetch, "en", NOW, cache)
+        self.assertEqual(calls, ["^AAA", "^BBB", "^AAA"])  # A is fetched on the next load, B is reused
+
+    def test_a_call_finishing_after_its_row_was_removed_is_not_kept_even_within_its_limit(self):
+        cache = market_strip.Cache()
+        row = ITEMS[0]
+        key = market_strip.row_key(row)
+        fetch, calls = fake_fetch(CLOSES)
+        job = running_job(cache, row)
+        cache.retain([])  # its row is removed while it runs
+        cache._run(job, "^AAA", fetch, NOW)  # it finishes well within its own limit
+        self.assertIsNone(cache._await(key, job, time.monotonic() + 1))  # its waiters show a dash
+        self.assertNotIn(key, cache._values)
+        self.assertNotIn(key, cache._failed)  # a removed row has no failure to keep
+        self.assertEqual(market_strip.overview_strip([row], fetch, "en", NOW, cache)["items"][0]["value"], "5 100")
+        self.assertEqual(calls, ["^AAA", "^AAA"])  # the finished call, then the next load's own call
+
+
 class OverviewPageTests(NoRealProviderCase):
     """The Overview through the app, with a daily run, the strip's fetch injected."""
 
@@ -248,21 +782,22 @@ class OverviewPageTests(NoRealProviderCase):
         self.assertNotIn(" down", cell)
         self.assertIn('<span class="market-value">–</span>', cell)
 
-    def test_each_load_fetches_again_and_a_settings_change_shows_on_the_next_load(self):
+    def test_loads_within_fifteen_minutes_reuse_the_closes_and_a_settings_change_is_fetched_on_the_next_load(self):
         app, client = self.client()
         client.get("/")
         self.assertEqual(len(self.calls), len(ITEMS))
         client.get("/")
-        self.assertEqual(len(self.calls), 2 * len(ITEMS))
-        self.fetch_table = dict(CLOSES, **{"GC=F": [("2026-12-10", 2000.0), ("2026-12-11", 2010.0)]})
-        self.fetch, self.calls = fake_fetch(self.fetch_table)
+        self.assertEqual(len(self.calls), len(ITEMS))  # reused: no second call for any item
+        table = dict(CLOSES, **{"GC=F": [("2026-12-10", 2000.0), ("2026-12-11", 2010.0)]})
+        fetch, calls = fake_fetch(table)
         app.state.cfg = dataclasses.replace(
-            app.state.cfg, market_items=[{"label": "Gold", "symbol": "GC=F", "kind": "usd"}])
-        with mock.patch.object(market_strip, "provider_closes", return_value=self.fetch):
+            app.state.cfg, market_items=[{"label": "Gold", "symbol": "GC=F", "kind": "usd"}, dict(ITEMS[0])])
+        with mock.patch.object(market_strip, "provider_closes", return_value=fetch):
             html = client.get("/").text
-        self.assertEqual(self.calls, ["GC=F"])
+        self.assertEqual(calls, ["GC=F"])  # only the new row; Index A is reused
         self.assertIn('<span class="market-label">Gold</span>', html)
-        self.assertNotIn('<span class="market-label">Index A</span>', html)
+        self.assertIn('<span class="market-label">Index A</span>', html)
+        self.assertNotIn('<span class="market-label">Index B</span>', html)
 
     def test_only_an_odd_last_cell_is_marked_for_the_full_width_on_phones(self):
         app, client = self.client()
@@ -271,6 +806,13 @@ class OverviewPageTests(NoRealProviderCase):
         r = client.get("/")
         self.assertEqual(r.text.count("odd-last"), 1)
         self.assertIn('class="market-cell up odd-last"', r.text)  # the fifth row, Yield (4.20 to 4.25), is the lone last cell
+
+    def test_malformed_provider_dates_do_not_fail_the_page(self):
+        _, client = self.client({row["symbol"]: [("2026-13-45", 1.0), ("2026-12-11", 2.0)] for row in ITEMS})
+        r = client.get("/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Quotes unavailable right now.", r.text)
+        self.assertNotIn("Traceback", r.text)
 
     def test_every_call_failing_renders_the_page_with_the_unavailable_line(self):
         _, client = self.client({row["symbol"]: TimeoutError("timed out") for row in ITEMS})
@@ -331,6 +873,59 @@ class OverviewPageTests(NoRealProviderCase):
         body = client.get("/api/overview").json()
         self.assertNotIn("market_strip", body)
         self.assertEqual(self.calls, [])  # the JSON API does not fetch quotes
+
+
+class SettingsHookTests(NoRealProviderCase):
+    """Review round 2 of #190, optional: a market row removed or changed by Settings is fetched again on the next
+    load. Saves and resets go through the application, so a missing or misordered hook in settings.py is caught."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = ws.make_root()
+        self.addCleanup(ws.cleanup, self.root)
+        ws.seed(self.root)
+        self.fetch, self.calls = fake_fetch(CLOSES)
+        patch = mock.patch.object(market_strip, "provider_closes", return_value=self.fetch)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.app = ws.make_app(self.root)
+        base = config.base_settings(self.app.state.cfg)  # config.toml's values: the default rows, what a reset returns to
+        self.app.state.cfg = dataclasses.replace(self.app.state.cfg, market_items=[dict(i) for i in ITEMS],
+                                                 settings_base=base)  # the rows as a saved Settings change left them
+        self.client = TestClient(self.app)
+        self.assertEqual(self.client.post("/login", data={"password": ws.PASSWORD}).status_code, 200)
+
+    def token(self) -> str:
+        return re.search(r'name="csrf" value="([^"]*)"', self.client.get("/settings").text).group(1)
+
+    def save_rows(self, items) -> None:
+        form = {"language": "en", "daily_format": "pdf", "conclusion_page": "5",
+                **settings_market([(i["label"], i["symbol"], i["kind"]) for i in items])}
+        form["csrf"] = self.token()
+        self.assertEqual(self.client.post("/settings", data=form, follow_redirects=False).status_code, 303)
+
+    def reset(self, key: str) -> None:
+        r = self.client.post("/settings/reset", data={"setting": key, "csrf": self.token()}, follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+
+    def test_a_row_removed_in_settings_and_saved_back_is_fetched_again_and_the_others_are_not(self):
+        self.client.get("/")
+        self.assertEqual(len(self.calls), len(ITEMS))
+        self.save_rows([i for i in ITEMS if i["symbol"] != "^AAA"])
+        self.save_rows(ITEMS)  # back again, before any load in between
+        html = self.client.get("/").text
+        self.assertEqual(self.calls[len(ITEMS):], ["^AAA"])  # only the removed row; the others are reused
+        self.assertIn('<span class="market-value">5 100</span>', html)
+
+    def test_a_row_reset_in_settings_is_fetched_again_once_it_is_back(self):
+        self.client.get("/")
+        self.assertEqual(len(self.calls), len(ITEMS))
+        self.reset("brief.market_items")  # back to the config.toml rows; a row of ITEMS not among them is dropped
+        default_keys = {market_strip.row_key(d) for d in config.DEFAULT_MARKET_ITEMS}
+        evicted = [i["symbol"] for i in ITEMS if market_strip.row_key(i) not in default_keys]
+        self.save_rows(ITEMS)  # the test rows again, before any load in between
+        self.client.get("/")
+        self.assertEqual(self.calls[len(ITEMS):], evicted)  # every row the reset dropped is fetched again
 
 
 class FakeFetchTests(NoRealProviderCase):

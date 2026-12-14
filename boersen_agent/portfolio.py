@@ -240,7 +240,8 @@ def _ledger(rows, splits=()) -> tuple[list[Holding], list[str]]:
         q, p, fee = t["quantity"], t["price"], t["fee"] or 0
         unit = 0.01 if h.asset == "bond" else 1.0   # bonds: price in % of nominal
         if t["kind"] in ("initial", "buy"):
-            total = h.avg_price * h.quantity + q * p + fee
+            # The fee is money in the trade's currency; a bond's total is in percent of nominal (#189).
+            total = h.avg_price * h.quantity + q * p + fee / unit
             h.quantity += q
             h.avg_price = total / h.quantity if h.quantity else 0
             if t["kind"] == "buy" and cur in cash:

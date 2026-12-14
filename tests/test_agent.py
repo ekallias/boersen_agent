@@ -1091,7 +1091,82 @@ class GermanReports(AgentFixture):
         self.assertIn("German (Deutsch)", ai.requests[0]["system"][0]["text"])
 
 
-TESTWERK_ISIN, BEISPIEL_ISIN = "CH0000000017", "US0000000009"  # the two holdings of the AgentFixture portfolio
+def _section(html: str, heading: str) -> str:
+    """The part of a report that starts at its heading and ends at the next <h2> (or the end)."""
+    start = html.index(heading)
+    end = html.find("<h2", start + len(heading))
+    return html[start:] if end < 0 else html[start:end]
+
+
+class NewsFieldsAI(FakeAI):
+    """FakeAI whose market news has an empty item, spaces-only fields and a filled item (#192)."""
+    NEWS = [{"headline": "Empty news", "why_it_matters": "", "watch_for": ""},
+            {"headline": "Spaces news", "why_it_matters": "   ", "watch_for": "Monday open"},
+            {"headline": "Blank watch", "why_it_matters": "Explains blank watch.", "watch_for": "  "},
+            {"headline": "Filled news", "why_it_matters": "Explains it.", "watch_for": "Friday close"}]
+
+    @contextmanager
+    def _stream(self, **kw):
+        with super()._stream(**kw) as stream:
+            msg = stream.get_final_message()
+            data = json.loads(msg.content[0].text)
+            data["market_news"] = self.NEWS
+            msg.content[0].text = json.dumps(data)
+            yield stream
+
+
+class EmptyNewsLineReportTests(AgentFixture):
+    """Market news with empty or spaces-only lines in the daily brief and the weekly report (#192)."""
+
+    def test_run_without_analysis_shows_only_the_title_and_no_arrow(self):
+        with mock.patch.dict("os.environ", {}, clear=True):
+            self.run_agent(ai=None)
+        html = (self.cfg.reports_dir / "2026-11-05_daily-brief.html").read_text()
+        section = _section(html, "What to watch today")
+        self.assertIn("No market news in this run", section)
+        self.assertNotIn("→", section)
+        self.assertNotRegex(section, r"<div[^>]*>\s*</div>")
+
+    def test_german_run_without_analysis_shows_only_the_german_title(self):
+        self.cfg.report_language = "de"
+        try:
+            with mock.patch.dict("os.environ", {}, clear=True):
+                self.run_agent(ai=None)
+        finally:
+            i18n.set_lang("en")
+        html = (self.cfg.reports_dir / "2026-11-05_daily-brief.html").read_text()
+        section = _section(html, "Was heute zu beobachten ist")
+        self.assertIn("Keine Marktnachrichten in diesem Lauf", section)
+        self.assertNotIn("→", section)
+        self.assertNotRegex(section, r"<div[^>]*>\s*</div>")
+
+    def test_daily_brief_and_weekly_report_print_only_the_lines_that_have_text(self):
+        self.run_agent(NewsFieldsAI())
+        daily = (self.cfg.reports_dir / "2026-11-05_daily-brief.html").read_text()
+        section = _section(daily, "What to watch today")
+        for title in ("Empty news", "Spaces news", "Blank watch", "Filled news"):
+            self.assertIn(title, section)
+        self.assertIn("Explains it.", section)
+        self.assertIn("Explains blank watch.", section)
+        self.assertIn("→ Friday close", section)
+        self.assertIn("→ Monday open", section)
+        self.assertEqual(section.count("→"), 2)  # Empty news has no arrow; Blank watch has a blank watch-for
+        self.assertNotRegex(section, r"<div[^>]*>\s*</div>")
+
+        weekly_html = (self.cfg.reports_dir / "2026-22_newsletter-report.html").read_text()
+        news = _section(weekly_html, "Market news: what to watch")
+        for title in ("Empty news", "Spaces news", "Blank watch", "Filled news"):
+            self.assertIn(title, news)
+        self.assertIn("Explains it.", news)
+        self.assertIn("Explains blank watch.", news)
+        self.assertIn("→ Friday close", news)
+        self.assertIn("→ Monday open", news)
+        self.assertEqual(news.count("→"), 2)
+        self.assertEqual(news.count("class='nb'"), 2)  # Spaces news has no explanation line
+        self.assertNotRegex(news, r"<div[^>]*>\s*</div>")
+
+
+TESTWERK_ISIN, BEISPIEL_ISIN ="CH0000000017", "US0000000009"  # the two holdings of the AgentFixture portfolio
 
 
 def _issue_marking(marks: dict) -> Issue:

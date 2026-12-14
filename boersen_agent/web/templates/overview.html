@@ -17,7 +17,7 @@
 
 {% if o.market_strip %}
 <section class="market-strip" aria-label="{{ o.market_strip.title }}">
-  <p class="market-note muted">{{ o.market_strip.title }}, {{ o.market_strip.note }}</p>
+  <p class="market-note muted">{{ o.market_strip.title }}{% if o.market_strip.note %} · {{ o.market_strip.note }}{% endif %}</p>
   {% if o.market_strip.unavailable %}
   <p class="market-unavailable muted">{{ _("Quotes unavailable right now.") }}</p>
   {% else %}
@@ -25,6 +25,7 @@
     {% for m in o.market_strip["items"] %}
     <li class="market-cell{% if m.dir == 'up' %} up{% elif m.dir == 'down' %} down{% endif %}{% if loop.last and loop.index is odd %} odd-last{% endif %}">
       <span class="market-label">{{ m.label }}</span>
+      {% if m.date %}<span class="market-date">{{ m.date }}</span>{% endif %}
       <span class="market-value">{{ m.value }}</span>
       <span class="market-chg">{{ m.chg }}</span>
     </li>

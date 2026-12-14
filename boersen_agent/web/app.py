@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .. import __version__, i18n
-from . import api, auth, pages, settings
+from . import api, auth, market_strip, pages, settings
 from . import trades as web_trades
 
 log = logging.getLogger(__name__)
@@ -35,6 +35,7 @@ def create_app(cfg, password_hash: str | None = None, secret: bytes | None = Non
         log.warning("%s is not set: sign-in is disabled until it is", PASSWORD_ENV)
     app.state.sessions = auth.Sessions(secret or os.environ.get(SECRET_ENV, "").encode() or secrets.token_bytes(32))
     app.state.limiter = auth.LoginLimiter()
+    app.state.market_cache = market_strip.Cache()  # the Overview's market closes, kept in this process only (#190)
     app.state.cookie_secure = auth.cookie_secure_from_env() if cookie_secure is None else cookie_secure
 
     @app.middleware("http")

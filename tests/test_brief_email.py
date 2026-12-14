@@ -267,5 +267,69 @@ class TargetTickAndCaptionTests(unittest.TestCase):
                                + re.escape(brief.INK) + r'[^"]*"></span>Strategy target')
 
 
+class EmptyNewsLineTests(unittest.TestCase):
+    """A market-news item drops its explanation and watch-for line when they are empty or spaces only (#192).
+    Each case runs through the PDF brief (brief.watch_item) and the e-mail (brief_email._watch)."""
+
+    CASES = [  # (explanation, watch-for, explanation shown?, watch-for shown?)
+        ("", "", False, False),
+        ("", "Tuesday 08:30", False, True),
+        ("Inflation print.", "", True, False),
+        ("   ", "  ", False, False),
+        ("\t", "Tuesday 08:30", False, True),
+        ("Inflation print.", "Tuesday 08:30", True, True),
+    ]
+
+    def renders(self, text, nxt, title="US CPI", last=False):
+        item = {"title": title, "text": text, "next": nxt}
+        return {"pdf": brief.watch_item(item, last), "email": brief_email._watch(item, last)}
+
+    def test_each_case_shows_only_the_lines_that_have_text(self):
+        for text, nxt, shown_text, shown_next in self.CASES:
+            for kind, html in self.renders(text, nxt).items():
+                with self.subTest(kind=kind, text=text, next=nxt):
+                    self.assertIn("US CPI", html)
+                    self.assertEqual("Inflation print." in html, shown_text and text.strip() == "Inflation print.")
+                    self.assertEqual("Tuesday 08:30" in html, shown_next and nxt.strip() == "Tuesday 08:30")
+                    self.assertEqual("→" in html, shown_next)
+
+    def test_no_empty_element_is_left_behind(self):
+        # a dropped line leaves no empty <div> (so no gap): nothing like <div ...></div> or "→ </div>" survives
+        for text, nxt, _t, _n in self.CASES:
+            for kind, html in self.renders(text, nxt).items():
+                with self.subTest(kind=kind, text=text, next=nxt):
+                    self.assertNotRegex(html, r"<div[^>]*>\s*</div>")
+                    self.assertNotIn("→ </div>", html)
+
+    def test_title_only_when_both_lines_are_empty(self):
+        for kind, html in self.renders("", "").items():
+            with self.subTest(kind=kind):
+                self.assertEqual(html.count("<div"), 2)  # the wrapper and the title, nothing else
+
+    def test_german_title_stays_when_the_news_is_empty(self):
+        title = i18n.DE["No market news in this run"]
+        self.assertEqual(title, "Keine Marktnachrichten in diesem Lauf")
+        for kind, html in self.renders("", "", title=title).items():
+            with self.subTest(kind=kind):
+                self.assertIn(title, html)
+                self.assertNotIn("→", html)
+
+    def test_both_filled_keeps_the_same_lines_as_before(self):
+        pdf = brief.watch_item({"title": "US CPI", "text": "Inflation print.", "next": "Tuesday 08:30"}, True)
+        self.assertIn('<div style="color: ' + brief.BODY + '; font-size: 13px">Inflation print.</div>', pdf)
+        self.assertIn('>→ Tuesday 08:30</div>', pdf)
+        mail = brief_email._watch({"title": "US CPI", "text": "Inflation print.", "next": "Tuesday 08:30"}, True)
+        self.assertIn('>Inflation print.</div>', mail)
+        self.assertIn('>→ Tuesday 08:30</div>', mail)
+
+    def test_the_border_still_follows_the_last_item(self):
+        for kind, html in self.renders("", "", last=True).items():
+            with self.subTest(kind=kind):
+                self.assertNotIn("border-bottom", html)
+        for kind, html in self.renders("", "", last=False).items():
+            with self.subTest(kind=kind):
+                self.assertIn("border-bottom", html)
+
+
 if __name__ == "__main__":
     unittest.main()

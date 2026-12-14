@@ -183,12 +183,21 @@ def action_row(a: dict, labels: dict) -> str:
         f"</div>")
 
 
+def news_line_filled(text) -> bool:
+    """A market-news line (explanation or watch-for) is printed only when it has text; empty or spaces-only text
+    is left out, with no empty element or gap (#192). Shared by the PDF brief, the e-mail and the weekly report."""
+    return bool(text and str(text).strip())
+
+
 def watch_item(w: dict, last: bool) -> str:
     border = "" if last else f"border-bottom: 1px solid {RULE};"
+    text = (f'<div style="color: {BODY}; font-size: 13px">{esc(w["text"])}</div>'
+            if news_line_filled(w["text"]) else "")
+    nxt = (f'<div style="font-size: 13px; color: {NAVY}; font-weight: 500">→ {esc(w["next"])}</div>'
+           if news_line_filled(w["next"]) else "")
     return (f'<div style="padding: 10px 0; {border} display: flex; flex-direction: column; gap: 3px">'
             f'<div style="font-weight: 600">{esc(w["title"])}</div>'
-            f'<div style="color: {BODY}; font-size: 13px">{esc(w["text"])}</div>'
-            f'<div style="font-size: 13px; color: {NAVY}; font-weight: 500">→ {esc(w["next"])}</div>'
+            f"{text}{nxt}"
             f"</div>")
 
 

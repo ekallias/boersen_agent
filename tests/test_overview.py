@@ -2,13 +2,14 @@
 
 The helpers in tests/overview_support.py write a daily run, snapshots and regime rows the way a real run stores
 them, so the fields are checked against the stored shape and not against hand-made JSON."""
+import re
 import unittest
+from datetime import date
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
-import re
-from datetime import date
-
+from boersen_agent import marketdata
 from boersen_agent.web import formats as f
 from boersen_agent.web import pages
 from tests import overview_support
@@ -21,6 +22,27 @@ class OverviewDataCase(unittest.TestCase):
     def setUp(self):
         self.root = ws.make_root()
         self.addCleanup(ws.cleanup, self.root)
+        # No network in Overview tests (#193 review). The market strip gets generated closes, and any HTTP call
+        # through marketdata or urllib fails the test instead of reaching a real provider.
+        self.http_calls: list = []
+        self.strip_symbols: list[str] = []
+
+        def refuse(*args, **kwargs):
+            self.http_calls.append((args, kwargs))
+            raise AssertionError("an overview test must not call the network")
+
+        def generated_closes(cfg):
+            def fetch(symbol: str):
+                self.strip_symbols.append(symbol)
+                return [("2026-11-09", 100.0), ("2026-11-10", 101.0)]
+            return fetch
+
+        for target, fake in (("boersen_agent.marketdata.http_get", refuse), ("urllib.request.urlopen", refuse),
+                             ("boersen_agent.web.market_strip.provider_closes", generated_closes)):
+            patcher = mock.patch(target, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(self.assertEqual, self.http_calls, [])
 
     def save_snapshots(self, rows):
         overview_support.save_snapshots(self.root, rows)
@@ -290,6 +312,15 @@ class OverviewPageTests(OverviewDataCase):
         self.save_snapshots([(DAY1, 1000.0, False), (DAY2, 1150.0, False)])
         html = self.page()
         self.assertIn("+150 EUR (+15.0" + THIN + "%) since 1 Nov 2026", html)
+
+    def test_overview_uses_generated_closes_and_refuses_network(self):
+        self.seed_full()
+        self.page()
+        self.assertTrue(self.strip_symbols)
+        with self.assertRaises(AssertionError):
+            marketdata.YahooProvider().history("^GSPC", date(2026, 1, 1))
+        self.assertEqual(len(self.http_calls), 1)
+        self.http_calls.clear()
 
 
 class HistoryChartScaleTests(unittest.TestCase):

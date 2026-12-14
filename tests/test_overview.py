@@ -6,7 +6,11 @@ import unittest
 
 from fastapi.testclient import TestClient
 
+import re
+from datetime import date
+
 from boersen_agent.web import formats as f
+from boersen_agent.web import pages
 from tests import overview_support
 from tests import web_support as ws
 from tests.overview_support import (CALLS, DAY1, DAY2, DAY3, live, regime_row)
@@ -286,3 +290,64 @@ class OverviewPageTests(OverviewDataCase):
         self.save_snapshots([(DAY1, 1000.0, False), (DAY2, 1150.0, False)])
         html = self.page()
         self.assertIn("+150 EUR (+15.0" + THIN + "%) since 1 Nov 2026", html)
+
+
+class HistoryChartScaleTests(unittest.TestCase):
+    """The value-history chart places points by calendar day (#193). Generated totals and dates only: read straight
+    from pages._history_svg, the x positions are the circles' cx values (one per known total)."""
+
+    PLOT_W = pages._CHART_W - pages._CHART_L - pages._CHART_R
+
+    def _svg(self, rows):
+        return str(pages._history_svg([{"date": d, "total_eur": v} for d, v in rows]))
+
+    def _dots(self, svg):
+        return [float(v) for v in re.findall(r'<circle cx="([\d.]+)"', svg)]
+
+    def _expected(self, offsets_days, span_days):
+        """x of points that are offsets_days after the first point, on an axis span_days long."""
+        return [pages._CHART_L + d * self.PLOT_W / span_days for d in offsets_days]
+
+    def assertXs(self, actual, expected):
+        self.assertEqual(len(actual), len(expected), actual)
+        for got, want in zip(actual, expected):
+            self.assertAlmostEqual(got, want, delta=0.1)
+
+    def test_uneven_gaps_follow_the_calendar_days(self):
+        # 1, 2, 6 and 7 January: the steps are 1, 4 and 1 days, so the drawn steps are in the ratio 1 : 4 : 1.
+        svg = self._svg([("2026-01-01", 100.0), ("2026-01-02", 101.0), ("2026-01-06", 102.0), ("2026-01-07", 103.0)])
+        dots = self._dots(svg)
+        self.assertXs(dots, self._expected([0, 1, 5, 6], 6))
+        steps = [b - a for a, b in zip(dots, dots[1:])]
+        self.assertAlmostEqual(steps[1] / steps[0], 4.0, delta=0.05)
+        self.assertAlmostEqual(steps[2] / steps[0], 1.0, delta=0.05)
+
+    def test_a_period_across_a_month_end_and_a_year_end(self):
+        svg = self._svg([("2026-12-30", 100.0), ("2026-12-31", 101.0), ("2027-01-02", 102.0)])
+        self.assertXs(self._dots(svg), self._expected([0, 1, 3], 3))
+
+    def test_an_unknown_total_at_the_first_date_keeps_the_other_points_by_date(self):
+        svg = self._svg([("2026-01-01", None), ("2026-01-02", 100.0), ("2026-01-06", 110.0), ("2026-01-07", 120.0)])
+        self.assertXs(self._dots(svg), self._expected([1, 5, 6], 6))  # the axis still starts at 1 January
+
+    def test_an_unknown_total_at_the_last_date_keeps_the_axis_to_that_date(self):
+        svg = self._svg([("2026-01-01", 100.0), ("2026-01-02", 101.0), ("2026-01-06", 110.0), ("2026-01-07", None)])
+        self.assertXs(self._dots(svg), self._expected([0, 1, 5], 6))  # the axis still ends at 7 January
+
+    def test_an_unknown_total_in_the_middle_breaks_the_line_and_keeps_dates(self):
+        svg = self._svg([("2026-01-01", 100.0), ("2026-01-02", None), ("2026-01-06", 110.0), ("2026-01-07", 120.0)])
+        self.assertEqual(svg.count('<path class="line"'), 2)
+        self.assertXs(self._dots(svg), self._expected([0, 5, 6], 6))
+
+    def test_missing_days_do_not_break_the_line(self):
+        # No snapshot on 3 to 6 January: the two known neighbours are one line, placed by their dates.
+        svg = self._svg([("2026-01-01", 100.0), ("2026-01-02", 101.0), ("2026-01-07", 103.0)])
+        self.assertEqual(svg.count('<path class="line"'), 1)
+        self.assertXs(self._dots(svg), self._expected([0, 1, 6], 6))
+
+    def test_the_axis_labels_and_description_are_unchanged(self):
+        svg = self._svg([("2026-01-01", 100.0), ("2026-01-02", 101.0), ("2026-01-07", 103.0)])
+        self.assertIn('aria-label="Line chart of the stored portfolio values, 1 Jan 2026 to 7 Jan 2026"', svg)
+        self.assertIn(f'x="{pages._CHART_L}" y="{pages._CHART_H - 8}" text-anchor="start">1 Jan 2026</text>', svg)
+        self.assertIn(f'x="{pages._CHART_W - pages._CHART_R}" y="{pages._CHART_H - 8}" text-anchor="end">'
+                      "7 Jan 2026</text>", svg)

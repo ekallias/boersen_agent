@@ -9,7 +9,9 @@ from .i18n import num
 
 PAPER, MUTED, RULE = "#F6F4EE", "#5B616B", "#CFCABB"
 NAVY, AMBER, TEAL, STOP_GREY, INK = "#1F3A5F", "#B97A00", "#2F7A6E", "#8A8F98", "#14171C"
-MA_SHORT, MA_LONG = 10, 39   # weeks: about 2.5 months (short trend) and 9 months (the rolling-stop horizon)
+#: The averages are fixed at 10 and 39 weeks. They do not follow the nine_month_weeks setting, which only sets the
+#: stop line (#279). 10 weeks is about 2.5 months; 39 weeks is about 9 months.
+MA_SHORT, MA_LONG = 10, 39
 AVERAGES_MIN_WIDTH = 300     # narrower charts (the daily brief's lines, 230) draw no averages; the weekly cards (330) do
 SANS = "Inter, system-ui, sans-serif"
 

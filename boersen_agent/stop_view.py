@@ -53,3 +53,26 @@ def stop_caption(live: Mapping | None) -> str:
         return ""
     stop_word = _("low broken at") if view["stop_broken"] else _("stop")
     return f"{_('Price')} {num(price, 2)} · {stop_word} {num(view['stop'], 2)}"
+
+
+def stop_event(live: Mapping | None, near_stop_pct: float) -> str | None:
+    """The stop state of one security, for the web view's notices (#268). One of `recovery`, `breach`,
+    `breach-provisional`, `near-stop` or None, checked in this order:
+
+    1. a confirmed breach (the 9-month low is broken, `stop_broken`) with a provisional recovery: `recovery`;
+    2. a confirmed breach alone: `breach`;
+    3. a provisional breach (this week's close so far is below the low): `breach-provisional`;
+    4. the distance to the stop is below `near_stop_pct` and the stop is not broken: `near-stop`.
+
+    A security with no live values or no price has no event. Pure: no store, no page code.
+    """
+    if not live or live.get("price") is None:
+        return None
+    if stop_broken(live):
+        return "recovery" if live.get("recovery_provisional") else "breach"
+    if live.get("stop_breach_provisional"):
+        return "breach-provisional"
+    dist = live.get("dist_to_stop_pct")
+    if dist is not None and dist < near_stop_pct:
+        return "near-stop"
+    return None

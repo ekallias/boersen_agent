@@ -1,19 +1,21 @@
-"""Screenshots of every web view page at desktop (1280x800) and phone (390x844) width, from generated data (#37).
+"""Screenshots of every web view page at desktop (1280x800) and phone (390x844) width, from the sample data (#37, #229).
 
     python tools/screenshots.py --out ~/ba-screenshots
 
-Needs Playwright and its Chromium (requirements-dev.txt). The data is synthetic and lives in a temporary
-folder that is removed afterwards. The output folder must be outside this repository.
+Needs Playwright and its Chromium (requirements-dev.txt). The data is the made-up sample that tools/sample_db.py builds;
+it lives in a temporary folder that is removed afterwards. The output folder must be outside this repository.
 """
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from tests import web_support as ws  # noqa: E402
-from tests.browser_support import NOT_FOUND_PAGE, SIGNED_IN_PAGES, LiveServer, seed_all  # noqa: E402
+from tests.browser_support import NOT_FOUND_PAGE, SIGNED_IN_PAGES, LiveServer  # noqa: E402
+from tools import sample_db  # noqa: E402
 
 VIEWPORTS = {"desktop": (1280, 800), "phone": (390, 844)}
 
@@ -32,11 +34,11 @@ def main(argv=None) -> int:
         print("error: Playwright is not installed (pip install -r requirements-dev.txt)", file=sys.stderr)
         return 1
     out.mkdir(parents=True, exist_ok=True)
-    root = ws.make_root()
+    root = Path(tempfile.mkdtemp(prefix="ba-screenshots-"))
     written = []
     try:
-        seed_all(root)
-        with LiveServer(ws.make_app(root)) as server, sync_playwright() as p:
+        sample_db.build(root)
+        with LiveServer(sample_db.open_app(root)) as server, sync_playwright() as p:
             try:
                 browser = p.chromium.launch()
             except Exception as e:

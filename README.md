@@ -334,6 +334,31 @@ The four browser modules (`tests/test_browser.py`, `test_overview_browser.py`, `
 `test_stocks_browser.py`) need Playwright and Chromium. The `full` and `browser` sets run them; without
 Playwright they are skipped with the reason, and the rest of the suite still runs.
 
+## Sample data (made up)
+
+`tools/sample_db.py` builds a made-up data folder to try the app on: no real holdings, no network, no secrets.
+Every name, ISIN, price and amount is invented.
+
+```bash
+python3 tools/sample_db.py                 # writes data/sample/ (git-ignored)
+python3 -m boersen_agent --config data/sample/sample.toml portfolio show
+```
+
+Every command needs `--config data/sample/sample.toml`. The folder holds `agent.db`, `sample.toml` (it points only at
+this folder, with Paperless, e-mail and AI off), `csv/` (price files) and `reports/` (placeholder files, not real
+reports). Building again replaces the sample. A folder with an `agent.db` that the script did not build is refused,
+and nothing in it changes. `python3 tools/sample_db.py FOLDER` builds elsewhere.
+
+To look at the web view, set a throwaway password for this shell only and serve on port 8081:
+
+```bash
+export BOERSEN_WEB_PASSWORD_HASH="$(python3 -m boersen_agent.web hash-password)"   # type a throwaway password
+python3 -m boersen_agent.web serve --config data/sample/sample.toml --host 127.0.0.1 --port 8081
+```
+
+Then open `http://127.0.0.1:8081`. The market strip reads the price files for the last 14 days: a sample built
+more than 14 days ago shows dashes there, so build it again.
+
 ## Tests and tools
 
 The test sets, from the repo root (synthetic data, fake Claude client, no network):

@@ -178,11 +178,13 @@ def watch_item(w: dict, last: bool) -> str:
 
 
 def alloc_row(r: dict) -> str:
-    actual, target = float(r["actual"]), r.get("target")
-    right = f"{actual:.1f}%" + (f" · target {target:g}%" if target is not None else "")
+    # No share (nothing priced, #185): a dash and an empty bar; the target text and tick stay.
+    actual, target = r.get("actual"), r.get("target")
+    known = actual is not None
+    right = (f"{float(actual):.1f}%" if known else "–") + (f" · target {target:g}%" if target is not None else "")
     bar_colour = STOP_GREY if target is None else NAVY
-    fill = (f'<div style="width: {min(actual, 100):.1f}%; height: 10px; background: {bar_colour}; '
-            f'border-radius: 5px 0 0 5px"></div>' if actual > 0 else "")
+    fill = (f'<div style="width: {min(float(actual), 100):.1f}%; height: 10px; background: {bar_colour}; '
+            f'border-radius: 5px 0 0 5px"></div>' if known and actual > 0 else "")
     tick = (f'<div style="position: absolute; left: {target:g}%; top: -3px; width: 2px; height: 16px; '
             f'background: {INK}"></div>' if target is not None else "")
     return (f'<div style="display: flex; flex-direction: column; gap: 5px">'
@@ -403,7 +405,9 @@ def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total
     kpis = [
         {"label": _("Portfolio"), "value": f"{num(total, 0)} €" if total else "–",
          "sub": _("all positions priced") if port["total_eur"] is not None else _("incomplete"), "tone": "ink"},
-        {"label": _("Equity share"), "value": f"{num(port['equity_share'] or 0, 0)}%",
+        # None when nothing is priced (no share to show, #185); a priced portfolio of cash only is a real 0.
+        {"label": _("Equity share"),
+         "value": f"{num(port['equity_share'], 0)}%" if port["equity_share"] is not None else "–",
          "sub": _("stocks + known fund exposure"), "tone": "ink"},
         {"label": _("Market regime"), "value": regime.capitalize(), "sub": "Sicherheitssystem",
          "tone": "green" if safe == 1 else "red" if safe == -1 else "ink"},
@@ -459,15 +463,16 @@ def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total
     if not watch:
         watch = [{"title": _("No market news in this run"), "text": "", "next": ""}]
 
-    rows = [{"label": _("High risk"), "actual": port["strategy"]["actual_pct"].get("high_risk") or 0,
+    # A share is None only when nothing is priced (#185): shown as a dash, not as 0.
+    rows = [{"label": _("High risk"), "actual": port["strategy"]["actual_pct"].get("high_risk"),
              "target": targets.get("high_risk")},
-            {"label": _("Stocks"), "actual": port["strategy"]["actual_pct"].get("stocks") or 0,
+            {"label": _("Stocks"), "actual": port["strategy"]["actual_pct"].get("stocks"),
              "target": targets.get("stocks")},
-            {"label": _("Diversified (funds)"), "actual": port["strategy"]["actual_pct"].get("diversified") or 0,
+            {"label": _("Diversified (funds)"), "actual": port["strategy"]["actual_pct"].get("diversified"),
              "target": None},
-            {"label": _("Safe"), "actual": port["strategy"]["actual_pct"].get("safe") or 0,
+            {"label": _("Safe"), "actual": port["strategy"]["actual_pct"].get("safe"),
              "target": targets.get("safe")},
-            {"label": _("Unclassified"), "actual": port["strategy"].get("unclassified_pct") or 0, "target": None}]
+            {"label": _("Unclassified"), "actual": port["strategy"].get("unclassified_pct"), "target": None}]
     unknown = port.get("unknown_allocation", [])
     note = (_("Fund composition unavailable for: ") + ", ".join(nice_name(n) for n in unknown)) if unknown else ""
     iss = ctx.issue

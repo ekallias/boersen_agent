@@ -1313,6 +1313,64 @@ class UnknownStopDistance(unittest.TestCase):
         self.assertIn("Price charts", page.text)
 
 
+class UnpricedEquityShareTests(AgentFixture):
+    """#185: with nothing priced, or no holdings, the brief shows a dash for the equity share and the allocation
+    rows (no bar fill); a priced portfolio of cash only keeps its real zeros. Brief page and HTML e-mail."""
+
+    TILE = {"en": "Equity share", "de": "Aktienquote"}
+    BRIEF_ROW = r'<span style="color: [^"]*">([^<]*)</span></div><div style="position: relative'
+    EMAIL_ROW = r'<td align="right" style="font-size: 13px; color: [^"]*">([^<]*)</td></tr></table><div style="margin-top: 4px">'
+
+    def use_holdings(self, text):
+        p = self.cfg.data_dir / "holdings-185.csv"
+        p.write_text(text, encoding="utf-8")
+        import_csv(self.store, p, END, replace=True)
+
+    def build(self, language):
+        self.cfg.report_language = language
+        self.cfg.email_enabled, self.cfg.email_daily_format = True, "html"
+        try:
+            with mock.patch.object(agent_mod.mailer, "send_report"):
+                paths = self.run_agent(FakeAI())
+        finally:
+            i18n.set_lang("en")
+        stem = self.cfg.reports_dir / "2026-11-05_daily-brief"
+        return paths, stem.with_name(stem.name + ".html").read_text(encoding="utf-8"), \
+            stem.with_name(stem.name + "-email.html").read_text(encoding="utf-8")
+
+    def assert_shares(self, language, tile, rows):
+        paths, page, email = self.build(language)
+        self.assertEqual(paths[-1].name, "2026-11-05_daily-brief.pdf")
+        label = re.escape(self.TILE[language])
+        for name, html, row in (("brief", page, self.BRIEF_ROW), ("e-mail", email, self.EMAIL_ROW)):
+            with self.subTest(renderer=name, language=language):
+                self.assertEqual(re.findall(label + r'</div><div style="[^"]*">([^<]*)</div>', html), [tile])
+                self.assertEqual(re.findall(row, html), rows)
+
+    UNPRICED_ROWS = ["– · target 10%", "– · target 40%", "–", "– · target 50%", "–"]
+    CASH_ROWS = ["0.0% · target 10%", "0.0% · target 40%", "0.0%", "100.0% · target 50%", "0.0%"]
+
+    def test_unpriced_holding_and_no_cash_shows_a_dash_in_the_tile_and_the_rows(self):
+        self.use_holdings("isin,symbol,name,quantity,avg_price,currency,buy_date\n"
+                          "DE0000000001,NOPRICE,Unpriced AG,3,10,EUR,2026-01-16\n")
+        for language in ("en", "de"):
+            with self.subTest(language=language):
+                self.assert_shares(language, "–", self.UNPRICED_ROWS)
+
+    def test_no_holdings_shows_a_dash_in_the_tile_and_the_rows(self):
+        self.use_holdings("isin,symbol,name,quantity,avg_price,currency,buy_date\n")
+        for language in ("en", "de"):
+            with self.subTest(language=language):
+                self.assert_shares(language, "–", self.UNPRICED_ROWS)
+
+    def test_cash_only_keeps_the_real_zeros(self):
+        self.use_holdings("isin,symbol,name,quantity,avg_price,currency,buy_date\n"
+                          ",CASH,Cash,1000,1,EUR,\n")
+        for language in ("en", "de"):
+            with self.subTest(language=language):
+                self.assert_shares(language, "0%", self.CASH_ROWS)
+
+
 class MarketBackfillTests(AgentFixture):
     """The full-history backfill (#154) starts at Market.start even when prices are stored; the daily refresh
     stays forward-only (unchanged)."""

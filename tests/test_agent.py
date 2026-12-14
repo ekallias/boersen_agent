@@ -1347,28 +1347,30 @@ class UnpricedEquityShareTests(AgentFixture):
                 self.assertEqual(re.findall(label + r'</div><div style="[^"]*">([^<]*)</div>', html), [tile])
                 self.assertEqual(re.findall(row, html), rows)
 
-    UNPRICED_ROWS = ["– · target 10%", "– · target 40%", "–", "– · target 50%", "–"]
-    CASH_ROWS = ["0.0% · target 10%", "0.0% · target 40%", "0.0%", "100.0% · target 50%", "0.0%"]
+    UNPRICED_ROWS = {"en": ["– · target 10%", "– · target 40%", "–", "– · target 50%", "–"],
+                     "de": ["– · Ziel 10 %", "– · Ziel 40 %", "–", "– · Ziel 50 %", "–"]}
+    CASH_ROWS = {"en": ["0.0% · target 10%", "0.0% · target 40%", "0.0%", "100.0% · target 50%", "0.0%"],
+                 "de": ["0,0 % · Ziel 10 %", "0,0 % · Ziel 40 %", "0,0 %", "100,0 % · Ziel 50 %", "0,0 %"]}
 
     def test_unpriced_holding_and_no_cash_shows_a_dash_in_the_tile_and_the_rows(self):
         self.use_holdings("isin,symbol,name,quantity,avg_price,currency,buy_date\n"
                           "DE0000000001,NOPRICE,Unpriced AG,3,10,EUR,2026-01-16\n")
         for language in ("en", "de"):
             with self.subTest(language=language):
-                self.assert_shares(language, "–", self.UNPRICED_ROWS)
+                self.assert_shares(language, "–", self.UNPRICED_ROWS[language])
 
     def test_no_holdings_shows_a_dash_in_the_tile_and_the_rows(self):
         self.use_holdings("isin,symbol,name,quantity,avg_price,currency,buy_date\n")
         for language in ("en", "de"):
             with self.subTest(language=language):
-                self.assert_shares(language, "–", self.UNPRICED_ROWS)
+                self.assert_shares(language, "–", self.UNPRICED_ROWS[language])
 
     def test_cash_only_keeps_the_real_zeros(self):
         self.use_holdings("isin,symbol,name,quantity,avg_price,currency,buy_date\n"
                           ",CASH,Cash,1000,1,EUR,\n")
         for language in ("en", "de"):
             with self.subTest(language=language):
-                self.assert_shares(language, "0%", self.CASH_ROWS)
+                self.assert_shares(language, {"en": "0%", "de": "0 %"}[language], self.CASH_ROWS[language])
 
 
 class GermanBriefNumbers(AgentFixture):

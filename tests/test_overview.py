@@ -9,7 +9,7 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from boersen_agent import marketdata
+from boersen_agent import i18n, marketdata
 from boersen_agent.web import formats as f
 from boersen_agent.web import pages
 from tests import overview_support
@@ -20,6 +20,8 @@ class OverviewDataCase(unittest.TestCase):
     """A throwaway folder with no runs. Helpers write what a run stores; the client is made after the writes."""
 
     def setUp(self):
+        i18n.set_lang("en")
+        self.addCleanup(i18n.set_lang, "en")
         self.root = ws.make_root()
         self.addCleanup(ws.cleanup, self.root)
         # No network in Overview tests (#193 review). The market strip gets generated closes, and any HTTP call
@@ -328,6 +330,10 @@ class HistoryChartScaleTests(unittest.TestCase):
     from pages._history_svg, the x positions are the circles' cx values (one per known total)."""
 
     PLOT_W = pages._CHART_W - pages._CHART_L - pages._CHART_R
+
+    def setUp(self):
+        i18n.set_lang("en")
+        self.addCleanup(i18n.set_lang, "en")
 
     def _svg(self, rows):
         return str(pages._history_svg([{"date": d, "total_eur": v} for d, v in rows]))

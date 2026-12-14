@@ -15,7 +15,7 @@
 {% else %}
 <p class="muted">{{ _("No portfolio snapshot yet.") }}</p>
 {% endif %}
-{% for n in p.notes %}<p class="{{ 'incomplete' if n.startswith('Incomplete') else 'muted' }}">{{ n | dates_in_text }}</p>{% endfor %}
+{% for n in p.notes %}<p class="{{ 'incomplete' if n.startswith('Incomplete') else 'muted' }}">{{ n | note | dates_in_text }}</p>{% endfor %}
 
 {% set summ = p.summary %}
 {% set lw = summ.largest_weight %}
@@ -58,7 +58,7 @@
   <tbody>
   {% for r in p.rows %}
   <tr{% if r.action == "SELL" %} class="sell"{% endif %}>
-    <td class="c-security">{% if r.asset == "cash" %}{{ r.name }}{% else %}{{ name_link(r.key, r.name, linkable, prices.reason(r.name, r.isin or r.key)) }}{% endif %}<br><span class="muted">{{ r.asset | label }}{% if r.isin %} · {{ r.isin }}{% endif %}</span></td>
+    <td class="c-security">{% if r.asset == "cash" %}{{ r.name }}{% else %}{{ name_link(r.key, r.name, linkable, prices.reason(r.name, r.isin or r.key)) }}{% endif %}<br><span class="muted">{{ r.asset | asset_class }}{% if r.isin %} · {{ r.isin }}{% endif %}</span></td>
     <td class="num c-value">{{ r.value_eur | money }}</td>
     <td class="num c-weight" data-label="{{ _("Weight") }}">{% if r.weight_pct is not none %}<span class="weight-num">{{ r.weight_pct | pct }}</span> <progress class="weight-bar" max="100" value="{{ r.weight_pct }}">{{ r.weight_pct | pct }}</progress>{% else %}{{ r.weight_pct | pct }}{% endif %}</td>
     <td class="num c-pnl{% if r.pnl_pct is not none and r.pnl_pct > 0 %} up{% elif r.pnl_pct is not none and r.pnl_pct < 0 %} down{% endif %}">{{ r.pnl_pct | signed_pct }}</td>
@@ -125,6 +125,6 @@
   </tr>
   {% endfor %}
 </table></div>
-{% for n in whatif.notes %}<p class="muted">{{ n | dates_in_text }}</p>{% endfor %}
+{% for n in whatif.notes %}<p class="muted">{{ n | note | dates_in_text }}</p>{% endfor %}
 {% endif %}
 {% endblock %}

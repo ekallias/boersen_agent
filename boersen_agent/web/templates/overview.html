@@ -121,7 +121,7 @@
       <p><strong>{{ daily.headline }}</strong></p>
       {% if o.latest_run.rules_only %}<p class="muted">{{ _("AI analysis of {date}").format(date=daily.run_date | date_short) }}</p>{% endif %}
       <p>{{ daily.summary }}</p>
-      <p><span class="chip">{{ daily.market_view.stance | label }} · confidence {{ daily.market_view.confidence | number(0) }}</span></p>
+      <p><span class="chip">{{ daily.market_view.stance | label }} · {{ _("confidence") }} {{ daily.market_view.confidence | number(0) }}</span></p>
       <p><a href="/daily/{{ daily.run_date }}">{{ _("Read the full brief") }}</a></p>
     {% elif o.latest_run %}
       <p class="muted">{{ _("No AI analysis yet.") }}</p>

@@ -5,10 +5,14 @@ error messages. No browser: these read the rendered HTML through the test client
 import dataclasses
 import re
 import unittest
+from datetime import date
+from types import SimpleNamespace
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from boersen_agent import i18n
+from boersen_agent import i18n, marketdata
+from boersen_agent.web import formats, pages
 from boersen_agent.store import Store
 from boersen_agent.web import settings as web_settings
 from tests import web_support as ws
@@ -29,6 +33,29 @@ class LanguageWebBase(unittest.TestCase):
         ws.seed(self.root)
         self.app = ws.make_app(self.root)
         self.client = TestClient(self.app)
+        # No network in these tests (#191 review). The Overview's market strip gets generated closes, and any HTTP
+        # call made through marketdata or urllib fails the test instead of reaching a real provider.
+        self.http_calls: list = []
+        self.strip_symbols: list[str] = []
+
+        def refuse(*args, **kwargs):
+            self.http_calls.append((args, kwargs))
+            raise AssertionError("a web language test must not call the network")
+
+        def generated_closes(cfg):
+            def fetch(symbol: str):
+                self.strip_symbols.append(symbol)
+                return [("2026-11-09", 100.0), ("2026-11-10", 101.0)]
+            return fetch
+
+        for target, fake in (("boersen_agent.marketdata.http_get", refuse), ("urllib.request.urlopen", refuse),
+                             ("boersen_agent.web.market_strip.provider_closes", generated_closes)):
+            patcher = mock.patch(target, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(self.assertEqual, self.http_calls, [])
+        # Sign in only after the guard is in place: the login redirect renders the Overview, and that load fills
+        # the market strip. Before this order it reached the real provider (#191 round 2).
         self.client.post("/login", data={"password": ws.PASSWORD})
 
     def set_language(self, code: str) -> None:
@@ -179,6 +206,336 @@ class ApiStaysEnglishTests(LanguageWebBase):
         self.assertEqual(en_missing.json()["error"], de_missing.json()["error"])
         self.assertEqual(en_missing.json()["message"], de_missing.json()["message"])
         self.assertEqual(en_missing.json()["message"], "No daily run for that date.")
+
+
+
+# ---------------------------------------------------------------- whole pages in German (#191)
+AI_RUN = "2026-11-12"      # a daily run with AI analysis (risk off, every call and agreement)
+RULES_RUN = "2026-11-11"   # an earlier daily run with rules values only (no AI analysis)
+RULES_LATEST = "2026-11-13"  # the latest run, rules values only (for the rules-only page)
+SNAP_DATE = "2026-11-10"   # a snapshot older than the latest run, with holdings of every class
+LEFT_OVER_WORDS = ["Risk on", "Risk off", "Cautious", "Confirmed", "Questionable", "Contradicted", "Agrees",
+                   "Adds nuance", "Overrides", "Funds", "Fund", "Diversified", "Bond", "Stock", "Close", "10 W avg",
+                   "39 W avg", "Observation", "Positive votes", "rules only", "Confidence", "confidence", "Verdict",
+                   "Rules said", "Scope", "Latest run", "Snapshot", "Calls from", "Incomplete", "Not found",
+                   "No portfolio", "No ", " pts", "Issue ", "Newsletter issue", "Rules only"]
+
+
+def visible_text(html: str) -> str:
+    html = re.sub(r"<script.*?</script>|<style.*?</style>", " ", html, flags=re.S)
+    return re.sub(r"<[^>]+>", " ", html)
+
+
+def add_holdings_and_runs(root, ai_run: str = AI_RUN, rules_run: str = RULES_RUN) -> None:
+    """Generated data only: a snapshot with every asset class and an unpriced holding, an AI run in risk off
+    with every call and rule agreement, a rules-only run, and an issue run with all three verdicts."""
+    store = Store(root / "data" / "agent.db")
+    rows = [
+        {"key": "DE0000000001", "name": "Beispiel AG", "asset": "stock", "value_eur": 500.0, "quantity": 10,
+         "price": 50.0, "currency": "EUR", "isin": "DE0000000001"},
+        {"key": "LU0000000002", "name": "Testfonds", "asset": "fund", "value_eur": 300.0, "quantity": 3,
+         "price": 100.0, "currency": "EUR", "isin": "LU0000000002"},
+        {"key": "IE0000000003", "name": "Testanleihe", "asset": "bond", "value_eur": 200.0, "quantity": 2,
+         "price": 100.0, "currency": "EUR", "isin": "IE0000000003"},
+        {"key": "cash:eur", "name": "Cash EUR", "asset": "cash", "cash": True, "value_eur": 100.0, "quantity": 100,
+         "price": 1.0, "currency": "EUR"},
+        {"key": "DE0000000004", "name": "Ohne Kurs AG", "asset": "stock", "value_eur": None, "quantity": 2,
+         "price": None, "currency": "EUR", "isin": "DE0000000004"},
+    ]
+    store.save_snapshot(SNAP_DATE, 1100.0, {"rows": rows})
+    calls = [
+        {"key": "DE0000000001", "name": "Beispiel AG", "action": "SELL", "confidence": 70, "rationale": "Testgrund",
+         "rule_action": "REDUCE", "rule_agreement": "overrides", "override_reason": "Gewinn sichern"},
+        {"key": "LU0000000002", "name": "Testfonds", "action": "HOLD", "confidence": 55, "rationale": "Test",
+         "rule_action": "HOLD", "rule_agreement": "agrees", "override_reason": ""},
+        {"key": "IE0000000003", "name": "Testanleihe", "action": "REVIEW", "confidence": 45, "rationale": "Test",
+         "rule_action": "REVIEW", "rule_agreement": "adds_nuance", "override_reason": ""},
+        {"key": "DE0000000004", "name": "Ohne Kurs AG", "action": "ADD", "confidence": 40, "rationale": "Test",
+         "rule_action": "ADD", "rule_agreement": "agrees", "override_reason": ""},
+    ]
+    daily = {"headline": "Testlauf Risiko", "summary": "Synthetisch.",
+             "market_view": {"stance": "risk_off", "confidence": 35, "reasoning": "Test."},
+             "risks": ["Testrisiko"], "questions_for_user": ["Testfrage?"], "position_calls": calls}
+    store.save_analysis(ai_run, "daily", SimpleNamespace(model="test-model", data=daily, usage={}),
+                        f"{ai_run}T08:00:00+01:00")
+    store.save_suggestions(ai_run, "daily", [
+        {"key": c["key"], "name": c["name"], "action": c["rule_action"], "confidence": 50, "isin": None,
+         "symbol": None} for c in calls])
+    store.save_suggestions(rules_run, "daily", [
+        {"key": "DE0000000001", "name": "Beispiel AG", "action": "SELL", "confidence": 65, "isin": None,
+         "symbol": None},
+        {"key": "LU0000000002", "name": "Testfonds", "action": "WATCH", "confidence": 40, "isin": None,
+         "symbol": None}])
+    issue = {"headline": "Testausgabe", "summary": "Synthetisch.", "newsletter_summary": ["Punkt eins"],
+             "market_view": {"stance": "cautious", "confidence": 40, "reasoning": "Test."},
+             "position_calls": [{"key": "DE0000000001", "name": "Beispiel AG", "action": "SELL", "confidence": 60,
+                                 "rationale": "Test", "rule_action": "REDUCE", "rule_agreement": "agrees",
+                                 "override_reason": ""}],
+             "new_ideas": [], "newsletter_picks": [
+                 {"key": "name:testpick", "name": "Testpick", "action": "SELL", "confidence": 60,
+                  "rationale": "Testpick-Begründung", "verdict": "confirmed"},
+                 {"key": "name:norec", "name": "Ohneempfehlung", "action": "BUY", "confidence": 45,
+                  "rationale": "Ohne gespeicherte Empfehlung", "verdict": "questionable"},
+                 {"key": "name:contra", "name": "Gegenteil", "action": "REDUCE", "confidence": 50,
+                  "rationale": "Test", "verdict": "contradicted"}]}
+    items = [{"key": "name:testpick", "name": "Testpick", "action": "SELL", "confidence": 60, "isin": None,
+              "symbol": None, "newsletter_rec": "K"},
+             {"key": "name:norec", "name": "Ohneempfehlung", "action": "BUY", "confidence": 45, "isin": None,
+              "symbol": None},
+             {"key": "name:contra", "name": "Gegenteil", "action": "REDUCE", "confidence": 50, "isin": None,
+              "symbol": None, "newsletter_rec": "V"}]
+    store.save_issue_run(ws.ISSUE_RUN, f"issue:{ws.ISSUE_KEY}",
+                         SimpleNamespace(model="test-model", data=issue, usage={}),
+                         "2026-05-30T09:00:00+02:00", items)
+    store.close()
+
+
+class GermanWholePagesTests(LanguageWebBase):
+    """Every page in German with generated data: no English leftovers, and the German wording where it belongs."""
+
+    def setUp(self):
+        super().setUp()
+        add_holdings_and_runs(self.root)
+        self.set_language("de")
+
+    def german(self, path: str) -> str:
+        r = self.client.get(path)
+        self.assertLess(r.status_code, 500, path)
+        self.assertIn('<html lang="de"', r.text, path)
+        return visible_text(r.text)
+
+    def test_no_english_leftovers_on_any_page(self):
+        paths = ["/", "/daily/" + AI_RUN, "/daily/" + RULES_RUN, f"/issues/{ws.ISSUE_KEY}", "/positions",
+                 "/positions?asset=stock", "/positions?asset=fund", "/positions?asset=bond", "/positions?asset=cash",
+                 "/positions?stocks=60&bonds=30&cash=10", "/stocks", "/archive", "/settings", "/trades",
+                 "/securities/DE0000000001", "/securities/LU0000000002", "/securities/IE0000000003",
+                 "/securities/DE0000000004", "/daily/2000-01-01", "/issues/nope", "/securities/NOPE",
+                 "/stocks/NOPE"]
+        for path in paths:
+            text = self.german(path)
+            for word in LEFT_OVER_WORDS:
+                self.assertIsNone(re.search(r"(?<![\w-])" + re.escape(word), text), (path, word))
+
+    def test_market_view_and_confidence_german(self):
+        text = self.german("/")
+        self.assertIn("Defensiv · Konfidenz 35", text)
+        self.assertNotIn("Risk off", text)
+        daily = self.german("/daily/" + AI_RUN)
+        self.assertIn("Defensiv", daily)
+        self.assertIn("Konfidenz 35", daily)
+
+    def test_rule_signals_german_on_brief_and_issue(self):
+        daily = self.client.get("/daily/" + AI_RUN).text
+        text = visible_text(daily)
+        self.assertIn("REDUZIEREN", text)
+        self.assertNotIn("REDUCE", text)
+        self.assertIn("HALTEN", text)
+        self.assertIn("PRÜFEN", text)
+        self.assertIn("AUFSTOCKEN", text)
+        issue = visible_text(self.client.get(f"/issues/{ws.ISSUE_KEY}").text)
+        for word in ["Bestätigt", "Fraglich", "Widersprochen"]:
+            self.assertIn(word, issue)
+        self.assertIn("REDUZIEREN", issue)
+
+    def test_rule_agreements_german_on_security_page(self):
+        overrides = visible_text(self.client.get("/securities/DE0000000001").text)
+        self.assertIn("Überstimmt", overrides)
+        self.assertIn("(Stimmt zu)", visible_text(self.client.get("/securities/LU0000000002").text))
+        self.assertIn("Ergänzt", visible_text(self.client.get("/securities/IE0000000003").text))
+
+    def test_positions_asset_classes_filter_and_what_if_german(self):
+        text = self.german("/positions")
+        for word in ["Aktie", "Fonds", "Anleihe", "Cash", "Diversifiziert", "Fonds"]:
+            self.assertIn(word, text)
+        self.assertIn("Unvollständig: kein Kurs für Ohne Kurs AG.", text)
+        self.assertIn("Depotstand 10.11.2026; Empfehlungen aus dem Tagesbrief vom 12.11.2026.", text)
+        what_if = self.german("/positions?stocks=60&bonds=30&cash=10")
+        self.assertIn("Pkt.", what_if)
+        self.assertIn("Fonds", what_if)
+        self.assertIn("Fonds sind Teil der aktuellen Anteile", what_if)
+
+    def test_german_not_found_pages(self):
+        self.assertIn("Hier fehlt: Tagesbrief für dieses Datum.", self.german("/daily/2000-01-01"))
+        self.assertIn("Hier fehlt: Newsletter-Ausgabe.", self.german("/issues/nope"))
+        self.assertIn("Hier fehlt: Wertpapier.", self.german("/securities/NOPE"))
+        self.assertIn("Hier fehlt: Aktie in der neuesten Ausgabe.", self.german("/stocks/NOPE"))
+
+    def test_scope_and_history_german_on_security_page(self):
+        text = visible_text(self.client.get("/securities/DE0000000001").text)
+        self.assertIn("Tagesbrief", text)
+        self.assertNotIn("daily", text)
+
+    def test_english_pages_keep_their_wording(self):
+        self.set_language("en")
+        text = visible_text(self.client.get("/").text)
+        self.assertIn("Risk off · confidence 35", text)
+        pos = visible_text(self.client.get("/positions").text)
+        self.assertIn("Incomplete: no price for Ohne Kurs AG.", pos)
+        self.assertIn("Snapshot 10 Nov 2026; calls from the daily brief of 12 Nov 2026.", pos)
+        self.assertIn("Stock", pos)
+        self.assertIn("Fund", pos)
+        self.assertIn("pts", visible_text(self.client.get("/positions?stocks=60&bonds=30&cash=10").text))
+        sec = visible_text(self.client.get("/securities/DE0000000001").text)
+        self.assertIn("Overrides", sec)
+        self.assertIn("daily", sec)
+
+
+class GermanRulesOnlyLatestTests(LanguageWebBase):
+    """The latest daily run has no AI analysis: the rules-only line and the history label are German."""
+
+    def setUp(self):
+        super().setUp()
+        add_holdings_and_runs(self.root, ai_run=AI_RUN, rules_run=RULES_LATEST)
+        self.set_language("de")
+
+    def test_rules_only_line_and_history_german(self):
+        text = visible_text(self.client.get("/securities/DE0000000001").text)
+        expected = i18n.DE["rules only (no AI call in {date} {scope})"].format(date="13.11.2026", scope="Tagesbrief")
+        self.assertIn(expected, text)
+        self.assertIn("nur Regeln", text)
+        self.assertNotIn("rules only", text)
+        self.assertNotIn("daily", text)
+        self.assertIn(i18n.DE["Rules only today."], visible_text(self.client.get("/").text))
+
+
+class GermanNoSnapshotTests(unittest.TestCase):
+    def setUp(self):
+        self.root = ws.make_root()
+        self.addCleanup(ws.cleanup, self.root)
+        self.addCleanup(i18n.set_lang, "en")
+        self.app = ws.make_app(self.root)
+        self.client = TestClient(self.app)
+        self.client.post("/login", data={"password": ws.PASSWORD})
+        self.app.state.cfg = dataclasses.replace(self.app.state.cfg, report_language="de")
+
+    def test_no_snapshot_german(self):
+        text = visible_text(self.client.get("/positions").text)
+        self.assertIn(i18n.DE["No portfolio snapshot yet."], text)
+        self.assertNotIn("No portfolio snapshot", text)
+
+
+class GermanLeftoverUnitTests(unittest.TestCase):
+    def tearDown(self):
+        i18n.set_lang("en")
+
+    def test_stance_and_verdict_labels(self):
+        i18n.set_lang("de")
+        self.assertEqual(formats.label("risk_on"), "Offensiv")
+        self.assertEqual(formats.label("cautious"), "Vorsichtig")
+        self.assertEqual(formats.label("risk_off"), "Defensiv")
+        self.assertEqual(formats.label("neutral"), "Neutral")
+        self.assertEqual(formats.label("contradicted"), "Widersprochen")
+        self.assertEqual(formats.label("adds_nuance"), "Ergänzt")
+        self.assertEqual(formats.label("agrees"), "Stimmt zu")
+        self.assertEqual(formats.label("overrides"), "Überstimmt")
+
+    def test_asset_action_scope_and_notes(self):
+        i18n.set_lang("de")
+        self.assertEqual(formats.asset_class("stock"), "Aktie")
+        self.assertEqual(formats.asset_class("bond"), "Anleihe")
+        self.assertEqual(formats.action_word("REDUCE"), "REDUZIEREN")
+        self.assertEqual(formats.scope_label("issue:2026-22"), "Ausgabe 2026-22")
+        self.assertEqual(formats.scope_label("daily"), "Tagesbrief")
+        self.assertEqual(formats.signed_pts(20.0), "+20,0 Pkt.")
+        self.assertEqual(formats.note("Some note nobody listed."), "Some note nobody listed.")
+
+    def test_english_unchanged(self):
+        self.assertEqual(formats.label("risk_off"), "Risk off")
+        self.assertEqual(formats.asset_class("stock"), "Stock")
+        self.assertEqual(formats.action_word("REDUCE"), "REDUCE")
+        self.assertEqual(formats.scope_label("daily"), "daily")
+        self.assertEqual(formats.scope_label("issue:2026-22"), "issue:2026-22")
+        self.assertEqual(formats.signed_pts(20.0), "+20.0 pts")
+
+    def test_every_chart_word_has_a_german_text(self):
+        i18n.set_lang("de")
+        missing = [t for t, g in pages.js_strings().items() if g == t and t not in ("Chart unavailable.",)]
+        self.assertEqual(missing, [], "chart words without a German entry")
+
+
+class NoNetworkGuardTests(LanguageWebBase):
+    """The guard of LanguageWebBase (#191 review): the strip uses the generated closes and a real call is refused."""
+
+    def test_overview_strip_asks_the_generated_closes(self):
+        self.assertEqual(self.client.get("/").status_code, 200)
+        self.assertTrue(self.strip_symbols)  # the strip asked the generated closes, not a provider
+
+    def test_a_real_provider_call_is_refused(self):
+        with self.assertRaises(AssertionError):
+            marketdata.YahooProvider().history("^GSPC", date(2026, 1, 1))
+        self.assertEqual(len(self.http_calls), 1)
+        self.http_calls.clear()  # the refused call is the point of this test, not a leak
+
+
+class GermanEdgeCaseTests(LanguageWebBase):
+    """Gaps in the German whole-page checks (#191 review): a stock page that opens, a snapshot with no rows, the
+    issue scope label, and a missing rule value on the security page (German shows a dash, English stays as it was)."""
+
+    def setUp(self):
+        super().setUp()
+        add_holdings_and_runs(self.root)
+        self.set_language("de")
+
+    def add_snapshot(self, day: str, rows: list) -> None:
+        store = Store(self.root / "data" / "agent.db")
+        store.save_snapshot(day, 1000.0, {"rows": rows})
+        store.close()
+
+    def test_stock_page_opens_in_german(self):
+        entry = {"key": "rs-testpick", "name": "Testpick", "isin": None, "sector": None, "lists": ["700er-Liste"],
+                 "dispo": None, "rs": None}
+        with mock.patch("boersen_agent.web.stocks._entries", return_value=[entry]):
+            r = self.client.get("/stocks/rs-testpick")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('<html lang="de"', r.text)
+        text = visible_text(r.text)
+        self.assertIn("Testpick", text)
+        for word in LEFT_OVER_WORDS:
+            self.assertIsNone(re.search(r"(?<![\w-])" + re.escape(word), text), word)
+
+    def test_snapshot_with_no_rows_german_and_english(self):
+        self.add_snapshot("2026-11-14", [])
+        self.assertIn("Für diesen Depotstand sind keine Positionszeilen gespeichert.",
+                      visible_text(self.client.get("/positions").text))
+        self.set_language("en")
+        self.assertIn("This snapshot has no position rows stored.",
+                      visible_text(self.client.get("/positions").text))
+
+    def test_issue_scope_label_german_and_english(self):
+        text = visible_text(self.client.get("/securities/name%3Atestpick").text)
+        self.assertIn("Ausgabe 2026-22", text)
+        self.assertNotIn("issue:2026-22", text)
+        self.set_language("en")
+        self.assertIn("issue:2026-22", visible_text(self.client.get("/securities/name%3Atestpick").text))
+
+    def test_issue_scope_text_on_a_rules_only_run(self):
+        """Generated data: the newest run is a rules-only issue run, so its scope text shows on the security page."""
+        store = Store(self.root / "data" / "agent.db")
+        store.save_suggestions("2026-11-20", "issue:2026-22", [{"key": "name:testpick", "name": "Testpick",
+                                                                "action": "BUY", "confidence": 50, "isin": None,
+                                                                "symbol": None}])
+        store.close()
+        de = visible_text(self.client.get("/securities/name%3Atestpick").text)
+        self.assertIn(i18n.DE["rules only (no AI call in {date} {scope})"].format(date="20.11.2026",
+                                                                                  scope="Ausgabe 2026-22"), de)
+        self.set_language("en")
+        en = visible_text(self.client.get("/securities/name%3Atestpick").text)
+        self.assertIn("rules only (no AI call in 20 Nov 2026 issue:2026-22)", en)
+
+    def test_missing_rule_value_shows_a_dash_in_german_only(self):
+        store = Store(self.root / "data" / "agent.db")
+        store.save_suggestions("2026-11-13", "daily", [{"key": "DE0000000001", "name": "Beispiel AG", "action": None,
+                                                        "confidence": 50, "isin": None, "symbol": None}])
+        store.close()
+        de = self.client.get("/securities/DE0000000001").text
+        self.assertIn('Regeln sagten <span class="muted">–</span>', de)
+        self.assertRegex(de, r'data-label="Regeln sagten">\s*<span class="muted">–</span></td>')
+        self.set_language("en")
+        en = self.client.get("/securities/DE0000000001").text
+        self.assertNotIn('<p class="muted">Rules said', en)  # no card line, as before
+        self.assertIn('<td data-label="Rules said"></td>', en)  # the English history cell stays empty
+
+
 
 
 if __name__ == "__main__":

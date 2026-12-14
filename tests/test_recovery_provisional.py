@@ -233,5 +233,134 @@ class RecoveryDailyRun(AgentFixture):
         self.assertGreaterEqual(text.count("Back at or above 24.68"), 4)
 
 
+GERMAN_PILL = "↺ Wieder ab 24,68 (vorläufig) · Signal endet bei Wochenschluss ab 24,68"
+ENGLISH_PILL = "↺ Back at or above 24.68 (provisional) · signal ends on a weekly close at or above 24.68"
+LIVE_FLAG = {"recovery_provisional": True, "breach_level": 24.68, "stop_breach_confirmed": True}
+
+
+def _flagged(real, level=24.68):
+    """Wrap agent_mod.live_metrics so the BSP low reads as a provisional recovery at a fixed level. The generated
+    fixture breaks at a level that differs between runs (24.68 or 129.75), so the German text is pinned here."""
+    def wrapped(*args, **kwargs):
+        lv = real(*args, **kwargs)
+        if lv is not None and lv.stop_breach_confirmed:
+            return dataclasses.replace(lv, recovery_provisional=True, breach_level=level)
+        return lv
+    return wrapped
+
+
+class _FlaggedRun(AgentFixture):
+    """Daily runs on the generated fixture, with or without the provisional flag, in one report language."""
+
+    def run_daily(self, lang="en", ai=None, flagged=True):
+        self.cfg.email_enabled, self.cfg.email_daily_format, self.cfg.report_language = True, "html", lang
+        live = _flagged(agent_mod.live_metrics) if flagged else agent_mod.live_metrics
+        with mock.patch.object(agent_mod, "live_metrics", side_effect=live), \
+             mock.patch.object(agent_mod.mailer, "send_report"):
+            return self.run_agent(ai)
+
+    def read_report(self, name):
+        return (self.cfg.reports_dir / f"2026-11-05_{name}").read_text(encoding="utf-8")
+
+
+class RecoveryGermanBriefTests(_FlaggedRun):
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(i18n.set_lang, "en")
+
+    def test_german_brief_shows_the_pill_and_german_lang(self):
+        self.run_daily("de", FakeAI())
+        html = self.read_report("daily-brief.html")
+        self.assertIn('<html lang="de">', html)
+        self.assertIn(GERMAN_PILL, html)
+
+    def test_german_e_mail_shows_the_pill_in_a_row_without_flex_or_grid(self):
+        self.run_daily("de", FakeAI())
+        self.assertIn(GERMAN_PILL, self.read_report("daily-brief-email.html"))
+        i18n.set_lang("de")
+        card = {"action": "SELL", "confidence": "70", "name": "Testwerk", "sub": "", "text": "Regel",
+                "override": None, "above_stop_pct": 1.4, "stop_broken": True, "caption": "", "closes": None,
+                "stops": None, "recovery_text": brief.recovery_text(LIVE_FLAG)}
+        row = brief_email._action(card, brief._labels())
+        self.assertIn(GERMAN_PILL, row)
+        self.assertNotIn("display: flex", row)
+        self.assertNotIn("display: grid", row)
+
+    def test_german_row_without_the_flag_has_no_pill(self):
+        self.run_daily("de", FakeAI(), flagged=False)
+        html = self.read_report("daily-brief.html")
+        email = self.read_report("daily-brief-email.html")
+        self.assertIn('<html lang="de">', html)
+        for text in (html, email):
+            self.assertNotIn("↺", text)
+            self.assertNotIn("Wieder ab", text)
+
+    def test_english_run_after_a_german_run_is_english_again(self):
+        self.run_daily("de", FakeAI())
+        self.run_daily("en", FakeAI())
+        html = self.read_report("daily-brief.html")
+        self.assertIn('<html lang="en">', html)
+        self.assertIn(ENGLISH_PILL, html)
+        self.assertNotIn("Wieder ab", html)
+
+    def test_fixed_level_german_row_text_in_brief_and_e_mail_renderers(self):
+        captured = {}
+        real_daily = brief.daily_data
+
+        def capture(*args, **kwargs):
+            captured["data"] = real_daily(*args, **kwargs)
+            return captured["data"]
+
+        with mock.patch.object(brief, "daily_data", side_effect=capture), \
+             mock.patch.object(agent_mod.mailer, "send_report"):
+            self.run_daily("de", FakeAI(), flagged=False)
+        data = dict(captured["data"])
+        self.assertTrue(data["actions"], "the fixture has at least one action row")
+        i18n.set_lang("de")
+        data["lang"] = "de"
+        data["actions"] = [dict(data["actions"][0], recovery_text=brief.recovery_text(LIVE_FLAG))]
+        self.assertIn(GERMAN_PILL, brief.render(data))
+        self.assertIn(GERMAN_PILL, brief_email.render_email(data))
+
+
+class RecoveryRulesOnlyTests(_FlaggedRun):
+    """A run with no AI client (no key in the environment): the rules alone carry the pill and the SELL."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(i18n.set_lang, "en")
+
+    def run_rules_only(self, lang="en", flagged=True):
+        with mock.patch.dict("os.environ", {}, clear=True):
+            self.run_daily(lang, ai=None, flagged=flagged)
+
+    def test_rules_only_run_shows_the_pill_in_the_html_card_and_the_e_mail(self):
+        self.run_rules_only()
+        self.assertIn(ENGLISH_PILL, self.read_report("daily-brief.html"))
+        self.assertIn(ENGLISH_PILL, self.read_report("daily-brief-email.html"))
+        cards = {it["key"]: it["data"] for it in self.store.chart_inputs("2026-11-05", "daily")
+                 if it["kind"] == "brief_action"}
+        bsp = cards["US0000000009"]
+        self.assertEqual(bsp["action"], "SELL")
+        self.assertEqual(bsp["recovery_text"], ENGLISH_PILL)
+
+    def test_rules_only_run_has_no_ai_text(self):
+        self.run_rules_only()
+        for name in ("daily-brief.html", "daily-brief-email.html"):
+            text = self.read_report(name)
+            self.assertNotIn("Test headline", text)
+            self.assertNotIn("test rationale", text)
+
+    def test_rules_only_run_without_the_flag_has_no_pill(self):
+        self.run_rules_only(flagged=False)
+        for name in ("daily-brief.html", "daily-brief-email.html"):
+            self.assertNotIn("↺", self.read_report(name))
+
+    def test_german_rules_only_run_shows_the_german_pill(self):
+        self.run_rules_only("de")
+        self.assertIn(GERMAN_PILL, self.read_report("daily-brief.html"))
+        self.assertIn(GERMAN_PILL, self.read_report("daily-brief-email.html"))
+
+
 if __name__ == "__main__":
     unittest.main()

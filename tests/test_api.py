@@ -237,6 +237,78 @@ class ReportFileTests(ApiTestCase):
             self.assertNotIn("content-security-policy", r.headers, name)
 
 
+class ReportPathTests(ApiTestCase):
+    """#233: the served copy of an .html or .md report names no server folder and has no file: picture. The file on
+    disk and the PDF are not changed. Generated data only."""
+
+    def write(self, name: str, text: str) -> Path:
+        path = self.root / "reports" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_html_report_hides_folders_and_file_pictures_and_keeps_the_rest(self):
+        reports, data = self.root / "reports", self.root / "data"
+        name = f"{ws.DAILY_DATE}_daily-brief.html"
+        text = ("<!doctype html><html><body><h2>Newsletter</h2>"
+                f"<div class='figure'><img src='{(reports / '.charts' / 'a.png').as_uri()}'></div>"
+                "<img src=\"data:image/png;base64,iVBORw0KGgo=\">"
+                "<svg viewBox='0 0 10 10'><rect width='5' height='5'/></svg>"
+                f"<ul><li>chart allocation failed: [Errno 2] No such file: "
+                f"'{reports / '.charts' / 'allocation.png'}'</li>"
+                f"<li>orders file {data / 'orders.csv'} not read</li>"
+                f"<li>program file {Path.cwd() / 'tools' / 'run_tests.py'} not used</li></ul></body></html>")
+        path = self.write(name, text)
+        self.login()
+        r = self.client.get(f"/api/reports/{name}")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertNotIn("file://", r.text)  # no file: address (the chart note says "No such file:" in plain text)
+        self.assertIsNone(re.search(r"<img[^>]*file:", r.text))
+        self.assertIn("<div class='figure'></div>", r.text)  # the page around the removed picture is kept
+        self.assertIn('<img src="data:image/png;base64,iVBORw0KGgo=">', r.text)
+        self.assertIn("<svg viewBox='0 0 10 10'>", r.text)
+        self.assertIn(".charts/allocation.png", r.text)
+        self.assertIn("orders.csv", r.text)
+        self.assertIn("tools/run_tests.py", r.text)
+        for folder in (reports, data, Path.cwd()):
+            self.assertNotIn(str(folder), r.text)
+        self.assertEqual(path.read_text(encoding="utf-8"), text, "the file on disk must not change")
+
+    def test_markdown_report_hides_folders_and_keeps_the_text(self):
+        reports, data = self.root / "reports", self.root / "data"
+        name = f"{ws.DAILY_DATE}_daily-brief.md"
+        text = (f"# Brief\n\n- chart failed: {reports / '.charts' / 'a.png'} missing\n"
+                f"- data folder {data}\n")
+        path = self.write(name, text)
+        self.login()
+        r = self.client.get(f"/api/reports/{name}")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.text, "# Brief\n\n- chart failed: .charts/a.png missing\n- data folder .\n")
+        self.assertNotIn(str(self.root), r.text)
+        self.assertEqual(path.read_text(encoding="utf-8"), text, "the file on disk must not change")
+
+    def test_report_without_server_paths_is_served_unchanged(self):
+        html_text = ("<!doctype html><html><body><p>Plain</p>"
+                     "<img src='data:image/png;base64,AA=='></body></html>")
+        md_text = "# Plain\n\n- nothing to hide\n"
+        html_name, md_name = f"{ws.DAILY_DATE}_daily-brief.html", f"{ws.DAILY_DATE}_daily-brief.md"
+        self.write(html_name, html_text)
+        self.write(md_name, md_text)
+        self.login()
+        r = self.client.get(f"/api/reports/{html_name}")
+        self.assertEqual(r.text, html_text)
+        r = self.client.get(f"/api/reports/{md_name}")
+        self.assertEqual(r.text, md_text)
+        self.assertNotIn("content-disposition", r.headers)
+
+    def test_pdf_is_served_byte_for_byte(self):
+        ws.write_reports(self.root)
+        name = f"{ws.DAILY_DATE}_daily-brief.pdf"
+        self.login()
+        r = self.client.get(f"/api/reports/{name}")
+        self.assertEqual(r.content, (self.root / "reports" / name).read_bytes())
+
+
 class IssueNewsletterRecTests(ApiTestCase):
     """The issue's newsletter recommendation (stored K/H/V) next to the AI call (issue #44)."""
 

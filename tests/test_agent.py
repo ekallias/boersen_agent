@@ -1163,6 +1163,31 @@ class NewsletterColumnTests(AgentFixture):
                                  nice_name("Beispiel Corp"): _newsletter_cell("VERKAUFEN", "V")})
 
 
+class NewsletterReportPathTests(AgentFixture):
+    """#233 on generated data: a new newsletter report has no file: picture and no img tag. A failed chart names its
+    file in the report, and the web view serves that text without the server's folder."""
+
+    def test_new_newsletter_report_has_no_file_address_and_no_img_tag(self):
+        self.run_agent(FakeAI())
+        page = (self.cfg.reports_dir / "2026-22_newsletter-report.html").read_text(encoding="utf-8")
+        self.assertIsNone(re.search(r"(?<![A-Za-z])file:", page))
+        self.assertNotIn("<img", page)
+
+    def test_chart_error_names_the_file_but_the_web_view_hides_the_folder(self):
+        missing = self.cfg.reports_dir / ".charts" / "allocation_missing.png"
+        with mock.patch.object(agent_mod.charts, "allocation", side_effect=FileNotFoundError(str(missing))):
+            self.run_agent(FakeAI())
+        disk = (self.cfg.reports_dir / "2026-22_newsletter-report.html").read_text(encoding="utf-8")
+        self.assertIn(str(missing), disk)  # the file on disk is not rewritten
+        client = TestClient(ws.make_app(Path(self.tmp.name)))
+        self.assertEqual(client.post("/api/login", json={"password": ws.PASSWORD}).status_code, 200)
+        r = client.get("/api/reports/2026-22_newsletter-report.html")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIn("allocation_missing.png", r.text)
+        self.assertNotIn(str(self.cfg.reports_dir), r.text)
+        self.assertNotIn(str(self.cfg.data_dir), r.text)
+
+
 class WebSettingsOverride(unittest.TestCase):
     """#68 end to end on generated data: the web settings file changes the next run, and only the next run."""
 

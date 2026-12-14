@@ -1,8 +1,11 @@
+import contextlib
+import io
 import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
 
+from boersen_agent import cli, config
 from boersen_agent.portfolio import holdings, import_csv, record_trade
 from boersen_agent.store import Store
 
@@ -303,6 +306,15 @@ class NumberRuleTests(unittest.TestCase):
                     self.assertIn(field, msg)
                     self.assertIn(repr(text), msg)
                     self.assertIn("Write", msg)
+        # the hint is built from the refused value (#221)
+        with self.assertRaises(ValueError) as ctx:
+            self.load(self.generic(qty="12.345"))
+        self.assertIn("12345", str(ctx.exception))
+        self.assertIn("12.3450", str(ctx.exception))
+        with self.assertRaises(ValueError) as ctx:
+            self.load(self.generic(qty="1,200"))
+        self.assertIn("1200", str(ctx.exception))
+        self.assertIn("1,2000", str(ctx.exception))
 
     def test_generic_reads_unambiguous_numbers(self):
         cases = {"1200": 1200, "12.5": 12.5, "12,5": 12.5, "41.50": 41.5, "0.500": 0.5,
@@ -326,3 +338,141 @@ class NumberRuleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.load(self.broker(price="12.5"), replace=False)
         self.assertEqual(self.store.transactions(), [])
+
+
+GOOD_GENERIC = ("isin,symbol,name,quantity,avg_price,currency,buy_date\n"
+                "CH0000000017,TW.SW,Testwerk,10,50,CHF,2025-12-05\n"
+                ",BSP,Beispiel Corp,5,100,USD,2026-01-16\n"
+                ",CASH,Cash,1000,1,EUR,\n")
+
+
+class RowLengthTests(unittest.TestCase):
+    """Row length and value shape (#221). Generated CSV files and a temporary database only."""
+    GENERIC_HEAD = "isin,symbol,name,quantity,avg_price,currency,buy_date\n"
+    BROKER_HEAD = "Bezeichnung;WKN;ISIN;Währung;Einstandskurs;Bestand\n"
+    BROKER_GOOD = "BEISPIEL AG;123456;DE0000000001;EUR;120,54321;40\n"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.tmp.name) / "a.db")
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def load(self, text, replace=True):
+        p = Path(self.tmp.name) / "in.csv"
+        p.write_text(text, encoding="utf-8")
+        return import_csv(self.store, p, date(2026, 11, 5), replace)
+
+    def assertRefused(self, text, *parts, replace=True):
+        with self.assertRaises(ValueError) as ctx:
+            self.load(text, replace)
+        for part in parts:
+            self.assertIn(part, str(ctx.exception))
+        return str(ctx.exception)
+
+    def test_short_row_is_refused(self):
+        text = self.GENERIC_HEAD + "DE0000000002,,Test AG 2,10,50,EUR\n"
+        self.assertRefused(text, "line 2", "expected 7", "found 6", "Put a field that contains a comma in quotes")
+        self.assertEqual(self.store.transactions(), [])
+        text = self.GENERIC_HEAD + GOOD_GENERIC.split("\n", 1)[1] + "DE0000000002,,Test AG 2,10,50,EUR\n"
+        self.assertRefused(text, "line 5", "expected 7", "found 6")
+        self.assertEqual(self.store.transactions(), [])
+
+    def test_short_broker_row_is_refused_with_semicolon_hint(self):
+        text = self.BROKER_HEAD + self.BROKER_GOOD + "TEST WORLD;A1B2C3;IE0000000002;EUR;88,12345\n"
+        msg = self.assertRefused(text, "line 3", "expected 6", "found 5", "semicolon in quotes")
+        self.assertNotIn("comma in quotes", msg)
+        self.assertEqual(self.store.transactions(), [])
+
+    def test_short_row_with_optional_columns_missing_is_refused(self):
+        text = self.GENERIC_HEAD + "DE0000000002,,Test AG 2,10,50\n"
+        self.assertRefused(text, "line 2", "expected 7", "found 5")
+        self.assertEqual(self.store.transactions(), [])
+
+    def test_long_row_from_unquoted_comma_is_refused_not_a_traceback(self):
+        text = self.GENERIC_HEAD + "DE0000000002,,Test AG, Inc,10,50,EUR,2026-01-02\n"
+        with self.assertRaises(ValueError) as ctx:  # AttributeError or any other error fails here
+            self.load(text)
+        self.assertIn("line 2", str(ctx.exception))
+        self.assertIn("expected 7", str(ctx.exception))
+        self.assertIn("found 8", str(ctx.exception))
+        self.assertEqual(self.store.transactions(), [])
+
+    def test_quoted_comma_and_blank_lines_are_fine(self):
+        text = (self.GENERIC_HEAD + 'DE0000000002,,"Test AG, Inc",10,50,EUR,2026-01-02\n\n   \n'
+                + "CH0000000017,TW.SW,Testwerk,10,50,CHF,2025-12-05\n")
+        self.assertEqual(self.load(text), 2)
+        names = {t["name"] for t in self.store.transactions()}
+        self.assertEqual(names, {"Test AG, Inc", "Testwerk"})
+
+    def test_rejected_row_length_keeps_existing_transactions(self):
+        self.load(GOOD_GENERIC)
+        before = self.store.transactions()
+        self.assertEqual(len(before), 3)
+        self.assertRefused(self.GENERIC_HEAD + "DE0000000002,,Test AG 2,10,50\n", "found 5")
+        self.assertEqual(self.store.transactions(), before)
+
+    def test_files_with_full_rows_import_as_before(self):
+        self.assertEqual(self.load(GOOD_GENERIC), 3)
+        by_name = {t["name"]: t for t in self.store.transactions()}
+        self.assertEqual(by_name["Testwerk"]["currency"], "CHF")
+        self.assertEqual(by_name["Testwerk"]["date"], "2025-12-05")
+        self.assertEqual(by_name["Testwerk"]["quantity"], 10)
+        self.assertEqual(by_name["Beispiel Corp"]["currency"], "USD")
+        self.assertEqual(by_name["Beispiel Corp"]["date"], "2026-01-16")
+        self.assertEqual(by_name["Cash"]["date"], "2026-11-05")  # blank buy_date: today, with the note
+        self.assertIn("buy date unknown", by_name["Cash"]["note"])
+
+    def test_shifted_row_with_equal_count_is_refused(self):
+        cases = [
+            # an unquoted comma in the name shifts the rest; the seven fields still match the header
+            ("DE0000000002,,Test AG, Inc,10,50,2026-01-02", "currency", "'50'"),
+            ("DE0000000002,,Test AG,10,50,Test AG Inc,2026-01-02", "currency", "'Test AG Inc'"),
+            ("DE0000000002,,Test AG,10,50,EUR,text", "buy_date", "'text'"),
+            ("DE00000001,,Test AG,10,50,EUR,2026-01-02", "isin", "'DE00000001'"),
+        ]
+        for row, field, value in cases:
+            with self.subTest(field=field, row=row):
+                text = self.GENERIC_HEAD + row + "\n"
+                msg = self.assertRefused(text, "line 2", field, value, "unquoted comma")
+                self.assertTrue(msg.startswith("line 2: "))
+                self.assertEqual(self.store.transactions(), [])
+
+    def test_blank_optional_cells_stay_allowed(self):
+        text = self.GENERIC_HEAD + ",BSP,Beispiel Corp,5,100,,\n"
+        self.assertEqual(self.load(text), 1)
+        t = self.store.transactions()[0]
+        self.assertEqual(t["currency"], "EUR")
+        self.assertEqual(t["date"], "2026-11-05")
+
+    def test_import_command_exit_status(self):
+        root = Path(self.tmp.name)
+        (root / "data").mkdir()
+        (root / "reports").mkdir()
+        toml = root / "config.toml"
+        toml.write_text(f'[paths]\ndata_dir = "{root / "data"}"\nreports_dir = "{root / "reports"}"\n'
+                        '[market]\nprovider = "csv"\nhistory_years = 3\n[ai]\nmode = "handoff"\n', encoding="utf-8")
+        db = config.load(str(toml)).db_path
+        bad = root / "bad.csv"
+        bad.write_text(GOOD_GENERIC + "DE0000000002,,Test AG 2,10,50\n", encoding="utf-8")
+        good = root / "good.csv"
+        good.write_text(GOOD_GENERIC, encoding="utf-8")
+
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--config", str(toml), "portfolio", "import", str(bad)])
+        self.assertEqual(code, 1)
+        self.assertTrue(err.getvalue().startswith("error: line 5: expected 7 columns, found 5"), err.getvalue())
+        self.assertEqual(out.getvalue(), "")
+        store = Store(db)
+        self.assertEqual(store.transactions(), [])
+        store.close()
+
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--config", str(toml), "portfolio", "import", str(good)])
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertEqual(out.getvalue().strip(), "imported 3 rows")
+        self.assertEqual(err.getvalue(), "")

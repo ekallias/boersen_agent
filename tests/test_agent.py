@@ -15,10 +15,11 @@ import weasyprint.urls as weasy_urls
 from fastapi.testclient import TestClient
 
 from boersen_agent import agent as agent_mod
-from boersen_agent import chart_data, cli, config, marketdata
+from boersen_agent import chart_data, cli, config, i18n, marketdata, weekly
 from boersen_agent.agent import Agent
 from boersen_agent.analyst import Analysis
 from boersen_agent.marketdata import CSVProvider, Market, Match
+from boersen_agent.names import nice_name
 from boersen_agent.newsletter import Issue
 from boersen_agent.portfolio import import_csv
 from boersen_agent.rebuild import CachedMarket, rebuild_issue_charts
@@ -1088,6 +1089,78 @@ class GermanReports(AgentFixture):
         self.assertIn("**Test headline**", md)
         self.assertIn("test rationale for Testwerk", md)
         self.assertIn("German (Deutsch)", ai.requests[0]["system"][0]["text"])
+
+
+TESTWERK_ISIN, BEISPIEL_ISIN = "CH0000000017", "US0000000009"  # the two holdings of the AgentFixture portfolio
+
+
+def _issue_marking(marks: dict) -> Issue:
+    """issue() with the Dispo mark of some rows changed: marks maps an ISIN to "K", "H" or "V"; None takes the row off
+    the list (#183)."""
+    base = issue()
+    base.dispo = [dict(row, rec=marks[row["isin"]]) if marks.get(row["isin"]) else row
+                  for row in base.dispo if marks.get(row["isin"], row["rec"]) is not None]
+    return base
+
+
+def _newsletter_cell(word: str, code: str) -> str:
+    """The "Newsletter" cell as the report writes it: the word in the colour of REC_TAG for the mark."""
+    return f"<span style='color:{weekly.REC_TAG[code][1]};font-weight:600'>{word}</span>"
+
+
+def _portfolio_newsletter_cells(page: str) -> dict:
+    """Security name -> "Newsletter" cell (HTML) of "Your portfolio against this issue" in an issue report (#183)."""
+    heading = f"<h2[^>]*>(?:{re.escape(i18n.DE['Your portfolio against this issue'])}|" \
+              f"{re.escape('Your portfolio against this issue')})</h2>"
+    m = re.search(heading + r"(.*?)(?=<h2|\Z)", page, re.S)
+    if not m:
+        raise AssertionError("the issue report has no portfolio table")
+    cells = {}
+    for row in re.findall(r"<tr>(.*?)</tr>", m.group(1), re.S):
+        tds = re.findall(r"<td>(.*?)</td>", row, re.S)
+        if len(tds) == 5:  # Security, AI call, Rules, Newsletter, Rationale
+            cells[re.sub(r"<[^>]+>", "", tds[0])] = tds[3]
+    return cells
+
+
+class NewsletterColumnTests(AgentFixture):
+    """#183: the "Newsletter" column of "Your portfolio against this issue" shows the holding's K / H / V mark from the
+    issue's Dispo list, in the word and colour of "Newsletter recommendations, checked". A holding that is not on the
+    list keeps a dash. Generated data only."""
+
+    def report(self, issue_obj, ai=None, language="en") -> str:
+        """Runs the agent on issue_obj and returns the HTML of the issue report."""
+        self.cfg.report_language = language
+        try:
+            with mock.patch.dict(marketdata.RATE_SOURCES, rates()), \
+                 mock.patch.object(agent_mod, "parse_pdf", return_value=issue_obj):
+                paths = Agent(self.cfg, self.store, self.market, self.pl, datetime(2026, 11, 5, 18, 0),
+                              ai_client=ai).run()
+        finally:
+            i18n.set_lang("en")
+        return paths[0].with_suffix(".html").read_text()
+
+    def test_rules_only_run_shows_buy_for_k_and_hold_for_h(self):
+        cells = _portfolio_newsletter_cells(self.report(_issue_marking({})))
+        self.assertEqual(cells, {nice_name("Testwerk"): _newsletter_cell("BUY", "K"),
+                                 nice_name("Beispiel Corp"): _newsletter_cell("HOLD", "H")})
+
+    def test_v_mark_shows_sell_next_to_the_ai_call_of_the_same_row(self):
+        page = self.report(_issue_marking({BEISPIEL_ISIN: "V"}), ai=FakeAI())
+        cells = _portfolio_newsletter_cells(page)
+        self.assertEqual(cells, {nice_name("Testwerk"): _newsletter_cell("BUY", "K"),
+                                 nice_name("Beispiel Corp"): _newsletter_cell("SELL", "V")})
+
+    def test_holding_not_on_the_list_keeps_a_dash_with_ai(self):
+        cells = _portfolio_newsletter_cells(self.report(_issue_marking({BEISPIEL_ISIN: None}), ai=FakeAI()))
+        self.assertEqual(cells, {nice_name("Testwerk"): _newsletter_cell("BUY", "K"),
+                                 nice_name("Beispiel Corp"): "–"})
+
+    def test_german_rules_only_run_shows_kaufen_and_verkaufen(self):
+        page = self.report(_issue_marking({BEISPIEL_ISIN: "V"}), language="de")
+        cells = _portfolio_newsletter_cells(page)
+        self.assertEqual(cells, {nice_name("Testwerk"): _newsletter_cell("KAUFEN", "K"),
+                                 nice_name("Beispiel Corp"): _newsletter_cell("VERKAUFEN", "V")})
 
 
 class WebSettingsOverride(unittest.TestCase):

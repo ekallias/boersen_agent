@@ -158,7 +158,10 @@ def render_issue(ctx, analysis, ai_error, now, changes: list[str], figs: dict, n
             why = f"<span class='warnline'>⚠ {esc(_('overrides the 9-month-low sell rule:'))}</span> {esc(c.get('override_reason') or '')}<br>" + why
         elif c and c.get("overrides_stated_rule"):
             why = f"<span class='warnline'>⚠ {esc(_('differs from the rule:'))}</span> {esc(c.get('override_reason') or '')}<br>" + why
-        rows.append([f"<b>{esc(nice_name(s.name))}</b>", ai, _tag(s.action, s.confidence), "–", why])
+        # the issue's own mark (K / H / V) in the same word and colour as the "Newsletter recommendations" table
+        rec_code, rc = REC_TAG.get(s.newsletter_rec, (None, MUTED))
+        rec = f"<span style='color:{rc};font-weight:600'>{esc(action(rec_code))}</span>" if rec_code else "–"
+        rows.append([f"<b>{esc(nice_name(s.name))}</b>", ai, _tag(s.action, s.confidence), rec, why])
     portfolio_block = _h2(_("Your portfolio against this issue")) + (
         _table([_("Security"), _("AI call"), _("Rules"), _("Newsletter"), _("Rationale")], rows, [22, 14, 14, 12, 38])
         if rows else f"<p class='body'>{esc(_('No portfolio imported yet.'))}</p>")

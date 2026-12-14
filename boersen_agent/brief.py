@@ -26,6 +26,20 @@ RECOVERY_BG, RECOVERY_FG = "#DCEBE2", "#14502F"  # the green "back at the level"
 NAVY, RED, AMBER, GREEN = "#1F3A5F", "#B3261E", "#B97A00", "#1E6B4A"
 STOP_GREY = "#8A8F98"
 PAGE_W, PAGE_H = 1000, 2025
+PAD_X = 56
+BODY_W = PAGE_W - 2 * PAD_X  # the width inside the page's side padding
+
+
+def fixed_cols(first: float, second: float, gap: float) -> str:
+    """Two columns of the widths that `minmax(0, <first>fr) minmax(0, <second>fr)` gives with this gap, written as
+    fixed lengths (#216): WeasyPrint lays out rows of flexible columns taller than their tallest column."""
+    room = BODY_W - gap
+    return f"{room * first / (first + second):.2f}px {room * second / (first + second):.2f}px"
+
+
+SUMMARY_COLS = fixed_cols(1.35, 1, 40)
+WATCH_COLS = fixed_cols(1.55, 1, 40)
+ACTION_MID = BODY_W - 120 - 230 - 2 * 24  # the action row's middle column
 
 SERIF = "'Fraunces', Georgia, serif"
 SANS = "'Inter', system-ui, sans-serif"
@@ -158,7 +172,7 @@ def action_row(a: dict, labels: dict) -> str:
     else:
         spark = f'<div style="font-size: 12px; color: {MUTED}">{esc(labels["no_history"])}</div>'
     return (
-        f'<div style="display: grid; grid-template-columns: 120px minmax(0, 1fr) 230px; gap: 24px; '
+        f'<div style="display: grid; grid-template-columns: 120px {ACTION_MID:g}px 230px; gap: 24px; break-inside: avoid; '
         f'padding: 16px 0; border-bottom: 1px solid {RULE}; align-items: start">'
         f'<div style="display: flex; flex-direction: column; gap: 6px">'
         f'<div style="display: inline-flex; align-self: flex-start; padding: 4px 12px; background: {badge_bg}; '
@@ -259,7 +273,7 @@ html, body {{ margin: 0; background: {PAPER}; -webkit-print-color-adjust: exact;
 </style>
 </head>
 <body>
-<div style="width: {PAGE_W}px; height: {PAGE_H}px; box-sizing: border-box; padding: 48px 56px 40px; background: {PAPER}; color: {INK}; font-family: {SANS}; font-size: 14px; line-height: 1.45; display: flex; flex-direction: column; gap: 26px; font-variant-numeric: tabular-nums">
+<div style="width: {PAGE_W}px; min-height: {PAGE_H}px; box-sizing: border-box; padding: 48px 56px 40px; background: {PAPER}; color: {INK}; font-family: {SANS}; font-size: 14px; line-height: 1.45; display: flex; flex-direction: column; gap: 26px; font-variant-numeric: tabular-nums">
 
 <div style="display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 12px; border-bottom: 2px solid {INK}">
 <div style="display: flex; flex-direction: column; gap: 6px">
@@ -277,7 +291,7 @@ html, body {{ margin: 0; background: {PAPER}; -webkit-print-color-adjust: exact;
 
 <div style="display: grid; grid-template-columns: repeat({len(d["kpis"])}, minmax(0, 1fr)); border-bottom: 1px solid {RULE}; padding-bottom: 14px">{kpis}</div>
 
-<div style="display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 40px; align-items: start">
+<div style="display: grid; grid-template-columns: {SUMMARY_COLS}; gap: 40px; align-items: start">
 <div style="display: flex; flex-direction: column; gap: 8px">
 {h2(d["summary"]["title"])}
 <p style="margin: 0; font-size: 14.5px; color: {BODY}">{esc(d["summary"]["text"])}</p>
@@ -293,7 +307,7 @@ html, body {{ margin: 0; background: {PAPER}; -webkit-print-color-adjust: exact;
 {rows}
 </div>
 
-<div style="display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 40px; align-items: start">
+<div style="display: grid; grid-template-columns: {WATCH_COLS}; gap: 40px; align-items: start">
 <div style="display: flex; flex-direction: column">
 {h2(labels["watch"], "; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 2px solid " + INK)}
 {watch}
@@ -309,7 +323,9 @@ html, body {{ margin: 0; background: {PAPER}; -webkit-print-color-adjust: exact;
 </div>
 </div>
 
-<div style="margin-top: auto; padding-top: 14px; border-top: 1px solid {RULE}; font-size: 11px; line-height: 1.5; color: {MUTED}">{esc(d["footer"])}</div>
+<div style="flex: 1 1 auto; display: flex; flex-direction: column; justify-content: flex-end">
+<div style="padding-top: 14px; border-top: 1px solid {RULE}; font-size: 11px; line-height: 1.5; color: {MUTED}">{esc(d["footer"])}</div>
+</div>
 
 </div>
 </body>

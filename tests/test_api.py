@@ -439,21 +439,24 @@ class ServedTextRulesTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(served_text(text, folders), expected)
 
-    def test_marker_characters_in_the_text_are_served_unchanged(self):
+    def test_text_that_holds_the_marker_characters_is_served_without_an_error(self):
         """#238 review (N3): a report with the private-use marker characters is served; its folder is still hidden."""
-        self.assertEqual(served_text(" /app/x", [Path("/app")]), " x")
+        self.assertEqual(served_text("0 /app/x", [Path("/app")]), "0 x")
 
     def test_addresses_stay_when_the_text_holds_marker_characters(self):
-        """#241: one of U+E000 or U+E001 in the text does not switch off the protection of web and data: addresses."""
+        """#241: U+E000, U+E001, both, or "U+E000 0 U+E001" in the text does not switch off the protection of web and data: addresses; a plain server path next to them is still hidden."""
         folders = [Path("/app")]
         cases = {
-            " https://example.com/go?next=/app/x": " https://example.com/go?next=/app/x",
-            " data:,/app/x": " data:,/app/x",
-            " data:image/png;base64,AAAA+/app/BBBB": " data:image/png;base64,AAAA+/app/BBBB",
+            " https://example.com/go?next=/app/x": " https://example.com/go?next=/app/x",
+            " data:,/app/x": " data:,/app/x",
+            " data:image/png;base64,AAAA+/app/BBBB": " data:image/png;base64,AAAA+/app/BBBB",
+            " https://example.com/go?next=/app/x and /app/y": " https://example.com/go?next=/app/x and y",
         }
-        for text, expected in cases.items():
-            with self.subTest(text=text):
-                self.assertEqual(served_text(text, folders), expected)
+        markers = ["", "", "", "" + "0" + ""]
+        for marker in markers:
+            for text, expected in cases.items():
+                with self.subTest(marker=marker, text=text):
+                    self.assertEqual(served_text(marker + text, folders), marker + expected)
 
     def test_a_marker_number_marker_sequence_in_the_text_is_served_as_written(self):
         """#241: "U+E000 0 U+E001" in the text is kept as written, even though 0 is the number of a kept address; the
@@ -476,6 +479,7 @@ class ServedTextRulesTests(unittest.TestCase):
             "file:///srv/börse/x.png": "x.png",
             "file:///srv/b%C3%B6rse/x.png": "x.png",
             "file:///srv/a&b/x.png": "x.png",
+            "file:///srv/a%26b/x.png": "x.png",
             "file:///srv/a&amp;b/x.png": "x.png",
             '<a href="file:///srv/a&amp;b/x.png">open</a>': '<a href="x.png">open</a>',
             '<a href="file:///srv/my app/x.png">open</a>': '<a href="x.png">open</a>',

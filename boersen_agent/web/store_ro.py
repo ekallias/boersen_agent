@@ -185,6 +185,13 @@ class ReadOnlyStore:
         return self._rows("SELECT list, list_rank, name, rs, ht, kuv, kbv FROM universe WHERE issue_key=? "
                           "ORDER BY rowid", (issue_key,))
 
+    def symbol_names(self) -> list[dict]:
+        """The ISIN and name of every stored symbol row (#159), to find an RS-only stock's ISIN by exact name.
+        name_symbols is not read: it has no ISIN. No table (an older agent.db): no rows."""
+        if not self.has_table("symbols"):
+            return []
+        return self._rows("SELECT isin, name FROM symbols WHERE name IS NOT NULL ORDER BY isin")
+
     def suggestion_refs(self) -> list[dict]:
         """Every stored call (any run) with its key, name and ISIN, for linking a stock page to /securities."""
         out = []

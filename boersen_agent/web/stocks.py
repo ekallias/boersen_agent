@@ -11,6 +11,10 @@ matches exactly one Dispo row and exactly one RS row. name_key is not used here:
 'Henkel Vz' (bug #39). Anything else stays as separate entries.
 
 Keys: the ISIN for a Dispo stock. An RS row has no ISIN, so its key is built from its list and full name.
+
+ISIN of an RS-only stock (#159): the ISIN of the one `symbols` row whose name matches exactly (fold). It is only for
+showing and searching the stock and for the links to its stored call and security page. It never changes the key,
+and the price series (chart, price warning, calculated RS) use the key, not this ISIN. name_symbols is not used.
 """
 from __future__ import annotations
 
@@ -43,13 +47,17 @@ def rs_key(list_name: str, name: str) -> str:
 
 
 def _entries(store: ReadOnlyStore, issue_key: str) -> list[dict]:
-    """One entry per stock: a Dispo row (with its unique RS match, if any) or an RS row no Dispo row claims."""
+    """One entry per stock: a Dispo row (with its unique RS match, if any) or an RS row no Dispo row claims.
+    An RS-only entry gets the ISIN of its one exact-name symbols row (#159); its key is unchanged."""
     dispo = store.dispo_rows(issue_key)
     rs = store.universe_rows(issue_key)
     dispo_count = Counter(fold(d["name"]) for d in dispo)
     rs_index: dict[str, list[int]] = {}
     for i, u in enumerate(rs):
         rs_index.setdefault(fold(u["name"]), []).append(i)
+    symbol_isins: dict[str, list[str]] = {}
+    for s in store.symbol_names():
+        symbol_isins.setdefault(fold(s["name"]), []).append(s["isin"])
 
     out: list[dict] = []
     used: set[int] = set()
@@ -71,8 +79,9 @@ def _entries(store: ReadOnlyStore, issue_key: str) -> list[dict]:
         if key in seen_keys:  # same list and full name twice in one issue: keep both, tell them apart by rank
             key = f"{key}-{u['list_rank']}"
         seen_keys.add(key)
-        out.append({"key": key, "name": u["name"], "isin": None, "sector": None, "lists": [u["list"]],
-                    "dispo": None, "rs": u})
+        found = symbol_isins.get(fold(u["name"]), [])
+        out.append({"key": key, "name": u["name"], "isin": found[0] if len(found) == 1 else None,
+                    "sector": None, "lists": [u["list"]], "dispo": None, "rs": u})
     return out
 
 
@@ -114,7 +123,10 @@ def newsletter_stock(store: ReadOnlyStore, isin: str | None, name: str | None) -
     if iss is None:
         return None
     rows = _entries(store, iss["issue_key"])
-    keys = {e["key"] for e in rows if isin and e["isin"] == isin}
+    # A Dispo entry's key is its ISIN (#159): when an RS-only stock has the same ISIN, the Dispo entry wins.
+    keys = {e["key"] for e in rows if isin and e["key"] == isin}
+    if not keys and isin:
+        keys = {e["key"] for e in rows if e["isin"] == isin}
     if not keys and name:
         keys = {e["key"] for e in rows if fold(nice_name(e["name"])) == fold(nice_name(name))}
     if len(keys) != 1:
@@ -205,6 +217,5 @@ def stock_payload(store: ReadOnlyStore, key: str, cfg, today: date | None = None
             "ht": rs["ht"] or None, "kuv": rs["kuv"], "kbv": rs["kbv"],
         },
         "call": _call_link(store.suggestion_refs(), entry["isin"], name),
-        "calculated_rs": calculated_rs(store, flags, nice_name(name), entry["isin"] or key,
-                                       cfg.rule("rs_months"), today),
+        "calculated_rs": calculated_rs(store, flags, nice_name(name), key, cfg.rule("rs_months"), today),
     }

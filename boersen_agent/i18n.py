@@ -771,8 +771,8 @@ def reason(text: str) -> str:
 NOTES_DE: list[tuple[str, str]] = [
     (r"Incomplete: no price for (.+)\. The total and the shares cover the priced holdings only\.",
      r"Unvollständig: kein Kurs für \1. Gesamtwert und Anteile beziehen sich nur auf die bewerteten Positionen."),
-    (r"Snapshot (\S+); calls from the daily brief of (\S+)\.", r"Depotstand \1; Aufrufe aus dem Tagesbrief vom \2."),
-    (r"Calls from the daily brief of (\S+)\.", r"Aufrufe aus dem Tagesbrief vom \1."),
+    (r"Snapshot (\S+); calls from the daily brief of (\S+)\.", r"Depotstand \1; Empfehlungen aus dem Tagesbrief vom \2."),
+    (r"Calls from the daily brief of (\S+)\.", r"Empfehlungen aus dem Tagesbrief vom \1."),
     (r"This snapshot has no position rows stored\.", "Für diesen Depotstand sind keine Positionszeilen gespeichert."),
     (r"Funds are part of the current shares but not of the target\.",
      "Fonds sind Teil der aktuellen Anteile, aber nicht des Ziels."),

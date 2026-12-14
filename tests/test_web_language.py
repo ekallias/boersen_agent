@@ -5,11 +5,13 @@ error messages. No browser: these read the rendered HTML through the test client
 import dataclasses
 import re
 import unittest
+from datetime import date
 from types import SimpleNamespace
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from boersen_agent import i18n
+from boersen_agent import i18n, marketdata
 from boersen_agent.web import formats, pages
 from boersen_agent.store import Store
 from boersen_agent.web import settings as web_settings
@@ -32,6 +34,27 @@ class LanguageWebBase(unittest.TestCase):
         self.app = ws.make_app(self.root)
         self.client = TestClient(self.app)
         self.client.post("/login", data={"password": ws.PASSWORD})
+        # No network in these tests (#191 review). The Overview's market strip gets generated closes, and any HTTP
+        # call made through marketdata or urllib fails the test instead of reaching a real provider.
+        self.http_calls: list = []
+        self.strip_symbols: list[str] = []
+
+        def refuse(*args, **kwargs):
+            self.http_calls.append((args, kwargs))
+            raise AssertionError("a web language test must not call the network")
+
+        def generated_closes(cfg):
+            def fetch(symbol: str):
+                self.strip_symbols.append(symbol)
+                return [("2026-11-09", 100.0), ("2026-11-10", 101.0)]
+            return fetch
+
+        for target, fake in (("boersen_agent.marketdata.http_get", refuse), ("urllib.request.urlopen", refuse),
+                             ("boersen_agent.web.market_strip.provider_closes", generated_closes)):
+            patcher = mock.patch(target, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(self.assertEqual, self.http_calls, [])
 
     def set_language(self, code: str) -> None:
         """Change the report language in the running app's config, as a saved Settings change does."""
@@ -323,7 +346,7 @@ class GermanWholePagesTests(LanguageWebBase):
         for word in ["Aktie", "Fonds", "Anleihe", "Cash", "Diversifiziert", "Fonds"]:
             self.assertIn(word, text)
         self.assertIn("Unvollständig: kein Kurs für Ohne Kurs AG.", text)
-        self.assertIn("Depotstand 10.11.2026; Aufrufe aus dem Tagesbrief vom 12.11.2026.", text)
+        self.assertIn("Depotstand 10.11.2026; Empfehlungen aus dem Tagesbrief vom 12.11.2026.", text)
         what_if = self.german("/positions?stocks=60&bonds=30&cash=10")
         self.assertIn("Pkt.", what_if)
         self.assertIn("Fonds", what_if)
@@ -426,6 +449,75 @@ class GermanLeftoverUnitTests(unittest.TestCase):
         i18n.set_lang("de")
         missing = [t for t, g in pages.js_strings().items() if g == t and t not in ("Chart unavailable.",)]
         self.assertEqual(missing, [], "chart words without a German entry")
+
+
+class NoNetworkGuardTests(LanguageWebBase):
+    """The guard of LanguageWebBase (#191 review): the strip uses the generated closes and a real call is refused."""
+
+    def test_overview_strip_asks_the_generated_closes(self):
+        self.assertEqual(self.client.get("/").status_code, 200)
+        self.assertTrue(self.strip_symbols)  # the strip asked the generated closes, not a provider
+
+    def test_a_real_provider_call_is_refused(self):
+        with self.assertRaises(AssertionError):
+            marketdata.YahooProvider().history("^GSPC", date(2026, 1, 1))
+        self.assertEqual(len(self.http_calls), 1)
+        self.http_calls.clear()  # the refused call is the point of this test, not a leak
+
+
+class GermanEdgeCaseTests(LanguageWebBase):
+    """Gaps in the German whole-page checks (#191 review): a stock page that opens, a snapshot with no rows, the
+    issue scope label, and a missing rule value on the security page (German shows a dash, English stays as it was)."""
+
+    def setUp(self):
+        super().setUp()
+        add_holdings_and_runs(self.root)
+        self.set_language("de")
+
+    def add_snapshot(self, day: str, rows: list) -> None:
+        store = Store(self.root / "data" / "agent.db")
+        store.save_snapshot(day, 1000.0, {"rows": rows})
+        store.close()
+
+    def test_stock_page_opens_in_german(self):
+        entry = {"key": "rs-testpick", "name": "Testpick", "isin": None, "sector": None, "lists": ["700er-Liste"],
+                 "dispo": None, "rs": None}
+        with mock.patch("boersen_agent.web.stocks._entries", return_value=[entry]):
+            r = self.client.get("/stocks/rs-testpick")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('<html lang="de"', r.text)
+        text = visible_text(r.text)
+        self.assertIn("Testpick", text)
+        for word in LEFT_OVER_WORDS:
+            self.assertIsNone(re.search(r"(?<![\w-])" + re.escape(word), text), word)
+
+    def test_snapshot_with_no_rows_german_and_english(self):
+        self.add_snapshot("2026-11-14", [])
+        self.assertIn("Für diesen Depotstand sind keine Positionszeilen gespeichert.",
+                      visible_text(self.client.get("/positions").text))
+        self.set_language("en")
+        self.assertIn("This snapshot has no position rows stored.",
+                      visible_text(self.client.get("/positions").text))
+
+    def test_issue_scope_label_german_and_english(self):
+        text = visible_text(self.client.get("/securities/name%3Atestpick").text)
+        self.assertIn("Ausgabe 2026-22", text)
+        self.assertNotIn("issue:2026-22", text)
+        self.set_language("en")
+        self.assertIn("issue:2026-22", visible_text(self.client.get("/securities/name%3Atestpick").text))
+
+    def test_missing_rule_value_shows_a_dash_in_german_only(self):
+        store = Store(self.root / "data" / "agent.db")
+        store.save_suggestions("2026-11-13", "daily", [{"key": "DE0000000001", "name": "Beispiel AG", "action": None,
+                                                        "confidence": 50, "isin": None, "symbol": None}])
+        store.close()
+        de = self.client.get("/securities/DE0000000001").text
+        self.assertIn('Regeln sagten <span class="muted">–</span>', de)
+        self.assertRegex(de, r'data-label="Regeln sagten">\s*<span class="muted">–</span></td>')
+        self.set_language("en")
+        en = self.client.get("/securities/DE0000000001").text
+        self.assertNotIn('<p class="muted">Rules said', en)  # no card line, as before
+        self.assertIn('<td data-label="Rules said"></td>', en)  # the English history cell stays empty
 
 
 

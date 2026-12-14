@@ -18,7 +18,7 @@
   {% else %}
   <p><span class="muted">{{ _("Stop price") }}</span> {{ s.call.stop | number }}{% if s.call.dist_to_stop_pct is not none %} <span class="muted">· {{ s.call.dist_to_stop_pct | pct }} {{ _("to stop") }}</span>{% endif %}</p>
   {% endif %}
-  {% if s.call.rule_action %}<p class="muted">{{ _("Rules said") }} {{ s.call.rule_action | action_word }}{% if s.call.rule_agreement %} ({{ s.call.rule_agreement | label }}){% endif %}</p>{% endif %}
+  {% if s.call.rule_action or html_lang() == "de" %}<p class="muted">{{ _("Rules said") }} {{ s.call.rule_action | action_word }}{% if s.call.rule_agreement %} ({{ s.call.rule_agreement | label }}){% endif %}</p>{% endif %}
   {% if s.call.rationale %}<p>{{ s.call.rationale }}</p>{% endif %}
   {% if s.call.override_reason %}<p class="muted">{{ _("Override:") }} {{ s.call.override_reason }}</p>{% endif %}
 </div>
@@ -42,7 +42,7 @@
 {% if s.history %}
 <div class="table-wrap"><table class="stack">
   <tr><th>{{ _("Run") }}</th><th>{{ _("Scope") }}</th><th>{{ _("Call") }}</th><th class="num">{{ _("Confidence") }}</th><th>{{ _("Rules said") }}</th></tr>
-  {% for h in s.history %}<tr><td data-label="{{ _("Run") }}">{{ h.run_date | date_short }}</td><td data-label="{{ _("Scope") }}">{{ h.scope | scope_label }}</td><td data-label="{{ _("Call") }}">{{ badge(h.action) }}{% if h.label %} <span class="muted">{{ _(h.label) }}</span>{% endif %}</td><td class="num" data-label="{{ _("Confidence") }}">{{ h.confidence | number(0) }}</td><td data-label="{{ _("Rules said") }}">{% if h.rules_action %}{{ badge(h.rules_action) }} {{ h.rules_confidence | number(0) }}{% endif %}</td></tr>{% endfor %}
+  {% for h in s.history %}<tr><td data-label="{{ _("Run") }}">{{ h.run_date | date_short }}</td><td data-label="{{ _("Scope") }}">{{ h.scope | scope_label }}</td><td data-label="{{ _("Call") }}">{{ badge(h.action) }}{% if h.label %} <span class="muted">{{ _(h.label) }}</span>{% endif %}</td><td class="num" data-label="{{ _("Confidence") }}">{{ h.confidence | number(0) }}</td><td data-label="{{ _("Rules said") }}">{% if h.rules_action %}{{ badge(h.rules_action) }} {{ h.rules_confidence | number(0) }}{% elif html_lang() == "de" %}{{ h.rules_action | action_word }}{% endif %}</td></tr>{% endfor %}
 </table></div>
 {% else %}<div class="empty"><p class="title">{{ _("No earlier calls") }}</p><p>{{ _("This security has no calls in earlier runs.") }}</p></div>{% endif %}
 {% endblock %}

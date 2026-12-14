@@ -289,6 +289,27 @@ class ReportPathTests(ApiTestCase):
         self.assertNotIn(str(self.root), r.text)
         self.assertEqual(path.read_text(encoding="utf-8"), text, "the file on disk must not change")
 
+    def test_web_address_with_the_folder_stays_and_plain_server_path_is_hidden(self):
+        """#238: the address is served as written, the plain server path next to it is still hidden."""
+        reports = self.root / "reports"
+        address = f"https://example.com{reports}/page"
+        html_name, md_name = f"{ws.DAILY_DATE}_daily-brief.html", f"{ws.DAILY_DATE}_daily-brief.md"
+        html_text = (f'<p><a href="{address}">open</a> plain {reports}/a.png</p>')
+        md_text = f"- see {address} and local {reports}/b.md\n"
+        self.write(html_name, html_text)
+        self.write(md_name, md_text)
+        self.login()
+        r = self.client.get(f"/api/reports/{html_name}")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.text, f'<p><a href="{address}">open</a> plain a.png</p>')
+        r = self.client.get(f"/api/reports/{md_name}")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.text, f"- see {address} and local b.md\n")
+        self.assertEqual((reports / html_name).read_text(encoding="utf-8"), html_text,
+                         "the file on disk must not change")
+        self.assertEqual((reports / md_name).read_text(encoding="utf-8"), md_text,
+                         "the file on disk must not change")
+
     def test_report_without_server_paths_is_served_unchanged(self):
         html_text = ("<!doctype html><html><body><p>Plain</p>"
                      "<img src='data:image/png;base64,AA=='></body></html>")
@@ -340,6 +361,92 @@ class ServedTextRulesTests(unittest.TestCase):
         self.assertEqual(served_text("cannot write to /app/x.py", [Path("/app")]), "cannot write to x.py")
         self.assertEqual(served_text("in /app ok", [Path("/app")]), "in . ok")
         self.assertEqual(served_text("/home/y and /", [Path("/")]), "/home/y and /")
+
+    def test_web_and_data_addresses_are_served_as_written_even_with_a_folder_in_them(self):
+        """#238: a folder name inside an http(s) or data: address (path, end, after ? or #, in a link) stays."""
+        folders = [Path("/app"), Path("/data"), Path("/srv/app")]
+        kept = [
+            "https://example.com/app/news",
+            "https://example.com/app",
+            "https://example.com/go?next=/data/x",
+            "https://example.com/#/app/start",
+            "https://example.com/srv/app/news",
+            "data:image/png;base64,AAAA/app/BBBB",
+            'see <a href="https://example.com/app/x">link</a> now',
+            "[news](https://example.com/data/x) and [docs](http://example.com/app)",
+            "HTTPS://EXAMPLE.COM/app/x",
+            "https://example.com/a(1)/app",  # a bracket pair inside an address (N1)
+            "https://example.com/a_(b)/app/news",
+            "https://example.com/?f[path]=/data/x",
+            "(https://example.com/app/x)",  # the closing bracket is not part of the address
+            "data:,/app/x",  # a data: address with no type
+            "metadata:/app/x is a server path",  # not a data: address: its path is hidden
+        ]
+        for text in kept:
+            with self.subTest(text=text):
+                expected = text.replace("metadata:/app/x", "metadata:x")
+                self.assertEqual(served_text(text, folders), expected)
+
+    def test_a_folder_in_the_middle_of_a_longer_path_is_kept(self):
+        for text in ("see docs/app/readme", "docs/app/readme", "a/data/b and x/srv/app/c"):
+            with self.subTest(text=text):
+                self.assertEqual(served_text(text, [Path("/app"), Path("/data"), Path("/srv/app")]), text)
+
+    def test_a_server_path_is_hidden_after_a_space_quote_bracket_equals_colon_or_angle(self):
+        folders = [Path("/app")]
+        cases = {
+            "/app/x": "x",
+            " /app/x": " x",
+            "'/app/x'": "'x'",
+            "(/app/x)": "(x)",
+            "a=/app/x": "a=x",
+            "a:/app/x": "a:x",
+            "a>/app/x": "a>x",
+            "`/app/x`": "`x`",  # a backtick, as in a .md report (N2)
+            "[/app/x]": "[x]",
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(served_text(text, folders), expected)
+
+    def test_a_file_address_of_a_server_folder_is_still_hidden(self):
+        text = served_text("see file:///app/x.png and file:///app", [Path("/app")])
+        self.assertNotIn("file:", text)
+        self.assertNotIn("/app", text)
+
+    def test_a_file_address_of_a_folder_is_hidden_with_or_without_localhost_and_in_any_case(self):
+        """#238 review (B1): these were served in full or garbled; each is served with the folder hidden."""
+        cases = {
+            "file:///app/x": "x",
+            "FILE:///app/x": "x",
+            "file://localhost/app/x": "x",
+            "File://LOCALHOST/app/x.png": "x.png",
+            "file://localhost/app": ".",
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(served_text(text, [Path("/app")]), expected)
+
+    def test_a_data_colon_that_is_not_a_data_address_is_a_path(self):
+        """#238 review (B1): `data:` followed by a path, or no comma, is a path and its folder is hidden."""
+        folders = [Path("/app"), Path("/data")]
+        cases = {
+            "data:/app/x": "data:x",
+            "Data:/data/agent.db": "Data:agent.db",
+            "-v /host:/data:ro": "-v /host:.:ro",
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(served_text(text, folders), expected)
+
+    def test_text_that_holds_the_marker_characters_is_served_without_an_error(self):
+        """#238 review (N3): a report with the private-use marker characters is served; its folder is still hidden."""
+        self.assertEqual(served_text("0 /app/x", [Path("/app")]), "0 x")
+
+    def test_mixed_text_hides_only_the_server_path(self):
+        text = "https://example.com/srv/app/news and /srv/app/x.py and https://example.com/app/y"
+        self.assertEqual(served_text(text, [Path("/app"), Path("/srv/app")]),
+                         "https://example.com/srv/app/news and x.py and https://example.com/app/y")
 
     def test_program_folders_include_the_current_folder_and_the_package_folder_as_reached(self):
         folders = program_folders(ws.make_cfg(Path("/var/x")))

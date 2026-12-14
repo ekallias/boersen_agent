@@ -439,8 +439,8 @@ DE_WEB = {
     "Save models": "Modelle speichern",
     "Save settings": "Einstellungen speichern",
     "Save trade": "Transaktion speichern",
-    "Saving the settings in the first form changes only those four settings. The AI models are a separate form below. Changes apply from the next daily or weekly run, and reports already made do not change. Saving starts no run.":
-        "Mit dem ersten Formular speichern Sie nur diese vier Einstellungen. Die KI-Modelle stehen in einem eigenen Formular weiter unten. Änderungen gelten ab dem nächsten Tages- oder Wochenlauf; bereits erstellte Berichte ändern sich nicht. Speichern startet keinen Lauf.",
+    "Saving the settings in the first form changes only those four settings. The AI models, the target split and the buy and sell rules are separate forms below. Changes apply from the next daily or weekly run, and reports already made do not change. Saving starts no run.":
+        "Mit dem ersten Formular speichern Sie nur diese vier Einstellungen. Die KI-Modelle, die Zielverteilung und die Kauf- und Verkaufsregeln stehen in eigenen Formularen weiter unten. Änderungen gelten ab dem nächsten Tages- oder Wochenlauf; bereits erstellte Berichte ändern sich nicht. Speichern startet keinen Lauf.",
     "Scope": "Umfang",
     "Sector": "Sektor",
     "Setting": "Einstellung",
@@ -531,6 +531,40 @@ DE_WEB = {
          "Marktsicht, Fragen und Tagesbrief stammen aus der KI-Analyse vom {date}."),
     "AI analysis of {date}": "KI-Analyse vom {date}",
     "No AI analysis yet.": "Noch keine KI-Analyse.",
+    # Settings: target split and buy and sell rules (#170)
+    "Target split": "Zielverteilung",
+    "Save split": "Verteilung speichern",
+    "Buy and sell rules": "Kauf- und Verkaufsregeln",
+    "Save rules": "Regeln speichern",
+    "The target split of the portfolio in percent: high risk, stocks and safe. The three numbers must add up to 100. A change applies from the next daily or weekly run and changes the strategy rows of the brief and the reports. Saving starts no run.":
+        "Die Zielverteilung des Portfolios in Prozent: Hohes Risiko, Aktien und Sicher. Die drei Zahlen müssen zusammen 100 ergeben. Eine Änderung gilt ab dem nächsten Tages- oder Wochenlauf und ändert die Strategiezeilen des Briefs und der Berichte. Speichern startet keinen Lauf.",
+    "These rules decide which stocks are suggested to buy or sell. A change applies from the next daily or weekly run; suggestions and reports already made do not change. Saving starts no run and makes no AI call. The one exception: the stock page calculates the relative strength when it is opened, so the months of the median change that number at once.":
+        "Diese Regeln bestimmen, welche Aktien zum Kauf oder Verkauf vorgeschlagen werden. Eine Änderung gilt ab dem nächsten Tages- oder Wochenlauf; bereits erstellte Vorschläge und Berichte ändern sich nicht. Speichern startet keinen Lauf und ruft keine KI auf. Die eine Ausnahme: Die Aktienseite berechnet die relative Stärke beim Öffnen, daher ändern die Monate des Medians diese Zahl sofort.",
+    "Saved. The target split applies from the next daily or weekly run and changes the strategy rows of the brief and the reports. Reports already made do not change. Saving starts no run.":
+        "Gespeichert. Die Zielverteilung gilt ab dem nächsten Tages- oder Wochenlauf und ändert die Strategiezeilen des Briefs und der Berichte. Bereits erstellte Berichte ändern sich nicht. Speichern startet keinen Lauf.",
+    "Saved. The rules apply from the next daily or weekly run and change which stocks are suggested to buy or sell. Reports already made do not change. Saving starts no run and makes no AI call.":
+        "Gespeichert. Die Regeln gelten ab dem nächsten Tages- oder Wochenlauf und ändern, welche Aktien zum Kauf oder Verkauf vorgeschlagen werden. Bereits erstellte Berichte ändern sich nicht. Speichern startet keinen Lauf und ruft keine KI auf.",
+    "Stop: weeks of the low (9-month rule)": "Stopp: Wochen des Tiefs (9-Monats-Regel)",
+    "Relative strength: months of the median": "Relative Stärke: Monate des Medians",
+    "Buy only from the strongest N (RS rank)": "Nur aus den stärksten N kaufen (RS-Rang)",
+    "New ideas: top RS stocks to look at": "Neue Ideen: Top-RS-Aktien, die angesehen werden",
+    "New ideas: at most": "Neue Ideen: höchstens",
+    "Price/sales (KUV) up to": "Kurs-Umsatz-Verhältnis (KUV) bis",
+    "Price/book (KBV) up to (financials)": "Kurs-Buchwert-Verhältnis (KBV) bis (Finanzwerte)",
+    "Warn when within this % of the stop": "Warnen bei höchstens diesem Abstand zum Stopp in %",
+    "Review after weeks without a new high": "Prüfen nach Wochen ohne neues Hoch",
+    "whole number from {low} to {high}": "ganze Zahl von {low} bis {high}",
+    "number above 0, up to {high}": "Zahl über 0, bis {high}",
+    "must be a table with high_risk, stocks and safe": "muss eine Tabelle mit high_risk, stocks und safe sein",
+    "unknown target {names}": "unbekanntes Ziel {names}",
+    "{name} is missing": "{name} fehlt",
+    "{name} must be a number, 0 or more": "{name} muss eine Zahl ab 0 sein",
+    "the three must add up to 100 (they add up to {total})": "die drei müssen zusammen 100 ergeben (sie ergeben {total})",
+    "must be a whole number from {low} to {high}, not {value}": "muss eine ganze Zahl von {low} bis {high} sein, nicht {value}",
+    "must be a number above 0, up to {high}, not {value}": "muss eine Zahl über 0 bis {high} sein, nicht {value}",
+    "must not be empty": "darf nicht leer sein",
+    "must be a whole number, not {value}": "muss eine ganze Zahl sein, nicht {value}",
+    "must be a number, not {value}": "muss eine Zahl sein, nicht {value}",
 }
 DE.update(DE_WEB)
 

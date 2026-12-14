@@ -135,7 +135,8 @@ def _market_items(raw) -> list[dict]:
 # the config.toml values as written: None means "use [ai] model" (the fallback), as in _analyse.
 SETTING_FIELDS = {"report.language": "report_language", "brief.market_items": "market_items",
                   "email.daily_format": "email_daily_format", "report.conclusion_page": "conclusion_page",
-                  "ai.model_daily": "ai_model_daily", "ai.model_issue": "ai_model_issue"}
+                  "ai.model_daily": "ai_model_daily", "ai.model_issue": "ai_model_issue",
+                  "strategy.targets": "strategy_targets"}
 # The models config.example.toml names (#99): the web view's drop-downs always offer them.
 EXAMPLE_AI_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5")
 
@@ -143,21 +144,28 @@ EXAMPLE_AI_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5")
 def base_settings(cfg: Config) -> dict:
     """The config.toml values of the web-settable keys. A Config built without load() has none yet, so its
     current values are the base."""
+    current = {key: copy.deepcopy(getattr(cfg, name)) for key, name in SETTING_FIELDS.items()}
+    current.update({f"rules.{name}": cfg.rules[name] for name in settings_override.RULES})
     if cfg.settings_base:
-        return cfg.settings_base
-    return {key: copy.deepcopy(getattr(cfg, name)) for key, name in SETTING_FIELDS.items()}
+        return {**current, **cfg.settings_base}  # a base made before the split and rules were settable lacks them
+    return current
 
 
 def with_settings(cfg: Config, overrides: dict | None = None) -> Config:
-    """cfg with the four settings taken from config.toml, then from `overrides` (stored values from
+    """cfg with the web-settable settings taken from config.toml, then from `overrides` (stored values from
     web-settings.toml). The web view calls this again after each save, so no restart is needed."""
     base = base_settings(cfg)
     changes = {name: copy.deepcopy(base[key]) for key, name in SETTING_FIELDS.items()}
-    source = {key: "config.toml" for key in SETTING_FIELDS}
+    rules = dict(cfg.rules)
+    rules.update({name: base[f"rules.{name}"] for name in settings_override.RULES})
+    source = {key: "config.toml" for key in (*SETTING_FIELDS, *settings_override.RULE_KEYS)}
     for key, stored in (overrides or {}).items():
-        changes[SETTING_FIELDS[key]] = copy.deepcopy(settings_override.effective(key, stored))
+        if key.startswith("rules."):
+            rules[key.split(".", 1)[1]] = stored
+        else:
+            changes[SETTING_FIELDS[key]] = copy.deepcopy(settings_override.effective(key, stored))
         source[key] = "web view"
-    return replace(cfg, **changes, settings_base=copy.deepcopy(base), settings_source=source)
+    return replace(cfg, **changes, rules=rules, settings_base=copy.deepcopy(base), settings_source=source)
 
 
 def apply_web_settings(cfg: Config) -> Config:

@@ -13,7 +13,7 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from boersen_agent import i18n, marketdata, rules
+from boersen_agent import i18n, marketdata, rules, settings_override as so
 from boersen_agent.newsletter import name_key
 from boersen_agent.web import auth, formats, stocks
 from boersen_agent.web.app import create_app
@@ -233,6 +233,19 @@ class CalculatedRsPageTests(unittest.TestCase):
         self.assertIsNotNone(cell, "the RS cell must hold 88.00 followed by the note")
         self.assertRegex(cell.group(1), NOTE_RE.pattern)
         self.assertIn(f"close of {formats.date_short(self.today.isoformat())}", html)
+        self.assertIn("Calculated: 120.00 (BSP.DE,", html)
+
+    def test_the_note_follows_a_stored_rs_months_at_once(self):
+        self.give_closes(n=200)  # the 12-month window still holds the 60 closes the median needs
+        self.assertRegex(self.stock_html(), NOTE_RE)
+        token = re.search(r'name="csrf" value="([^"]*)"', self.client.get("/settings").text).group(1)
+        form = {name: f"{self.app.state.cfg.rule(name):g}" for name in so.RULES}
+        form.update(rs_months="12", csrf=token)
+        r = self.client.post("/settings/rules", data=form, follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+        html = self.stock_html()
+        self.assertIn("price ÷ 12-month median × 100", html)
+        self.assertNotRegex(html, NOTE_RE)  # the fixed text of the methods list is not the calculated note
         self.assertIn("Calculated: 120.00 (BSP.DE,", html)
 
     def test_api_gives_the_same_value_and_the_newsletter_value_is_unchanged(self):

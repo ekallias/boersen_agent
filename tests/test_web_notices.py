@@ -160,6 +160,16 @@ class CurrentNoticesTests(NoticeBase):
         self.notices()
         self.assertEqual(hashlib.sha256(self.db.read_bytes()).hexdigest(), before)
 
+    def test_the_near_stop_notice_follows_the_stored_near_stop_pct(self):
+        from boersen_agent import config
+        cfg = config.with_settings(config.load(None), {"rules.near_stop_pct": 6.0})
+        self.sugg([self.held("A", "Alpha", dist_to_stop_pct=5.0)])
+        store = ReadOnlyStore.open(self.db)
+        default = notices.current_notices(store, self.today, config.load(None).rule("near_stop_pct"))
+        stored = notices.current_notices(store, self.today, cfg.rule("near_stop_pct"))
+        self.assertEqual([n["kind"] for n in default], [])
+        self.assertEqual([n["kind"] for n in stored], ["near-stop"])
+
     def test_german_texts_exist(self):
         for key in notices.TEXT_KEYS:
             with self.subTest(key=key):

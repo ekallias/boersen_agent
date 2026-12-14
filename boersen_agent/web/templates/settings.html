@@ -2,7 +2,7 @@
 {% block eyebrow %}{{ _("Settings") }}{% endblock %}
 {% block content %}
 <h1>{{ _("Settings") }}</h1>
-<p class="muted">{{ _("Saving the settings in the first form changes only those four settings. The AI models are a separate form below. Changes apply from the next daily or weekly run, and reports already made do not change. Saving starts no run.") }}</p>
+<p class="muted">{{ _("Saving the settings in the first form changes only those four settings. The AI models, the target split and the buy and sell rules are separate forms below. Changes apply from the next daily or weekly run, and reports already made do not change. Saving starts no run.") }}</p>
 
 {% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
 {% if errors %}
@@ -60,6 +60,30 @@
   </select></p>
   {% endfor %}
   <p><button type="submit" class="btn-primary">{{ _("Save models") }}</button></p>
+</form>
+
+<h2>{{ _("Target split") }}</h2>
+<p class="muted">{{ _("The target split of the portfolio in percent: high risk, stocks and safe. The three numbers must add up to 100. A change applies from the next daily or weekly run and changes the strategy rows of the brief and the reports. Saving starts no run.") }}</p>
+<form method="post" action="/settings/split" class="card settings-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% for f in s.split %}
+  <p><label for="{{ f.field }}">{{ f.label }} (%)</label><br>
+  <input class="input" id="{{ f.field }}" name="{{ f.field }}" type="text" inputmode="decimal" value="{{ f.value }}" size="8">
+  <span class="muted">{{ _("config.toml value") }}: {{ f.base }}</span></p>
+  {% endfor %}
+  <p><button type="submit" class="btn-primary">{{ _("Save split") }}</button></p>
+</form>
+
+<h2>{{ _("Buy and sell rules") }}</h2>
+<p class="muted">{{ _("These rules decide which stocks are suggested to buy or sell. A change applies from the next daily or weekly run; suggestions and reports already made do not change. Saving starts no run and makes no AI call. The one exception: the stock page calculates the relative strength when it is opened, so the months of the median change that number at once.") }}</p>
+<form method="post" action="/settings/rules" class="card settings-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% for r in s.rules %}
+  <p><label for="{{ r.field }}">{{ r.label }}</label><br>
+  <input class="input" id="{{ r.field }}" name="{{ r.field }}" type="text" inputmode="decimal" value="{{ r.value }}" size="8">
+  <span class="muted">{{ r.hint }} · {{ _("config.toml value") }}: {{ r.base }}</span></p>
+  {% endfor %}
+  <p><button type="submit" class="btn-primary">{{ _("Save rules") }}</button></p>
 </form>
 
 <h2>{{ _("Where each value comes from") }}</h2>

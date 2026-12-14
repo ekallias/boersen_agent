@@ -20,28 +20,34 @@ FILE_IMAGE = re.compile(r"<img\b[^>]*\bsrc\s*=\s*[\"']?\s*file:[^>]*>", re.IGNOR
 
 def program_folders(cfg) -> list[Path]:
     """The folders a served report must not name: the reports folder, the data folder, the folder the program
-    runs from (its current folder) and the folder that holds the package."""
-    package_parent = Path(__file__).resolve().parents[2]
+    runs from (its current folder) and the folder that holds the package. The package folder is taken as the program
+    reached it (through a symlink, if there is one); `_forms` adds its real location too."""
+    package_parent = Path(__file__).absolute().parents[2]
     return [Path(cfg.reports_dir), Path(cfg.data_dir), Path.cwd(), package_parent]
 
 
 def _forms(folders: list[Path]) -> list[str]:
     """Every way a folder can be written in a report: its path as given and as resolved, plain and HTML-escaped,
-    and its file: address. A folder with fewer than two named parts (such as `/` or `/home`) is never hidden."""
+    and its file: address. Only the root `/` is never hidden; a short folder such as `/app` is hidden like any other."""
     forms: set[str] = set()
     for folder in folders:
         for p in {folder, folder.resolve()}:
-            if not p.is_absolute() or len(p.parts) < 3:
+            if not p.is_absolute() or len(p.parts) < 2:
                 continue
             forms.update({str(p), html.escape(str(p)), p.as_uri()})
     return sorted(forms, key=len, reverse=True)  # longest first: a folder inside another is replaced whole
 
 
 def served_text(text: str, folders: list[Path]) -> str:
-    """The report text with its `file:` pictures removed and the server's folder paths hidden."""
+    """The report text with its `file:` pictures removed and the server's folder paths hidden.
+
+    A folder is hidden when a path follows it (`<folder>/x` becomes `x`) or when it stands on its own: before a
+    sentence's full stop, a trailing slash, a space, a quote or `<`: it becomes `.`, with the sentence's full stop
+    absorbed (`cannot write to /srv/app.` is served as `cannot write to .`). A longer name that only starts the same
+    way (`<folder>.bak`, `<folder>-old`) is another folder and stays."""
     text = FILE_IMAGE.sub("", text)
     for form in _forms(folders):
-        # `<folder>/<rest>` becomes `<rest>`; a folder named on its own (not followed by a path character) becomes `.`
         text = re.sub(re.escape(form) + r"/+(?=[^/\s\"'<>])", "", text)
-        text = re.sub(re.escape(form) + r"(?![\w./\-])", ".", text)
+        # A folder on its own becomes `.`; a sentence's full stop after it is taken in (no `..`), unless a name follows.
+        text = re.sub(re.escape(form) + r"/*(?![\w\-/]|\.[\w\-])\.?", ".", text)
     return text

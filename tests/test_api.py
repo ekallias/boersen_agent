@@ -11,7 +11,9 @@ from fastapi.testclient import TestClient
 
 from boersen_agent.store import Store
 from boersen_agent.web import auth
+from boersen_agent.web import report_text
 from boersen_agent.web.app import create_app
+from boersen_agent.web.report_text import program_folders, served_text
 from boersen_agent.web.store_ro import ReadOnlyStore, database_ok
 from tests import web_support as ws
 
@@ -307,6 +309,44 @@ class ReportPathTests(ApiTestCase):
         self.login()
         r = self.client.get(f"/api/reports/{name}")
         self.assertEqual(r.content, (self.root / "reports" / name).read_bytes())
+
+
+class ServedTextRulesTests(unittest.TestCase):
+    """#233: which spellings of a server folder are hidden in served report text. Calls served_text directly, so the
+    rules are checked without the web app."""
+
+    FOLDERS = [Path("/srv/app"), Path("/var/x/data"), Path("/var/x/reports")]
+
+    def test_folder_before_a_full_stop_quote_slash_or_end_is_hidden(self):
+        cases = {
+            "cannot write to /srv/app.": "cannot write to .",
+            "cannot write to /var/x/data. Retry": "cannot write to . Retry",
+            "folder /var/x/reports/ is missing": "folder . is missing",
+            "denied: '/srv/app/'": "denied: '.'",
+            "saved in /var/x/data": "saved in .",
+            "/var/x/data/.charts/a.png": ".charts/a.png",
+            "/srv/app/x.py and /var/x/reports/b.png": "x.py and b.png",
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(served_text(text, self.FOLDERS), expected)
+
+    def test_a_longer_name_that_starts_the_same_way_is_another_folder(self):
+        for text in ("/srv/app.bak kept", "/var/x/data-old/a.png", "/var/x/reports_2/a.png"):
+            with self.subTest(text=text):
+                self.assertEqual(served_text(text, self.FOLDERS), text)
+
+    def test_a_short_folder_is_hidden_and_the_root_is_not(self):
+        self.assertEqual(served_text("cannot write to /app/x.py", [Path("/app")]), "cannot write to x.py")
+        self.assertEqual(served_text("in /app ok", [Path("/app")]), "in . ok")
+        self.assertEqual(served_text("/home/y and /", [Path("/")]), "/home/y and /")
+
+    def test_program_folders_include_the_current_folder_and_the_package_folder_as_reached(self):
+        folders = program_folders(ws.make_cfg(Path("/var/x")))
+        self.assertIn(Path("/var/x/reports"), folders)
+        self.assertIn(Path("/var/x/data"), folders)
+        self.assertIn(Path.cwd(), folders)
+        self.assertIn(Path(report_text.__file__).absolute().parents[2], folders)
 
 
 class IssueNewsletterRecTests(ApiTestCase):

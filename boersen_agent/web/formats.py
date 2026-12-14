@@ -134,7 +134,7 @@ def signed_pts(value, nd: int = 1):
     if _absent(value):
         return MISSING_HTML
     d = _quantized(value, nd)
-    return f"{'+' if d > 0 else ''}{_text(d, nd)} pts"
+    return f"{'+' if d > 0 else ''}{_text(d, nd)} {i18n._('pts')}"
 
 
 # ---------------------------------------------------------------- dates and times
@@ -216,6 +216,46 @@ def label(value):
     return i18n._(text)
 
 
+ASSET_CLASS_DE = {"stock": "Aktie", "fund": "Fonds", "bond": "Anleihe", "cash": "Cash"}
+
+
+def asset_class(value):
+    """An asset class of a holding: stock -> Stock (Aktie in German; the global 'Stock' word is Wertpapier)."""
+    if _absent(value):
+        return MISSING_HTML
+    if i18n.is_de() and str(value) in ASSET_CLASS_DE:
+        return ASSET_CLASS_DE[str(value)]
+    return label(value)
+
+
+def action_word(value):
+    """A rule or AI call code (SELL, REDUCE ...) as the page shows it: VERKAUFEN, REDUZIEREN in German."""
+    if _absent(value):
+        return MISSING_HTML
+    return i18n.action(str(value))
+
+
+def scope_label(value):
+    """A run scope as stored: daily or issue:<key>. German: Tagesbrief, Ausgabe <key>; English stays as stored."""
+    if _absent(value):
+        return MISSING_HTML
+    text = str(value)
+    if not i18n.is_de():
+        return text
+    if text == "daily":
+        return i18n._("Daily brief")
+    if text.startswith("issue:"):
+        return f"{i18n._('Issue')} {text[len('issue:'):]}"
+    return text
+
+
+def note(value):
+    """A generated note of the Positions page (English in the JSON API): its German text in the German view."""
+    if _absent(value):
+        return MISSING_HTML
+    return i18n.note(str(value))
+
+
 def signal(value):
     """The market signal of a regime row: +1 Positive, -1 Negative, 0 Neutral, None missing."""
     if value is None:
@@ -235,7 +275,8 @@ FILTERS = {
     "number": number, "money": money, "money_rounded": money_rounded, "pct": pct, "signed_pct": signed_pct, "signed_pts": signed_pts,
     "signed_money_rounded": signed_money_rounded, "stop_zone": stop_zone,
     "date_short": date_short, "date_time": date_time, "date_long": date_long, "dates_in_text": dates_in_text,
-    "label": label, "signal": signal, "plain": plain,
+    "label": label, "signal": signal, "plain": plain, "asset_class": asset_class, "action_word": action_word,
+    "scope_label": scope_label, "note": note,
 }
 
 

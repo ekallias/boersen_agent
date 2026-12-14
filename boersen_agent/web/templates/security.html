@@ -6,19 +6,19 @@
 {% block content %}
 <h1>{{ s.call.name }}</h1>
 {{ price_line(prices.reason(s.call.name, s.call.key)) }}
-<p class="muted">{% if s.call.isin %}{{ s.call.isin }} · {% endif %}{{ _("Latest run") }} {{ s.run.run_date | date_short }} ({{ s.run.scope }})</p>
+<p class="muted">{% if s.call.isin %}{{ s.call.isin }} · {% endif %}{{ _("Latest run") }} {{ s.run.run_date | date_short }} ({{ s.run.scope | scope_label }})</p>
 {% if s.stock %}<p><a href="/stocks/{{ s.stock.key | urlencode }}">{{ _("Newsletter data") }}</a></p>{% endif %}
 
 <div class="card">
   <p>{% if s.call.action %}{{ badge(s.call.action) }}{% else %}<strong>{{ _("No call") }}</strong>{% endif %}
   {% if s.call.confidence is not none %}<span class="muted">{{ _("confidence") }} {{ s.call.confidence | number(0) }}</span>{% endif %}
-  {% if s.call.source == "rules" %}<span class="muted">{{ _("rules only (no AI call in {date} {scope})").format(date=s.run.run_date | date_short, scope=s.run.scope) }}</span>{% endif %}</p>
+  {% if s.call.source == "rules" %}<span class="muted">{{ _("rules only (no AI call in {date} {scope})").format(date=s.run.run_date | date_short, scope=s.run.scope | scope_label) }}</span>{% endif %}</p>
   {% if s.call.stop_broken %}
   <p><span class="muted">{{ _("Low broken at") }}</span> {{ s.call.stop | number }}{% if s.call.dist_to_stop_pct is not none %} <span class="muted">· {{ s.call.dist_to_stop_pct | signed_pct }} {{ _("from broken low") }}</span>{% endif %}</p>
   {% else %}
   <p><span class="muted">{{ _("Stop price") }}</span> {{ s.call.stop | number }}{% if s.call.dist_to_stop_pct is not none %} <span class="muted">· {{ s.call.dist_to_stop_pct | pct }} {{ _("to stop") }}</span>{% endif %}</p>
   {% endif %}
-  {% if s.call.rule_action %}<p class="muted">{{ _("Rules said") }} {{ s.call.rule_action | label }}{% if s.call.rule_agreement %} ({{ s.call.rule_agreement | label }}){% endif %}</p>{% endif %}
+  {% if s.call.rule_action %}<p class="muted">{{ _("Rules said") }} {{ s.call.rule_action | action_word }}{% if s.call.rule_agreement %} ({{ s.call.rule_agreement | label }}){% endif %}</p>{% endif %}
   {% if s.call.rationale %}<p>{{ s.call.rationale }}</p>{% endif %}
   {% if s.call.override_reason %}<p class="muted">{{ _("Override:") }} {{ s.call.override_reason }}</p>{% endif %}
 </div>
@@ -42,7 +42,7 @@
 {% if s.history %}
 <div class="table-wrap"><table class="stack">
   <tr><th>{{ _("Run") }}</th><th>{{ _("Scope") }}</th><th>{{ _("Call") }}</th><th class="num">{{ _("Confidence") }}</th><th>{{ _("Rules said") }}</th></tr>
-  {% for h in s.history %}<tr><td data-label="{{ _("Run") }}">{{ h.run_date | date_short }}</td><td data-label="{{ _("Scope") }}">{{ h.scope }}</td><td data-label="{{ _("Call") }}">{{ badge(h.action) }}{% if h.label %} <span class="muted">{{ h.label }}</span>{% endif %}</td><td class="num" data-label="{{ _("Confidence") }}">{{ h.confidence | number(0) }}</td><td data-label="{{ _("Rules said") }}">{% if h.rules_action %}{{ badge(h.rules_action) }} {{ h.rules_confidence | number(0) }}{% endif %}</td></tr>{% endfor %}
+  {% for h in s.history %}<tr><td data-label="{{ _("Run") }}">{{ h.run_date | date_short }}</td><td data-label="{{ _("Scope") }}">{{ h.scope | scope_label }}</td><td data-label="{{ _("Call") }}">{{ badge(h.action) }}{% if h.label %} <span class="muted">{{ _(h.label) }}</span>{% endif %}</td><td class="num" data-label="{{ _("Confidence") }}">{{ h.confidence | number(0) }}</td><td data-label="{{ _("Rules said") }}">{% if h.rules_action %}{{ badge(h.rules_action) }} {{ h.rules_confidence | number(0) }}{% endif %}</td></tr>{% endfor %}
 </table></div>
 {% else %}<div class="empty"><p class="title">{{ _("No earlier calls") }}</p><p>{{ _("This security has no calls in earlier runs.") }}</p></div>{% endif %}
 {% endblock %}

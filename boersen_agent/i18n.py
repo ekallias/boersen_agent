@@ -655,8 +655,23 @@ DE_MORE.update({
 })
 DE.update(DE_MORE)
 
+# Web view leftovers (#191): market view stances, verdicts and rule agreements, asset and fund words, chart words,
+# and the not-found pages. The PDF, e-mail and JSON API keep their own wording.
+DE_LEFTOVERS = {
+    "Risk on": "Offensiv", "Cautious": "Vorsichtig", "Risk off": "Defensiv",
+    "Confirmed": "Bestätigt", "Questionable": "Fraglich", "Contradicted": "Widersprochen",
+    "Agrees": "Stimmt zu", "Adds nuance": "Ergänzt", "Overrides": "Überstimmt",
+    "Funds": "Fonds", "Diversified": "Diversifiziert", "pts": "Pkt.",
+    "Close": "Schlusskurs", "10 W avg": "10-Wochen-Schnitt", "39 W avg": "39-Wochen-Schnitt",
+    "Observation": "Beobachtung", "Positive votes": "Positive Stimmen", "positive:negative": "positiv:negativ",
+    "Issue date": "Ausgabedatum", "Zinsstruktur value": "Zinsstruktur-Wert", "top ": "Top ", " by RS": " nach RS",
+    "daily brief for that date": "Tagesbrief für dieses Datum", "newsletter issue": "Newsletter-Ausgabe",
+    "security": "Wertpapier", "stock in the latest issue": "Aktie in der neuesten Ausgabe",
+}
+DE.update(DE_LEFTOVERS)
 
-ACTIONS_DE = {"SELL": "VERKAUFEN", "REDUCE": "REDUZIEREN", "WATCH": "BEOBACHTEN", "REVIEW": "PRÜFEN",
+
+ACTIONS_DE ={"SELL": "VERKAUFEN", "REDUCE": "REDUZIEREN", "WATCH": "BEOBACHTEN", "REVIEW": "PRÜFEN",
               "HOLD": "HALTEN", "ADD": "AUFSTOCKEN", "BUY": "KAUFEN"}
 
 
@@ -749,6 +764,31 @@ def reason(text: str) -> str:
     for pat, rep in _COMPILED:
         out = pat.sub(rep, out)
     return out
+
+
+# Generated notes of the Positions page (the JSON API keeps the English text). Whole-note matches only, so a note
+# that is not listed here shows as it is (through the usual German entries, if any).
+NOTES_DE: list[tuple[str, str]] = [
+    (r"Incomplete: no price for (.+)\. The total and the shares cover the priced holdings only\.",
+     r"Unvollständig: kein Kurs für \1. Gesamtwert und Anteile beziehen sich nur auf die bewerteten Positionen."),
+    (r"Snapshot (\S+); calls from the daily brief of (\S+)\.", r"Depotstand \1; Aufrufe aus dem Tagesbrief vom \2."),
+    (r"Calls from the daily brief of (\S+)\.", r"Aufrufe aus dem Tagesbrief vom \1."),
+    (r"This snapshot has no position rows stored\.", "Für diesen Depotstand sind keine Positionszeilen gespeichert."),
+    (r"Funds are part of the current shares but not of the target\.",
+     "Fonds sind Teil der aktuellen Anteile, aber nicht des Ziels."),
+]
+_NOTES_COMPILED = [(re.compile(p, re.S), r) for p, r in NOTES_DE]
+
+
+def note(text: str) -> str:
+    if not text:
+        return text
+    if LANG == "de":
+        for pat, rep in _NOTES_COMPILED:
+            m = pat.fullmatch(text)
+            if m:
+                return m.expand(rep)
+    return _(text)
 
 
 # The price-data flag of the web view (#155): the three #154 reasons and the history reason, in German.

@@ -100,6 +100,8 @@ DE = {
     "↺ Back at or above {level} (provisional) · signal ends on a weekly close at or above {level}":
         "↺ Wieder ab {level} (vorläufig) · Signal endet bei Wochenschluss ab {level}",
     "low broken at": "Tief gebrochen bei",
+    "✕ 9-month low {level} broken · week {w1} · signal until week {w2}":
+        "✕ 9-Monats-Tief {level} gebrochen · KW {w1} · Signal bis KW {w2}",
     "Market picture": "Marktbild",
     "Rule results only": "Nur Regelergebnisse",
     "No market news in this run": "Keine Marktnachrichten in diesem Lauf",

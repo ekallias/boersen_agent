@@ -138,6 +138,29 @@ class BriefPages(AgentFixture):
         self.assertLessEqual(len(TWO["de"]), 220)
         self.fits_one_page(d, "busy-de.pdf")
 
+    def test_four_mixed_action_rows_with_pills_and_long_rationales_are_one_page(self):
+        """Issue 196: a breach pill, a recovery pill, a plain HOLD and a SELL that is not broken, each with a
+        two-sentence rationale, still make one page without overlap, in both languages."""
+        for lang in ("en", "de"):
+            with self.subTest(lang=lang):
+                d = self.busy(lang, [TWO[lang]] * 4, pill=False)
+                run = d["actions"][0].get("run_date") or "2026-07-22T10:00:00"
+                broken = dict(d["actions"][0], action="REDUCE", stop_broken=True, above_stop_pct=-6.0, recovery_text=None,
+                              breach_level=24.68, breach_weeks_ago=1, run_date=run)
+                recovered = dict(d["actions"][1], action="REVIEW", stop_broken=True, above_stop_pct=1.4,
+                                 recovery_text=PILL[lang], breach_level=24.68, breach_weeks_ago=0, run_date=run)
+                plain = dict(d["actions"][2], action="HOLD", stop_broken=False, above_stop_pct=22.0, recovery_text=None)
+                sell = dict(d["actions"][3], action="SELL", stop_broken=False, above_stop_pct=4.0, recovery_text=None)
+                d["actions"] = [broken, recovered, plain, sell]
+                doc = self.render(d)
+                self.assertEqual(len(doc.pages), 1)
+                self.assert_no_overlap(doc)
+                pages, text = self.pdf_text(doc, f"mixed-{lang}.pdf")
+                self.assertIn("Pages:           1", pages)
+                first = "✕ 9-month low" if lang == "en" else "✕ 9-Monats-Tief"
+                self.assertEqual(text.count(first), 1)
+                self.assertEqual(text.count(PILL[lang].split(" · ")[0]), 1)
+
     def test_one_sentence_rationales_are_one_page_without_overlap(self):
         for lang in ("en", "de"):
             with self.subTest(lang=lang):

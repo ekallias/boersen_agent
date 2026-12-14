@@ -36,7 +36,7 @@ def create_app(cfg, password_hash: str | None = None, secret: bytes | None = Non
     secret_bytes = secret or os.environ.get(SECRET_ENV, "").encode() or secrets.token_bytes(32)
     app.state.sessions = auth.Sessions(secret_bytes, revoked_path=cfg.data_dir / auth.REVOKED_FILENAME)
     app.state.limiter = auth.LoginLimiter()
-    app.state.market_cache = market_strip.Cache()  # the Overview's market closes, kept in this process only (#190)
+    app.state.market_cache = market_strip.Cache(cfg.market_items)  # the Overview's market closes, in this process only (#190, #252)
     app.state.cookie_secure = auth.cookie_secure_from_env() if cookie_secure is None else cookie_secure
 
     @app.middleware("http")

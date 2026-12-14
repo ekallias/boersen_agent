@@ -164,8 +164,10 @@ def _market_strip(request: Request) -> dict:
     never stored on disk or in the database (#146, #190)."""
     cfg = request.app.state.cfg
     now = datetime.now(BERLIN)
+    cache = request.app.state.market_cache
+    read_gens = cache.generations()  # taken before the rows are read: a Settings save after this is a change (#252)
     return market_strip.overview_strip(cfg.market_items, market_strip.provider_closes(cfg),
-                                       cfg.report_language, now, request.app.state.market_cache)
+                                       cfg.report_language, now, cache, read_gens)
 
 
 # Chart geometry of the value history (viewBox units). Left margin holds the value labels.

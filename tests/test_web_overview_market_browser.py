@@ -126,3 +126,54 @@ class FiveRowsMarketBrowserTests(BrowserTestCase):
         self.assertTrue(all(page.evaluate(CELL_OVERFLOW_JS)), "a cell's text runs outside its cell")
         self.assertEqual(seen["errors"], [])
         self.assertEqual(seen["external"], [])
+
+
+FIRST_DEFAULT_SYMBOL = config.DEFAULT_MARKET_ITEMS[0]["symbol"]
+
+
+def dated_fetch(symbol):
+    """Made-up closes where the first default row's last close is older than the others: its cell carries its own
+    date (#190)."""
+    if symbol == FIRST_DEFAULT_SYMBOL:
+        return [("2026-12-09", 100.0), ("2026-12-10", 101.0)]
+    return [("2026-12-10", 100.0), ("2026-12-11", 101.0)]
+
+
+class DatedCellMarketBrowserTests(BrowserTestCase):
+    """A fresh server for this class: the strip's closes are reused per process, so this class needs its own
+    app and its own fetch, separate from the classes above."""
+
+    @classmethod
+    def seed(cls, root):
+        overview_support.seed_overview(root)
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()  # skips with the reason when Playwright or Chromium is missing
+        cls._patch = mock.patch.object(market_strip, "provider_closes", return_value=dated_fetch)
+        cls._patch.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        if hasattr(cls, "_patch"):
+            cls._patch.stop()
+        super().tearDownClass()
+
+    def check_heading_and_dated_cell(self, width, height):
+        page, seen = open_overview(self, width, height)
+        note = page.locator(".market-strip .market-note").inner_text()
+        self.assertIn("Markets · Closes of 11.12.2026 · fetched", note)
+        self.assertEqual(page.locator(".market-date").inner_text(), "10.12.")
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+        self.assertTrue(page.evaluate("(() => { const n = document.querySelector('.market-strip .market-note');"
+                                      " return n.scrollWidth <= n.clientWidth; })()"),
+                        "the heading runs outside the strip")
+        self.assertTrue(all(page.evaluate(CELL_OVERFLOW_JS)), "a cell's text runs outside its cell")
+        self.assertEqual(seen["errors"], [])
+        self.assertEqual(seen["external"], [])
+
+    def test_the_heading_and_a_dated_cell_fit_at_1280(self):
+        self.check_heading_and_dated_cell(DESKTOP_WIDTH, DESKTOP_HEIGHT)
+
+    def test_the_heading_and_a_dated_cell_fit_at_390(self):
+        self.check_heading_and_dated_cell(PHONE_WIDTH, PHONE_HEIGHT)

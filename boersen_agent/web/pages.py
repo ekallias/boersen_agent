@@ -159,11 +159,12 @@ def overview_page(request: Request, store: ReadOnlyStore = Depends(_store)):
 
 
 def _market_strip(request: Request) -> dict:
-    """The Overview's market strip: fetched on this load from the provider, nothing stored (#146)."""
+    """The Overview's market strip: closes fetched from the provider, reused for 15 minutes in this process and
+    never stored on disk or in the database (#146, #190)."""
     cfg = request.app.state.cfg
     now = datetime.now(BERLIN)
     return market_strip.overview_strip(cfg.market_items, market_strip.provider_closes(cfg),
-                                       cfg.report_language, now)
+                                       cfg.report_language, now, request.app.state.market_cache)
 
 
 # Chart geometry of the value history (viewBox units). Left margin holds the value labels.

@@ -375,6 +375,11 @@ class ServedTextRulesTests(unittest.TestCase):
             'see <a href="https://example.com/app/x">link</a> now',
             "[news](https://example.com/data/x) and [docs](http://example.com/app)",
             "HTTPS://EXAMPLE.COM/app/x",
+            "https://example.com/a(1)/app",  # a bracket pair inside an address (N1)
+            "https://example.com/a_(b)/app/news",
+            "https://example.com/?f[path]=/data/x",
+            "(https://example.com/app/x)",  # the closing bracket is not part of the address
+            "data:,/app/x",  # a data: address with no type
             "metadata:/app/x is a server path",  # not a data: address: its path is hidden
         ]
         for text in kept:
@@ -397,6 +402,8 @@ class ServedTextRulesTests(unittest.TestCase):
             "a=/app/x": "a=x",
             "a:/app/x": "a:x",
             "a>/app/x": "a>x",
+            "`/app/x`": "`x`",  # a backtick, as in a .md report (N2)
+            "[/app/x]": "[x]",
         }
         for text, expected in cases.items():
             with self.subTest(text=text):
@@ -406,6 +413,35 @@ class ServedTextRulesTests(unittest.TestCase):
         text = served_text("see file:///app/x.png and file:///app", [Path("/app")])
         self.assertNotIn("file:", text)
         self.assertNotIn("/app", text)
+
+    def test_a_file_address_of_a_folder_is_hidden_with_or_without_localhost_and_in_any_case(self):
+        """#238 review (B1): these were served in full or garbled; each is served with the folder hidden."""
+        cases = {
+            "file:///app/x": "x",
+            "FILE:///app/x": "x",
+            "file://localhost/app/x": "x",
+            "File://LOCALHOST/app/x.png": "x.png",
+            "file://localhost/app": ".",
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(served_text(text, [Path("/app")]), expected)
+
+    def test_a_data_colon_that_is_not_a_data_address_is_a_path(self):
+        """#238 review (B1): `data:` followed by a path, or no comma, is a path and its folder is hidden."""
+        folders = [Path("/app"), Path("/data")]
+        cases = {
+            "data:/app/x": "data:x",
+            "Data:/data/agent.db": "Data:agent.db",
+            "-v /host:/data:ro": "-v /host:.:ro",
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(served_text(text, folders), expected)
+
+    def test_text_that_holds_the_marker_characters_is_served_without_an_error(self):
+        """#238 review (N3): a report with the private-use marker characters is served; its folder is still hidden."""
+        self.assertEqual(served_text("0 /app/x", [Path("/app")]), "0 x")
 
     def test_mixed_text_hides_only_the_server_path(self):
         text = "https://example.com/srv/app/news and /srv/app/x.py and https://example.com/app/y"

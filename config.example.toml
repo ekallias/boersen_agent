@@ -85,7 +85,7 @@ max_tokens = 32000
 server_fallbacks = true         # Anthropic re-runs a declined request on another model; set false if your gateway rejects it
 
 [email]
-# Every generated PDF report is e-mailed to these addresses (boersen_agent/mailer.py).
+# Every generated report is e-mailed to these addresses (boersen_agent/mailer.py).
 # The password is read from the environment variable named in password_env.
 enabled = false
 smtp_host = "smtp.example.com"
@@ -94,7 +94,6 @@ user = "you@example.com"
 from = "you@example.com"
 to = ["you@example.com"]
 password_env = "SMTP_PASSWORD"
-# Daily brief: "pdf" attaches the one-page PDF (default); "html" sends a phone- and desktop-friendly
-# HTML version as the e-mail body (no charts), with no attachment. The PDF is still written to reports/.
-# Weekly reports always go out as PDF.
-daily_format = "pdf"
+# The daily brief always goes out as an HTML e-mail body (no charts), with no attachment, and no PDF is made
+# for it. Weekly reports always go out as PDF.
+# An old `daily_format = "pdf"` or `"html"` line is still accepted and has no effect.

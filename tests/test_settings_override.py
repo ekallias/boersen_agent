@@ -140,6 +140,12 @@ class SettingsFileTests(unittest.TestCase):
     def test_invalid_language_names_the_key(self):
         self.assert_error('[report]\nlanguage = "fr"\n', "report.language")
 
+    def test_the_daily_format_is_kept_in_the_file_with_either_value_and_has_no_effect(self):  # #264
+        for value in ("pdf", "html"):
+            with self.subTest(value=value):
+                self.write_file(f'[email]\ndaily_format = "{value}"\n')
+                self.assertEqual(self.load().email_daily_format, value)
+
     def test_invalid_daily_format_names_the_key(self):
         self.assert_error('[email]\ndaily_format = "docx"\n', "email.daily_format")
 

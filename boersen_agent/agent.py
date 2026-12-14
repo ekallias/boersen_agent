@@ -419,7 +419,7 @@ class Agent:
         return paths
 
     # ------------------------------------------------------------------ outputs
-    def _publish(self, pdf: Path, title: str, html: Path | None = None) -> None:
+    def _publish(self, pdf: Path, title: str) -> None:
         if self.cfg.upload_reports and self.paperless is not None:
             try:
                 self.paperless.upload_document(pdf, title=title, tags=self.cfg.report_tags or None)
@@ -427,7 +427,7 @@ class Agent:
                 self.notes.append(f"upload to Paperless failed: {e}")
         if self.cfg.email_enabled:
             try:
-                mailer.send_report(self.cfg, pdf, title, html=html)
+                mailer.send_report(self.cfg, pdf, title)
             except Exception as e:  # noqa: BLE001
                 self.notes.append(f"e-mail failed: {e}")
 
@@ -517,7 +517,7 @@ class Agent:
             self.notes.append(f"suspected splits not checked: {type(e).__name__}: {e}")
 
     def daily(self, precomputed=None, after_render=None) -> Path:
-        """after_render (hand-off finish, #172) is called with the analysis write once the PDF is written, before the
+        """after_render (hand-off finish, #172) is called with the analysis write once the brief is written, before the
         upload. Without it the analysis is not stored here."""
         backfill.refresh_daily(self)  # every stock on the backfill list, once per day, before anything else prices (#154)
         self._scan_splits()  # from the prices just refreshed (#168)
@@ -560,17 +560,18 @@ class Agent:
                                 market=brief.market_quotes(self.market.quote, self.now, self.cfg.market_items),
                                 dates_for=dates_for)
         self._save_chart_inputs(day, "daily", ctx, brief_actions=data["actions"])
-        out = self.cfg.reports_dir / f"{day}_daily-brief.pdf"
-        html = out.with_suffix(".html")
-        brief.render_pdf(data, html, out)
+        out = self.cfg.reports_dir / f"{day}_daily-brief.html"  # the daily brief is HTML only: no PDF, no upload (#264)
+        out.write_text(brief.render(data), encoding="utf-8")
         if after_render is not None and analysis is not None:
             after_render(lambda: self.store.save_analysis(day, "daily", analysis,
                                                           self.now.isoformat(timespec="seconds")))
-        mail_html = None
-        if self.cfg.email_enabled and self.cfg.email_daily_format == "html":
+        if self.cfg.email_enabled:
             mail_html = out.with_name(f"{day}_daily-brief-email.html")
             mail_html.write_text(brief_email.render_email(data), encoding="utf-8")
-        self._publish(out, f"Börsen-Agent Tagesbrief {day}", html=mail_html)
+            try:
+                mailer.send_html(self.cfg, mail_html.read_text(encoding="utf-8"), f"Börsen-Agent Tagesbrief {day}")
+            except Exception as e:  # noqa: BLE001
+                self.notes.append(f"e-mail failed: {e}")
         return out
 
     # ------------------------------------------------------------------ hand-off mode

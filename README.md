@@ -17,7 +17,7 @@ Klaus Haidorfer). **Scripts do the repeatable work, an AI analyst (Claude) does 
     all, the 9-month-low sell rule.
   - Without an API key, or if the call fails, you get the rule-based report with a banner.
 
-Outputs are a **one-page daily PDF brief** with immediate action items and a detailed report for each
+Outputs are a **one-page daily brief (HTML, also sent as the e-mail body)** with immediate action items and a detailed report for each
 new issue. The biweekly report retains the market tables, charts and per-position rule detail that
 would otherwise repeat in every daily report.
 **It is decision support for your own account, not investment advice: it never trades, and
@@ -41,7 +41,7 @@ Deployment guides:
 |---|---|---|
 | Every run (daily) | Checks Paperless for new issues of the correspondent "Börsen Signale" | — |
 | New issue (every 2 weeks) | Parses the dashboard (p5), the Dispo-Liste (p8, with ISINs, K/H/V, 9-month stops) and the ~700-stock RS list (p9–15). Re-checks the market signals and picks with live data, screens for candidates; Claude reads the issue and the facts | `reports/<issue>_newsletter-report.pdf` |
-| Daily | One-page summary of portfolio actions, strategy drift and current market context | `reports/<date>_daily-brief.pdf` |
+| Daily | One-page summary of portfolio actions, strategy drift and current market context | `reports/<date>_daily-brief.html` (no PDF) |
 
 Charts:
 - **Issue report:** Gesamtsystem per issue, Zinsstruktur (newsletter vs. computed), the stock list
@@ -239,8 +239,8 @@ for each series it re-fetches.
 
 A web view of the same data: overview, daily brief, issue report, archive, positions, securities and stocks. Most
 pages are read-only. It is for the LAN only, with one owner account, and its pages follow the report language (English or German). The web view
-never changes `config.toml` or the rules. Two exceptions. The signed-in **Settings** page changes four
-settings (report language, the market strip of the daily brief, the daily e-mail format, the conclusion page) and
+never changes `config.toml` or the rules. Two exceptions. The signed-in **Settings** page changes three
+settings (report language, the market strip of the daily brief, the conclusion page) and
 the AI model of the daily brief and of the weekly report (each one chosen from a drop-down list). They are saved to
 `web-settings.toml` in the data folder, which overrides `config.toml`; `config.toml` is never written. The change
 applies from the next daily or weekly run. Reset returns a setting to its `config.toml` value. Saving needs sign-in

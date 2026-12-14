@@ -117,7 +117,7 @@ is never written. Only these keys are read or written, and nothing else from the
 |---|---|
 | `report.language` | `en` or `de` |
 | `brief.market_items` | 1 to 6 items, each with `label`, `symbol` and `kind` (`index`, `usd`, `fx`, `yield`) |
-| `email.daily_format` | `pdf` or `html` |
+| `email.daily_format` | `pdf` or `html`; no longer shown or changed in the web view and without effect (the daily brief is always HTML). A stored value still loads, and a save drops it. |
 | `report.conclusion_page` | a whole page number from 1, or `off` |
 | `ai.model_daily` | the model of the daily brief: one name from the drop-down list (see below) |
 | `ai.model_issue` | the model of the weekly report: one name from the drop-down list (see below) |
@@ -128,7 +128,7 @@ characters; it need not be in the list (a model that a later `config.toml` no lo
 
 - `GET /settings`: signed in, `200` page. Each setting shows its effective value, whether it comes from
   `config.toml` or was changed in the web view, and the `config.toml` value for Reset. Signed out: `303` to `/login`.
-- `POST /settings`: form fields `csrf`, `language`, `daily_format`, `conclusion_page`, `label_1`..`label_6`,
+- `POST /settings`: form fields `csrf`, `language`, `conclusion_page`, `label_1`..`label_6`,
   `symbol_1`..`symbol_6`, `kind_1`..`kind_6` (blank rows are dropped). Signed out: `303` to `/login`, nothing
   written. A missing or wrong `csrf` token (per session, HMAC of the session cookie): `400`, nothing written. Any
   invalid value: `400`, the page names each field, nothing is written and the entries stay on the page. Valid:

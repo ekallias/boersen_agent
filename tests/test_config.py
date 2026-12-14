@@ -42,6 +42,26 @@ class ConfigKeyTests(unittest.TestCase):
         self.assertEqual(c.email_daily_format, "html")
 
 
+class DailyFormatKeyTests(unittest.TestCase):
+    """#264: the daily brief is always HTML. The key stays accepted so old files load; it has no effect."""
+
+    def test_pdf_and_html_load(self):
+        for value in ("pdf", "html"):
+            with self.subTest(value=value):
+                self.assertEqual(_load_text(MINIMAL + f'[email]\ndaily_format = "{value}"\n').email_daily_format, value)
+
+    def test_another_value_is_rejected_with_the_existing_message(self):
+        with self.assertRaisesRegex(ValueError, "email.daily_format must be"):
+            _load_text(MINIMAL + '[email]\ndaily_format = "docx"\n')
+
+    def test_the_example_config_loads_and_offers_no_pdf_choice_for_the_daily_brief(self):
+        path = Path(__file__).resolve().parent.parent / "config.example.toml"
+        text = path.read_text(encoding="utf-8")
+        self.assertIn("always goes out as an HTML e-mail body", text)
+        self.assertNotIn('"pdf" attaches', text)
+        self.assertEqual(config.load(str(path)).email_daily_format, "html")
+
+
 class MarketStocksTests(unittest.TestCase):
     """[[market.stocks]]: stocks that get the full history (#154)."""
 

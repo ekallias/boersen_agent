@@ -189,7 +189,7 @@ class RecoveryDailyRun(AgentFixture):
         self.cfg.email_enabled, self.cfg.email_daily_format = True, "html"
         real = agent_mod.live_metrics
         with mock.patch.object(agent_mod, "live_metrics", side_effect=self.flagged_metrics(real)), \
-             mock.patch.object(agent_mod.mailer, "send_report"):
+             mock.patch.multiple(agent_mod.mailer, send_report=mock.DEFAULT, send_html=mock.DEFAULT):
             self.run_agent(FakeAI())
         day = "2026-11-05"
         cards = {it["key"]: it["data"] for it in self.store.chart_inputs(day, "daily") if it["kind"] == "brief_action"}
@@ -206,7 +206,7 @@ class RecoveryDailyRun(AgentFixture):
 
     def test_without_the_flag_no_row_has_the_pill(self):
         self.cfg.email_enabled, self.cfg.email_daily_format = True, "html"
-        with mock.patch.object(agent_mod.mailer, "send_report"):
+        with mock.patch.multiple(agent_mod.mailer, send_report=mock.DEFAULT, send_html=mock.DEFAULT):
             self.run_agent(FakeAI())
         day = "2026-11-05"
         cards = [it["data"] for it in self.store.chart_inputs(day, "daily") if it["kind"] == "brief_action"]
@@ -230,7 +230,9 @@ class RecoveryDailyRun(AgentFixture):
 
         with mock.patch.object(brief, "daily_data", side_effect=four_flagged):
             paths = self.run_agent(FakeAI())
-        daily_pdf = next(p for p in paths if p.name.endswith("daily-brief.pdf"))
+        daily_html = next(p for p in paths if p.name.endswith("daily-brief.html"))
+        daily_pdf = daily_html.with_name("print-check.pdf")  # the daily run writes no PDF (#264); print the page here
+        brief.write_pdf(daily_html, daily_pdf)
         pages = subprocess.run(["pdfinfo", str(daily_pdf)], capture_output=True, text=True, check=True).stdout
         self.assertIn("Pages:           1", pages)
         text = subprocess.run(["pdftotext", str(daily_pdf), "-"], capture_output=True, text=True, check=True).stdout
@@ -272,7 +274,7 @@ class _FlaggedRun(AgentFixture):
         # The breach level is pinned on purpose (see the PR body): the German text is checked at 24,68.
         live = _flagged(agent_mod.live_metrics) if flagged else agent_mod.live_metrics
         with mock.patch.object(agent_mod, "live_metrics", side_effect=live), \
-             mock.patch.object(agent_mod.mailer, "send_report"):
+             mock.patch.multiple(agent_mod.mailer, send_report=mock.DEFAULT, send_html=mock.DEFAULT):
             return self.run_agent(ai)
 
     def read_report(self, name):
@@ -329,7 +331,7 @@ class RecoveryGermanBriefTests(_FlaggedRun):
             return captured["data"]
 
         with mock.patch.object(brief, "daily_data", side_effect=capture), \
-             mock.patch.object(agent_mod.mailer, "send_report"):
+             mock.patch.multiple(agent_mod.mailer, send_report=mock.DEFAULT, send_html=mock.DEFAULT):
             self.run_daily("de", FakeAI(), flagged=False)
         data = dict(captured["data"])
         self.assertTrue(data["actions"], "the fixture has at least one action row")

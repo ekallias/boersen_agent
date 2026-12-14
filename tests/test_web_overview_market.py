@@ -1116,7 +1116,7 @@ class SettingsHookTests(NoRealProviderCase):
         return re.search(r'name="csrf" value="([^"]*)"', self.client.get("/settings").text).group(1)
 
     def save_rows(self, items) -> None:
-        form = {"language": "en", "daily_format": "pdf", "conclusion_page": "5",
+        form = {"language": "en", "conclusion_page": "5",
                 **settings_market([(i["label"], i["symbol"], i["kind"]) for i in items])}
         form["csrf"] = self.token()
         self.assertEqual(self.client.post("/settings", data=form, follow_redirects=False).status_code, 303)
@@ -1178,7 +1178,7 @@ class StartRowsThroughAppTests(NoRealProviderCase):
         return client
 
     def save_rows(self, items) -> None:
-        form = {"language": "en", "daily_format": "pdf", "conclusion_page": "5",
+        form = {"language": "en", "conclusion_page": "5",
                 **settings_market([(i["label"], i["symbol"], i["kind"]) for i in items])}
         form["csrf"] = re.search(r'name="csrf" value="([^"]*)"', self.client.get("/settings").text).group(1)
         r = self.client.post("/settings", data=form, follow_redirects=False)

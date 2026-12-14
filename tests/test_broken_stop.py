@@ -244,7 +244,7 @@ class BrokenStopDailyRun(AgentFixture):
 
     def test_stored_live_is_kept_and_the_brief_and_markdown_show_the_broken_low(self):
         self.cfg.email_enabled, self.cfg.email_daily_format = True, "html"
-        with mock.patch.object(agent_mod.mailer, "send_report"):
+        with mock.patch.multiple(agent_mod.mailer, send_report=mock.DEFAULT, send_html=mock.DEFAULT):
             self.run_agent(FakeAI())
         day = "2026-11-05"
         key = "US0000000009"

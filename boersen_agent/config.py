@@ -98,7 +98,7 @@ class Config:
     email_enabled: bool = False
     email_to: list[str] = field(default_factory=list)
     email_from: str | None = None
-    email_daily_format: str = "pdf"        # daily brief e-mail: "pdf" (attachment) | "html" (HTML body)
+    email_daily_format: str = "html"       # read for old files, no effect: the daily brief is always an HTML e-mail body
     smtp_host: str | None = None
     smtp_port: int = 587                    # 587: STARTTLS; 465: implicit TLS
     smtp_user: str | None = None
@@ -297,7 +297,7 @@ def load(path: str | Path | None) -> Config:
     market_items = _market_items(raw.get("brief", {}).get("market_items"))
     market_stocks = _market_stocks(mk.get("stocks"))
     em = raw.get("email", {})
-    daily_format = str(em.get("daily_format", "pdf"))
+    daily_format = str(em.get("daily_format", "html"))
     if daily_format not in ("pdf", "html"):
         raise ValueError(f"email.daily_format must be \"pdf\" or \"html\", not {daily_format!r}")
     email_to = em.get("to", [])

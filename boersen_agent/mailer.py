@@ -49,16 +49,10 @@ def send_html(cfg: Config, html: str, title: str) -> None:
     _send(cfg, msg)
 
 
-def send_report(cfg: Config, pdf: Path, title: str, html: Path | None = None) -> None:
-    """Send a report with the PDF attached, or, for the daily brief in html mode, as an HTML body.
-
-    `html` is the rendered daily brief. It is used only when [email] daily_format = "html";
-    weekly reports pass no `html` and always go out with the PDF.
-    """
+def send_report(cfg: Config, pdf: Path, title: str) -> None:
+    """Send a report with the PDF attached (the weekly newsletter report). The daily brief goes out with
+    `send_html` and has no PDF."""
     _check(cfg)
-    if html is not None and cfg.email_daily_format == "html":
-        send_html(cfg, html.read_text(encoding="utf-8"), title)
-        return
     msg = _message(cfg, title)
     msg.set_content(f"{title}\n\nSee the attached PDF.\n")
     msg.add_attachment(pdf.read_bytes(), maintype="application", subtype="pdf", filename=pdf.name)

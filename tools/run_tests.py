@@ -35,6 +35,7 @@ GIB_PER_WORKER = 1.0
 # The modules that drive Chromium through Playwright. tests/test_run_tests.py checks this list against the
 # source files, so a new browser module cannot silently land in the fast set.
 BROWSER_MODULES = frozenset({
+    "tests.test_brief_email_browser",
     "tests.test_brief_fonts_browser",
     "tests.test_browser",
     "tests.test_chart_toolbar_browser",

@@ -34,6 +34,44 @@ def _bar(pct: float, fill: str) -> str:
             f'<tr>{"".join(parts)}</tr></table>')
 
 
+def _bar_with_tick(share, target, fill: str) -> str:
+    """Allocation bar for the e-mail (#187): a fill to the share and a dark 2 px tick at the target.
+
+    Mail-safe cells only. The tick is a full-height cell (16 px) between the 8 px bands, so it reaches
+    4 px above and below the bar. The last cell has no width and takes the rest, so the bar stays one
+    column wide. Target 0 or 100 puts the tick at the left or right end.
+    """
+    s = 0.0 if share is None else max(0.0, min(float(share), 100.0))
+    if target is None:
+        segments = [("fill", s), ("track", None)]
+    else:
+        t = max(0.0, min(float(target), 100.0))
+        if t <= s:
+            segments = [("fill", t), ("tick", None), ("fill", s - t), ("track", None)]
+        else:
+            segments = [("fill", s), ("track", t - s), ("tick", None), ("track", None)]
+    cells = []
+    for kind, pct in segments:
+        if kind == "tick":
+            cells.append(f'<td valign="middle" style="width:2px; height:16px; background:{INK}; '
+                         f'font-size:0; line-height:0">&nbsp;</td>')
+            continue
+        if pct is not None and pct <= 0:
+            continue
+        colour = fill if kind == "fill" else TRACK
+        band = f'<div style="height:8px; font-size:0; line-height:0; background:{colour}">&nbsp;</div>'
+        if kind == "fill":
+            cells.append(f'<td width="{pct:g}%" valign="middle" style="width:{pct:g}%; height:16px; '
+                         f'font-size:0; line-height:0">{band}</td>')
+        elif pct is None:
+            cells.append(f'<td valign="middle" style="height:16px; font-size:0; line-height:0">{band}</td>')
+        else:
+            cells.append(f'<td valign="middle" style="width:{pct:g}%; height:16px; font-size:0; line-height:0">'
+                         f'{band}</td>')
+    return (f'<table role="presentation" class="bar" width="100%" cellpadding="0" cellspacing="0" border="0" '
+            f'style="height:16px"><tr>{"".join(cells)}</tr></table>')
+
+
 def _h2(text: str, rule: bool = True) -> str:
     border = f"border-bottom: 2px solid {INK};" if rule else ""
     return (f'<h2 style="margin: 0 0 10px; padding-bottom: 8px; {border} font-family: {SERIF}; font-weight: 400; '
@@ -136,15 +174,13 @@ def _watch(w: dict, last: bool) -> str:
 def _alloc(r: dict) -> str:
     # No share (nothing priced, #185): a dash and an empty bar; the target text stays.
     share, target = r.get("actual"), r.get("target")
-    known = share is not None
-    actual = float(share) if known else 0.0
     right = brief.alloc_text(share, target)
     colour = brief.STOP_GREY if target is None else NAVY
     return (f'<div style="margin-bottom: 14px">'
             f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
             f'<td style="font-size: 14px; font-weight: 700">{esc(r["label"])}</td>'
             f'<td align="right" style="font-size: 13px; color: {MUTED}">{esc(right)}</td></tr></table>'
-            f'<div style="margin-top: 4px">{_bar(actual, colour)}</div></div>')
+            f'<div style="margin-top: 4px">{_bar_with_tick(share, target, colour)}</div></div>')
 
 
 _STYLE = f"""
@@ -213,7 +249,6 @@ def render_email(d: dict) -> str:
 <tr><td class="pad" style="padding: 20px 20px 0">
 <div style="border-bottom: 2px solid {INK}; padding-bottom: 8px; margin-bottom: 4px">
 <span style="font-family: {SERIF}; font-size: 22px">{esc(labels["action_items"])}</span>
-<span style="float: right; font-size: 12px; color: {MUTED}; padding-top: 6px">{esc(d["actions_header"])}</span>
 </div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{actions}</table>
 </td></tr>
@@ -226,7 +261,7 @@ def render_email(d: dict) -> str:
 <tr><td class="pad" style="padding: 20px 20px 0">
 {_h2(labels["allocation"])}
 {alloc_rows}
-<div style="font-size: 12px; color: {MUTED}; margin-top: 6px">{esc(alloc["legend"])}</div>
+<div style="font-size: 12px; color: {MUTED}; margin-top: 6px"><span style="display: inline-block; width: 2px; height: 10px; background: {INK}; margin-right: 6px; vertical-align: -1px"></span>{esc(alloc["legend"])}</div>
 <div style="font-size: 12px; color: {MUTED}">{esc(alloc["note"])}</div>
 {f'<div style="font-size: 12px; color: {INK}">{esc(d["unpriced"])}</div>' if d.get("unpriced") else ""}
 </td></tr>

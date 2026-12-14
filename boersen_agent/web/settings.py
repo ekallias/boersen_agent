@@ -26,9 +26,8 @@ NOTICES = {
 }
 MODEL_FIELDS = {"ai.model_daily": "model_daily", "ai.model_issue": "model_issue"}
 LANGUAGE_NAMES = {"en": "English", "de": "Deutsch"}  # the names stay in their own language, in both UIs
-FORMAT_NAMES = {"pdf": "PDF attachment", "html": "HTML in the e-mail body"}  # English keys, translated where shown
 LABELS = {"report.language": "Report language", "brief.market_items": "Market strip (daily brief)",
-          "email.daily_format": "Daily brief e-mail format", "report.conclusion_page": "Conclusion page",
+          "report.conclusion_page": "Conclusion page",
           **so.MODEL_LABELS}
 
 
@@ -36,8 +35,6 @@ def _shown(key: str, value) -> str:
     """A stored or effective value as the page shows it."""
     if key == "report.language":
         return LANGUAGE_NAMES.get(value, str(value))
-    if key == "email.daily_format":
-        return i18n._(FORMAT_NAMES[value]) if value in FORMAT_NAMES else str(value)
     if key == "report.conclusion_page":
         return i18n._("off") if value is None else i18n._("page {n}").format(n=value)
     if key in so.MODEL_KEYS:
@@ -49,7 +46,6 @@ def _current(cfg) -> dict:
     """The effective values, for the form when nothing was submitted."""
     return {
         "report.language": cfg.report_language,
-        "email.daily_format": cfg.email_daily_format,
         "report.conclusion_page": "off" if cfg.conclusion_page is None else str(cfg.conclusion_page),
         "brief.market_items": cfg.market_items,
     }
@@ -89,7 +85,7 @@ def _view(cfg, form: dict | None) -> dict:
     if form is None:
         inputs = current
     else:
-        inputs = {"report.language": form.get("language", ""), "email.daily_format": form.get("daily_format", ""),
+        inputs = {"report.language": form.get("language", ""),
                   "report.conclusion_page": form.get("conclusion_page", "")}
     rows = []
     for i in range(1, ROWS + 1):
@@ -101,7 +97,7 @@ def _view(cfg, form: dict | None) -> dict:
                     "kind": form.get(f"kind_{i}", "index")}
         rows.append({"n": i, **item})
     settings = []
-    for key in so.KEYS:
+    for key in so.SHOWN_KEYS:
         source = cfg.settings_source.get(key, "config.toml")
         settings.append({"key": key, "label": i18n._(LABELS[key]), "shown": _shown(key, current_effective(cfg, key)),
                          "source": source, "base": _shown(key, _config_value(cfg, base, key)),
@@ -110,12 +106,11 @@ def _view(cfg, form: dict | None) -> dict:
                "options": _model_options(cfg, key)} for key in so.MODEL_KEYS]
     return {"inputs": inputs, "rows": rows, "settings": settings, "models": models, "ai_note": _ai_note(cfg),
             "languages": list(LANGUAGE_NAMES.items()),
-            "formats": [(code, i18n._(name)) for code, name in FORMAT_NAMES.items()],
             "kinds": sorted(config.MARKET_KINDS)}
 
 
 def current_effective(cfg, key: str):
-    return {"report.language": cfg.report_language, "email.daily_format": cfg.email_daily_format,
+    return {"report.language": cfg.report_language,
             "report.conclusion_page": cfg.conclusion_page, "brief.market_items": cfg.market_items,
             "ai.model_daily": cfg.ai_model_daily or cfg.ai_model,
             "ai.model_issue": cfg.ai_model_issue or cfg.ai_model}[key]
@@ -148,7 +143,6 @@ def _parse(form: dict) -> tuple[dict, list[str]]:
             errors.append(f"{e.label}: {e.reason}.")
 
     take("report.language", lambda: so.normalise("report.language", form.get("language", "")))
-    take("email.daily_format", lambda: so.normalise("email.daily_format", form.get("daily_format", "")))
     take("report.conclusion_page", lambda: so.normalise("report.conclusion_page", form.get("conclusion_page", "")))
     rows = [{"label": form.get(f"label_{i}", ""), "symbol": form.get(f"symbol_{i}", ""),
              "kind": form.get(f"kind_{i}", "")} for i in range(1, ROWS + 1)]

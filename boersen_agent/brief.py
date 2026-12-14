@@ -1,7 +1,8 @@
-"""The daily brief as a one-page HTML/PDF (layout from the Börsen-Agent brief template).
+"""The daily brief as a one-page HTML page (layout from the Börsen-Agent brief template).
 
-`daily_data()` turns the report context into the brief's data; `render()` lays it out as HTML and
-`write_pdf()` prints it with headless Chrome (or WeasyPrint if installed). Fixed labels come from
+`daily_data()` turns the report context into the brief's data; `render()` lays it out as the print-layout HTML page.
+The daily brief is HTML only; `write_pdf()` (headless Chrome, or WeasyPrint if installed) serves the weekly
+newsletter report (`weekly.py`). Fixed labels come from
 i18n, so the brief follows the configured report language.
 """
 from __future__ import annotations

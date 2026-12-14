@@ -16,7 +16,7 @@ import weasyprint.urls as weasy_urls
 from fastapi.testclient import TestClient
 
 from boersen_agent import agent as agent_mod
-from boersen_agent import chart_data, cli, config, i18n, marketdata, weekly
+from boersen_agent import brief, chart_data, cli, config, i18n, marketdata, weekly
 from boersen_agent.agent import Agent
 from boersen_agent.analyst import Analysis
 from boersen_agent.marketdata import CSVProvider, Market, Match
@@ -209,12 +209,11 @@ class AgentEndToEnd(AgentFixture):
     def test_run_ingests_once_and_writes_pdf_reports_with_ai(self):
         ai = FakeAI()
         paths = self.run_agent(ai)
-        self.assertEqual([p.name for p in paths], ["2026-22_newsletter-report.pdf", "2026-11-05_daily-brief.pdf"])
-        for p in paths:
-            self.assertEqual(p.read_bytes()[:5], b"%PDF-")
+        self.assertEqual([p.name for p in paths], ["2026-22_newsletter-report.pdf", "2026-11-05_daily-brief.html"])
+        self.assertEqual(paths[0].read_bytes()[:5], b"%PDF-")
         self.assertGreater(paths[0].stat().st_size, 20_000)                         # issue charts are embedded
-        pages = subprocess.run(["pdfinfo", str(paths[1])], capture_output=True, text=True, check=True).stdout
-        self.assertIn("Pages:           1", pages)
+        self.assertIn("<html", paths[1].read_text(encoding="utf-8"))
+        self.assertFalse((self.cfg.reports_dir / "2026-11-05_daily-brief.pdf").exists())  # no daily PDF (#264)
         self.assertEqual(self.store.issue_keys(), ["2026-22"])                       # duplicate upload skipped
         daily = (self.cfg.reports_dir / "2026-11-05_daily-brief.md").read_text()
         self.assertIn("Test headline", daily)
@@ -236,8 +235,8 @@ class AgentEndToEnd(AgentFixture):
         self.assertIn('"previous_ai_notes": "watch BSP"', daily_req["messages"][0]["content"][-1]["text"])
         stored = self.store.last_analysis()
         self.assertEqual(stored["position_calls"][0]["confidence"] <= 100, True)     # clamped
-        self.assertEqual(len(self.pl.uploaded), 2)
-        self.assertTrue(all(name.endswith(".pdf") for name, _ in self.pl.uploaded))
+        self.assertEqual(len(self.pl.uploaded), 1)  # the newsletter report only; the daily brief is not uploaded
+        self.assertTrue(all(name.endswith("_newsletter-report.pdf") for name, _ in self.pl.uploaded))
 
     def test_daily_and_weekly_runs_send_their_own_chosen_model(self):
         # #99: the daily brief and the weekly report each send their own model; the [ai] model is the fallback.
@@ -265,7 +264,7 @@ class AgentEndToEnd(AgentFixture):
             paths = self.run_agent(ai=None)
         daily = (self.cfg.reports_dir / "2026-11-05_daily-brief.md").read_text()
         self.assertIn("no Anthropic credentials", daily)
-        self.assertTrue(all(p.read_bytes()[:5] == b"%PDF-" for p in paths))
+        self.assertEqual(paths[0].read_bytes()[:5], b"%PDF-")  # the newsletter report; the daily brief is HTML
 
     def test_daily_brief_pdf_is_one_page_without_repeated_charts(self):
         with mock.patch.dict(marketdata.RATE_SOURCES, rates()), \
@@ -273,7 +272,9 @@ class AgentEndToEnd(AgentFixture):
             agent = Agent(self.cfg, self.store, self.market, self.pl, datetime(2026, 11, 5, 18, 0),
                           ai_client=FakeAI())
             path = agent.daily()
-        info = subprocess.run(["pdfinfo", str(path)], capture_output=True, text=True, check=True).stdout
+        pdf = path.with_name("print-check.pdf")  # the daily run writes no PDF (#264); the page must still print on one
+        brief.write_pdf(path, pdf)
+        info = subprocess.run(["pdfinfo", str(pdf)], capture_output=True, text=True, check=True).stdout
         self.assertIn("Pages:           1", info)
         markdown = (self.cfg.reports_dir / "2026-11-05_daily-brief.md").read_text()
         self.assertNotIn("Distance to the 9-month stop", markdown)
@@ -282,7 +283,7 @@ class AgentEndToEnd(AgentFixture):
     def test_second_run_same_day_does_not_reingest(self):
         self.run_agent(FakeAI())
         paths = self.run_agent(FakeAI(), hour=19)
-        self.assertEqual([p.name for p in paths], ["2026-11-05_daily-brief.pdf"])
+        self.assertEqual([p.name for p in paths], ["2026-11-05_daily-brief.html"])
 
     def test_runs_leave_chart_inputs_in_the_store(self):
         self.run_agent(FakeAI())
@@ -884,7 +885,7 @@ class HandoffChecks(AgentFixture):
         with mock.patch.object(agent_mod.weekly, "render_issue", side_effect=RuntimeError("render broke")):
             res = self.finish(out)
         self.assertEqual(res["failed"], ["issue"])
-        self.assertEqual([Path(p).name for p in res["reports"]], ["2026-11-05_daily-brief.pdf"])
+        self.assertEqual([Path(p).name for p in res["reports"]], ["2026-11-05_daily-brief.html"])
         self.assertEqual(res["problems"], ["issue: report not written: RuntimeError: render broke"])
         self.assertEqual(res["headline"], "Session headline")
         self.assertEqual(self.analysis_scopes(), ["daily"])
@@ -931,7 +932,7 @@ class HandoffChecks(AgentFixture):
         with mock.patch.object(Store, "_write_suggestions", side_effect=fail_only_the_issue), \
              self.assertRaises(RuntimeError):
             self.finish(out)
-        self.assertTrue((self.cfg.reports_dir / "2026-11-05_daily-brief.pdf").exists())
+        self.assertTrue((self.cfg.reports_dir / "2026-11-05_daily-brief.html").exists())
         self.assertEqual(self.analysis_scopes(), ["daily"])  # the issue's write was rolled back
         self.assertEqual(self.stored("daily")["headline"], "Session headline")
 
@@ -1390,14 +1391,11 @@ class WebSettingsOverride(unittest.TestCase):
             paths = self.run_agent(FakeAI(), day=6)  # the next run
         finally:
             i18n.set_lang("en")
-        pdf = subprocess.run(["pdftotext", "-layout", str(paths[-1]), "-"], capture_output=True,
-                             text=True, check=True).stdout
-        self.assertIn("EUR/CHF", pdf)
-        self.assertNotIn("S&P 500", pdf)
-        self.assertEqual(paths[-1].name, "2026-11-06_daily-brief.pdf")
-        pages = subprocess.run(["pdfinfo", str(paths[-1])], capture_output=True, text=True, check=True).stdout
-        self.assertIn("Pages:           1", pages)
-        self.assertIn("TAGESBRIEF", "".join(pdf.split()).upper())
+        self.assertEqual(paths[-1].name, "2026-11-06_daily-brief.html")
+        html = paths[-1].read_text(encoding="utf-8")
+        self.assertIn("EUR/CHF", html)
+        self.assertNotIn("S&P 500", html)
+        self.assertIn("TAGESBRIEF", html.upper())
         # the report written before the change is untouched
         self.assertEqual((self.cfg.reports_dir / "2026-11-05_daily-brief.md").read_bytes(), old_daily)
 
@@ -1410,7 +1408,7 @@ class UnknownStopDistance(unittest.TestCase):
     def test_unknown_distance_is_stored_as_null_and_printed_as_a_dash(self):
         write_csv(self.cfg.data_dir / "csv", "BSP", back_series(20, lambda i: 60))
         self.cfg.email_enabled, self.cfg.email_daily_format = True, "html"
-        with mock.patch.object(agent_mod.mailer, "send_report"):
+        with mock.patch.multiple(agent_mod.mailer, send_report=mock.DEFAULT, send_html=mock.DEFAULT):
             paths = self.run_agent(FakeAI())
 
         cards = {it["key"]: it["data"] for it in self.store.chart_inputs("2026-11-05", "daily")
@@ -1425,16 +1423,74 @@ class UnknownStopDistance(unittest.TestCase):
             text = html.read_text(encoding="utf-8")
             self.assertRegex(text, shown, html.name)
             self.assertNotIn("+0%", text, html.name)
-        pdf = subprocess.run(["pdftotext", "-layout", str(paths[-1]), "-"], capture_output=True,
-                             text=True, check=True).stdout
-        self.assertRegex(pdf, r"Above stop +–")
-        self.assertNotIn("+0%", pdf)
+        self.assertEqual(paths[-1].name, "2026-11-05_daily-brief.html")
 
         client = TestClient(ws.make_app(Path(self.tmp.name)))
         client.post("/login", data={"password": ws.PASSWORD})
         page = client.get("/daily/2026-11-05")
         self.assertEqual(page.status_code, 200)
         self.assertIn("Price charts", page.text)
+
+
+class DailyBriefHtmlOnlyTests(AgentFixture):
+    """#264: the daily brief is an HTML page and an HTML e-mail body. No PDF, no upload, no attachment."""
+
+    def reports(self):
+        return self.cfg.reports_dir
+
+    def test_daily_writes_no_pdf(self):
+        with mock.patch.object(brief, "write_pdf", side_effect=AssertionError("daily must not print a PDF")):
+            agent = Agent(self.cfg, self.store, self.market, self.pl, datetime(2026, 11, 5, 18, 0), ai_client=FakeAI())
+            with mock.patch.dict(marketdata.RATE_SOURCES, rates()), mock.patch.object(Agent, "_charts", return_value={}):
+                path = agent.daily()
+        self.assertEqual(path, self.reports() / "2026-11-05_daily-brief.html")
+        self.assertTrue(path.exists())
+        self.assertTrue((self.reports() / "2026-11-05_daily-brief.md").exists())
+        self.assertFalse((self.reports() / "2026-11-05_daily-brief.pdf").exists())
+        self.assertEqual(self.pl.uploaded, [])  # nothing uploaded for the daily brief
+
+    def test_run_json_names_the_html_as_the_daily_brief(self):
+        cfg_path = Path(self.tmp.name) / "config.toml"
+        cfg_path.write_text(f'[paths]\ndata_dir = "{self.cfg.data_dir}"\nreports_dir = "{self.cfg.reports_dir}"\n'
+                            '[market]\nprovider = "csv"\n[ai]\nenabled = false\n', encoding="utf-8")
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(marketdata.RATE_SOURCES, rates()), \
+             mock.patch.object(agent_mod, "parse_pdf", return_value=issue()), \
+             mock.patch.object(cli, "datetime") as fake_dt, redirect_stdout(out), redirect_stderr(err):
+            fake_dt.now.return_value = datetime(2026, 11, 5, 18, 0)
+            code = cli.main(["--config", str(cfg_path), "run", "--json"])
+        self.assertEqual(code, 0, err.getvalue())
+        data = json.loads(out.getvalue())
+        self.assertTrue(data["daily_brief"].endswith("2026-11-05_daily-brief.html"), data["daily_brief"])
+
+    def test_email_is_an_html_body_without_attachment_whatever_the_format_setting_says(self):
+        for fmt in ("pdf", "html"):
+            with self.subTest(daily_format=fmt):
+                self.cfg.email_enabled, self.cfg.email_daily_format = True, fmt
+                sent = []
+                with mock.patch.object(agent_mod.mailer, "send_html", side_effect=lambda cfg, html, title: sent.append((html, title))), \
+                     mock.patch.object(agent_mod.mailer, "send_report") as send_report:
+                    self.run_agent(FakeAI())
+                email = self.reports() / "2026-11-05_daily-brief-email.html"
+                self.assertEqual(sent, [(email.read_text(encoding="utf-8"), "Börsen-Agent Tagesbrief 2026-11-05")])
+                self.assertTrue(all(c.args[1].name.endswith("_newsletter-report.pdf") for c in send_report.call_args_list))  # weekly only
+                self.assertFalse((self.reports() / "2026-11-05_daily-brief.pdf").exists())
+
+    def test_email_off_writes_no_email_file(self):
+        self.cfg.email_enabled = False
+        with mock.patch.multiple(agent_mod.mailer, send_report=mock.DEFAULT, send_html=mock.DEFAULT) as sent:
+            self.run_agent(FakeAI())
+        self.assertFalse((self.reports() / "2026-11-05_daily-brief-email.html").exists())
+        sent["send_html"].assert_not_called()
+        sent["send_report"].assert_not_called()
+
+    def test_a_failed_daily_email_is_a_note_not_a_stop(self):
+        self.cfg.email_enabled = True
+        with mock.patch.object(agent_mod.mailer, "send_html", side_effect=OSError("smtp down")), \
+             mock.patch.object(agent_mod.mailer, "send_report"):
+            paths = self.run_agent(FakeAI())
+        self.assertEqual(paths[-1].name, "2026-11-05_daily-brief.html")
+        self.assertTrue((self.reports() / "2026-11-05_daily-brief-email.html").exists())
 
 
 class UnpricedEquityShareTests(AgentFixture):
@@ -1454,7 +1510,7 @@ class UnpricedEquityShareTests(AgentFixture):
         self.cfg.report_language = language
         self.cfg.email_enabled, self.cfg.email_daily_format = True, "html"
         try:
-            with mock.patch.object(agent_mod.mailer, "send_report"):
+            with mock.patch.multiple(agent_mod.mailer, send_report=mock.DEFAULT, send_html=mock.DEFAULT):
                 paths = self.run_agent(FakeAI())
         finally:
             i18n.set_lang("en")
@@ -1464,7 +1520,7 @@ class UnpricedEquityShareTests(AgentFixture):
 
     def assert_shares(self, language, tile, rows):
         paths, page, email = self.build(language)
-        self.assertEqual(paths[-1].name, "2026-11-05_daily-brief.pdf")
+        self.assertEqual(paths[-1].name, "2026-11-05_daily-brief.html")
         label = re.escape(self.TILE[language])
         for name, html, row in (("brief", page, self.BRIEF_ROW), ("e-mail", email, self.EMAIL_ROW)):
             with self.subTest(renderer=name, language=language):
@@ -1510,7 +1566,7 @@ class GermanBriefNumbers(AgentFixture):
         self.cfg.report_language = "de"
         self.cfg.email_enabled, self.cfg.email_daily_format = True, "html"
         try:
-            with mock.patch.object(agent_mod.mailer, "send_report"):
+            with mock.patch.multiple(agent_mod.mailer, send_report=mock.DEFAULT, send_html=mock.DEFAULT):
                 self.run_agent(FakeAI())
         finally:
             i18n.set_lang("en")

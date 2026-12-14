@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from boersen_agent import agent as agent_mod
-from boersen_agent import i18n
+from boersen_agent import brief, i18n
 from boersen_agent.portfolio import import_csv
 from tests import test_agent as ta
 
@@ -60,7 +60,7 @@ class _Run:
             self.cfg.email_enabled, self.cfg.email_daily_format = True, "html"
         self.cfg.report_language = language
         try:
-            with mock.patch.object(agent_mod.mailer, "send_report"):
+            with mock.patch.multiple(agent_mod.mailer, send_report=mock.DEFAULT, send_html=mock.DEFAULT):
                 self.paths = self.run_agent(self.ai)
         finally:
             i18n.set_lang("en")
@@ -115,7 +115,6 @@ class UnpricedCashRun(unittest.TestCase):
             self.assertIn("No price for: " + ", ".join(UNPRICED_CASH), text, html.name)
             self.assertIn("incomplete", text, html.name)
             self.assertNotIn("all positions priced", text, html.name)
-        self.assertIn("No price for: " + ", ".join(UNPRICED_CASH), pdf_text(run.paths[-1]))
 
     def test_daily_and_newsletter_markdown_say_incomplete_and_name_the_items(self):
         reports = self.shared.cfg.reports_dir
@@ -136,8 +135,11 @@ class UnpricedCashRun(unittest.TestCase):
         self.assertEqual(sorted(portfolio["unpriced_names"]), sorted(UNPRICED_CASH))
 
     def test_daily_brief_with_several_unpriced_items_is_one_page(self):
-        info = subprocess.run(["pdfinfo", str(self.shared.paths[-1])], capture_output=True, text=True,
-                              check=True).stdout
+        # The daily run writes no PDF (#264); the print layout of its HTML page must still fit one page.
+        html = self.shared.paths[-1]
+        pdf = html.with_name("print-check.pdf")
+        brief.write_pdf(html, pdf)
+        info = subprocess.run(["pdfinfo", str(pdf)], capture_output=True, text=True, check=True).stdout
         self.assertIn("Pages:           1", info)
 
     def test_german_run_says_unvollstaendig_and_names_the_items(self):
@@ -165,7 +167,7 @@ class UnpricedSecurityRun(unittest.TestCase):
     def test_security_without_a_price_is_named_everywhere_and_the_day_has_no_total(self):
         reports = self.cfg.reports_dir
         self.cfg.email_enabled, self.cfg.email_daily_format = True, "html"
-        with mock.patch.object(agent_mod.mailer, "send_report"):
+        with mock.patch.multiple(agent_mod.mailer, send_report=mock.DEFAULT, send_html=mock.DEFAULT):
             paths = self.run_agent(ta.FakeAI())
         self.assertIsNone(dict(self.store.snapshots())["2026-11-05"])
         stem = reports / "2026-11-05_daily-brief"
@@ -173,7 +175,6 @@ class UnpricedSecurityRun(unittest.TestCase):
             text = html.read_text(encoding="utf-8")
             self.assertIn("No price for: Testwerk", text, html.name)
             self.assertIn("incomplete", text, html.name)
-        self.assertIn("No price for: Testwerk", pdf_text(paths[-1]))
         self.assertIn("No price for: Testwerk", (reports / "2026-11-05_daily-brief.md").read_text())
         weekly = (reports / "2026-22_newsletter-report.html").read_text(encoding="utf-8")
         self.assertIn("No price for: Testwerk", weekly)
@@ -193,7 +194,7 @@ class AllPricedRun(unittest.TestCase):
         reports = self.cfg.reports_dir
         self.cfg.email_enabled, self.cfg.email_daily_format = True, "html"
         ai = ta.FakeAI()
-        with mock.patch.object(agent_mod.mailer, "send_report"):
+        with mock.patch.multiple(agent_mod.mailer, send_report=mock.DEFAULT, send_html=mock.DEFAULT):
             paths = self.run_agent(ai)
         self.assertIsNotNone(dict(self.store.snapshots())["2026-11-05"])
         daily = (reports / "2026-11-05_daily-brief.md").read_text()
@@ -202,7 +203,7 @@ class AllPricedRun(unittest.TestCase):
         stem = reports / "2026-11-05_daily-brief"
         brief = [Path(f"{stem}.html").read_text(encoding="utf-8"),
                  Path(f"{stem}-email.html").read_text(encoding="utf-8")]
-        for text in (daily, issue, weekly, *brief, pdf_text(paths[-1]), pdf_text(paths[0])):
+        for text in (daily, issue, weekly, *brief, pdf_text(paths[0])):
             self.assertNotIn("No price for", text)
         self.assertNotIn("(incomplete)", daily)
         self.assertNotIn("(incomplete)", issue)

@@ -56,34 +56,31 @@ class MailerTests(unittest.TestCase):
         raw = server.send_message.call_args.args[0].as_bytes()
         return BytesParser(policy=policy.default).parsebytes(raw)
 
-    def test_pdf_mode_attaches_pdf_and_has_no_html_part(self):
-        cfg = load_email(self.root)
-        self.assertEqual(cfg.email_daily_format, "pdf")
-        msg = self.sent_message(lambda: mailer.send_report(cfg, self.pdf, TITLE, html=self.html))
-        self.assertEqual(msg["Subject"], TITLE)
-        self.assertEqual(msg.get_content_type(), "multipart/mixed")
-        attachments = list(msg.iter_attachments())
-        self.assertEqual([a.get_content_type() for a in attachments], ["application/pdf"])
-        self.assertEqual(attachments[0].get_filename(), self.pdf.name)
-        self.assertNotIn("text/html", [p.get_content_type() for p in msg.walk()])
+    def test_report_is_sent_with_the_pdf_attached_and_no_html_part(self):
+        # the weekly newsletter report; the daily format setting does not change it
+        for extra in ("", 'daily_format = "pdf"', 'daily_format = "html"'):
+            with self.subTest(extra=extra):
+                cfg = load_email(self.root, extra)
+                msg = self.sent_message(lambda: mailer.send_report(cfg, self.pdf, TITLE))
+                self.assertEqual(msg["Subject"], TITLE)
+                self.assertEqual(msg.get_content_type(), "multipart/mixed")
+                attachments = list(msg.iter_attachments())
+                self.assertEqual([a.get_content_type() for a in attachments], ["application/pdf"])
+                self.assertEqual(attachments[0].get_filename(), self.pdf.name)
+                self.assertNotIn("text/html", [p.get_content_type() for p in msg.walk()])
 
-    def test_html_mode_sends_html_body_without_attachment(self):
-        cfg = load_email(self.root, 'daily_format = "html"')
-        msg = self.sent_message(lambda: mailer.send_report(cfg, self.pdf, TITLE, html=self.html))
-        self.assertEqual(msg["Subject"], TITLE)
-        self.assertEqual(msg.get_content_type(), "multipart/alternative")
-        self.assertEqual(list(msg.iter_attachments()), [])
-        parts = {p.get_content_type(): p for p in msg.iter_parts()}
-        self.assertEqual(set(parts), {"text/plain", "text/html"})
-        self.assertIn(TITLE, parts["text/plain"].get_content())
-        self.assertIn("Kurs 12,34 €", parts["text/html"].get_content())
-
-    def test_html_mode_weekly_report_still_sends_pdf(self):
-        # weekly reports pass no html file, so daily_format = "html" must not change them
-        cfg = load_email(self.root, 'daily_format = "html"')
-        msg = self.sent_message(lambda: mailer.send_report(cfg, self.pdf, TITLE))
-        self.assertEqual([a.get_content_type() for a in msg.iter_attachments()], ["application/pdf"])
-        self.assertNotIn("text/html", [p.get_content_type() for p in msg.walk()])
+    def test_send_html_sends_an_html_body_without_attachment(self):
+        for extra in ("", 'daily_format = "pdf"', 'daily_format = "html"'):  # the format setting has no effect (#264)
+            with self.subTest(extra=extra):
+                cfg = load_email(self.root, extra)
+                msg = self.sent_message(lambda: mailer.send_html(cfg, HTML, TITLE))
+                self.assertEqual(msg["Subject"], TITLE)
+                self.assertEqual(msg.get_content_type(), "multipart/alternative")
+                self.assertEqual(list(msg.iter_attachments()), [])
+                parts = {p.get_content_type(): p for p in msg.iter_parts()}
+                self.assertEqual(set(parts), {"text/plain", "text/html"})
+                self.assertIn(TITLE, parts["text/plain"].get_content())
+                self.assertIn("Kurs 12,34 €", parts["text/html"].get_content())
 
     def test_send_html_builds_the_same_envelope(self):
         cfg = load_email(self.root)
@@ -97,7 +94,7 @@ class MailerTests(unittest.TestCase):
         cfg.smtp_password = None
         with mock.patch.object(mailer.smtplib, "SMTP") as smtp:
             with self.assertRaisesRegex(ValueError, "password missing"):
-                mailer.send_report(cfg, self.pdf, TITLE, html=self.html)
+                mailer.send_report(cfg, self.pdf, TITLE)
             with self.assertRaisesRegex(ValueError, "password missing"):
                 mailer.send_html(cfg, HTML, TITLE)
         smtp.assert_not_called()
@@ -111,8 +108,8 @@ class DailyFormatConfigTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_default_is_pdf(self):
-        self.assertEqual(load_email(self.root).email_daily_format, "pdf")
+    def test_default_is_html_and_has_no_effect(self):
+        self.assertEqual(load_email(self.root).email_daily_format, "html")
 
     def test_html_is_accepted(self):
         self.assertEqual(load_email(self.root, 'daily_format = "html"').email_daily_format, "html")

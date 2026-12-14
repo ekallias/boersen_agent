@@ -19,6 +19,15 @@ File layout (TOML, same section names as config.toml):
     [ai]
     model_daily = "claude-sonnet-5-5"   # model for the daily brief
     model_issue = "claude-opus-5-5"     # model for the weekly report
+
+    [strategy.targets]                  # the target split in percent; the three add up to 100 (#170)
+    high_risk = 10.0
+    stocks = 40.0
+    safe = 50.0
+
+    [rules]                             # the nine buy and sell rules of RULES below (#170)
+    rs_top_n = 150
+    near_stop_pct = 4.0
 """
 from __future__ import annotations
 
@@ -32,13 +41,32 @@ from . import config as _config  # module import: config.py imports this module 
 from . import i18n
 
 FILE_NAME = "web-settings.toml"
+# The buy and sell rules the web view may change (#170): key -> (label on the page, whole number?, lowest, highest).
+# Whole-number rules take integers from `lowest` to `highest`; the others a number above 0 up to `highest`.
+RULES = {
+    "nine_month_weeks": ("Stop: weeks of the low (9-month rule)", True, 4, 104),
+    "rs_months": ("Relative strength: months of the median", True, 1, 36),
+    "rs_top_n": ("Buy only from the strongest N (RS rank)", True, 1, 1000),
+    "candidate_top_n": ("New ideas: top RS stocks to look at", True, 1, 200),
+    "max_new_candidates": ("New ideas: at most", True, 1, 50),
+    "kuv_normal_max": ("Price/sales (KUV) up to", False, 0, 50),
+    "kbv_fair_max": ("Price/book (KBV) up to (financials)", False, 0, 50),
+    "near_stop_pct": ("Warn when within this % of the stop", False, 0, 50),
+    "no_new_high_weeks": ("Review after weeks without a new high", True, 1, 260),
+}
+RULE_KEYS = tuple(f"rules.{name}" for name in RULES)
+SPLIT_KEY = "strategy.targets"
+TARGET_NAMES = ("high_risk", "stocks", "safe")  # the same names and order as config.DEFAULT_STRATEGY_TARGETS
+TARGET_LABELS = {"high_risk": "High risk", "stocks": "Stocks", "safe": "Safe"}
 KEYS = ("report.language", "brief.market_items", "email.daily_format", "report.conclusion_page",
-        "ai.model_daily", "ai.model_issue")
-SHOWN_KEYS = ("report.language", "brief.market_items", "report.conclusion_page", "ai.model_daily", "ai.model_issue")
+        "ai.model_daily", "ai.model_issue", SPLIT_KEY, *RULE_KEYS)
+SHOWN_KEYS = ("report.language", "brief.market_items", "report.conclusion_page", "ai.model_daily", "ai.model_issue",
+              SPLIT_KEY, *RULE_KEYS)
 MODEL_KEYS = ("ai.model_daily", "ai.model_issue")
 MODEL_LABELS = {"ai.model_daily": "Model for the daily brief", "ai.model_issue": "Model for the weekly report"}
 MAX_MODEL = 100
-SECTIONS = ("report", "brief", "email", "ai")
+SECTIONS = ("report", "brief", "email", "ai", "strategy", "rules")
+SPLIT_SUM_TOLERANCE = 0.01  # as in config.load
 LANGUAGES = ("en", "de")
 DAILY_FORMATS = ("pdf", "html")
 MAX_MARKET_ITEMS = 6
@@ -87,7 +115,74 @@ def normalise(key: str, value: Any, *, skip_blank: bool = False):
         return _market_items(key, value, skip_blank=skip_blank)
     if key in MODEL_KEYS:
         return _model(key, value)
+    if key == SPLIT_KEY:
+        return _split(key, value)
+    if key in RULE_KEYS:
+        return _rule(key, value)
     raise SettingsError(key, _t("unknown setting"))
+
+
+def _is_number(value: Any) -> bool:
+    """A real number: int or float, never a bool, never NaN or infinity."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value \
+        and value not in (float("inf"), float("-inf"))
+
+
+def _split(key: str, value: Any) -> dict[str, float]:
+    """The target split as floats: exactly high_risk, stocks and safe, each 0 or more, adding up to 100."""
+    label = _t("Target split")
+    if not isinstance(value, dict):
+        raise SettingsError(key, _t("must be a table with high_risk, stocks and safe"), label)
+    unknown = sorted(set(value) - set(TARGET_NAMES))
+    if unknown:
+        raise SettingsError(key, _t("unknown target {names}", names=", ".join(unknown)), label)
+    out: dict[str, float] = {}
+    for name in TARGET_NAMES:
+        if name not in value:
+            raise SettingsError(key, _t("{name} is missing", name=_t(TARGET_LABELS[name])), label)
+        if not _is_number(value[name]) or value[name] < 0:
+            raise SettingsError(key, _t("{name} must be a number, 0 or more", name=_t(TARGET_LABELS[name])), label)
+        out[name] = float(value[name])
+    total = sum(out.values())
+    if abs(total - 100) > SPLIT_SUM_TOLERANCE:
+        raise SettingsError(key, _t("the three must add up to 100 (they add up to {total})", total=f"{total:g}"), label)
+    return out
+
+
+def _rule(key: str, value: Any):
+    """One buy or sell rule, checked against the allowed range of RULES (a guard rail against a nonsense value)."""
+    name = key.split(".", 1)[1]
+    label, whole, low, high = RULES[name]
+    label = _t(label)
+    if whole:
+        if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+            raise SettingsError(key, _t("must be a whole number from {low} to {high}, not {value}", low=low, high=high,
+                                        value=_shown(value)), label)
+        return value
+    if not _is_number(value) or not 0 < value <= high:
+        raise SettingsError(key, _t("must be a number above 0, up to {high}, not {value}", high=high,
+                                    value=_shown(value)), label)
+    return float(value)
+
+
+def number_from_text(key: str, text: Any, label: str):
+    """A form field as a number (a decimal comma is fine). Empty or not a number is an error naming the field.
+    Whole-number rules take digits only. Range checks are left to normalise."""
+    raw = text.strip() if isinstance(text, str) else ""
+    if not raw:
+        raise SettingsError(key, _t("must not be empty"), label)
+    name = key.split(".", 1)[1] if key.startswith("rules.") else None
+    if name is not None and RULES[name][1]:
+        if not (raw.isascii() and raw.isdigit()):
+            raise SettingsError(key, _t("must be a whole number, not {value}", value=_shown(raw)), label)
+        return int(raw)
+    try:
+        number = float(raw.replace(",", "."))
+    except ValueError:
+        raise SettingsError(key, _t("must be a number, not {value}", value=_shown(raw)), label) from None
+    if not _is_number(number):
+        raise SettingsError(key, _t("must be a number, not {value}", value=_shown(raw)), label)
+    return number
 
 
 def _model(key: str, value: Any) -> str:
@@ -198,6 +293,11 @@ def render(values: dict[str, Any]) -> str:
         pairs = [(key.split(".", 1)[1], values[key]) for key in KEYS if key in values and key.startswith(section + ".")]
         if not pairs:
             continue
+        if section == "strategy":  # the split is a table of its own: [strategy.targets]
+            lines.append("[strategy.targets]")
+            lines.extend(f"{n} = {float(values[SPLIT_KEY][n])!r}" for n in TARGET_NAMES)
+            lines.append("")
+            continue
         lines.append(f"[{section}]")
         for name, value in pairs:
             if name == "market_items":
@@ -206,6 +306,8 @@ def render(values: dict[str, Any]) -> str:
                 lines.append(f"market_items = [\n{rows},\n]")
             elif isinstance(value, int):
                 lines.append(f"{name} = {value}")
+            elif isinstance(value, float):
+                lines.append(f"{name} = {value!r}")
             else:
                 lines.append(f"{name} = {_toml_str(value)}")
         lines.append("")

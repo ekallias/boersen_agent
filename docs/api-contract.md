@@ -8,7 +8,7 @@ Decisions behind it: LAN only, one owner account, English UI, desktop first, Pha
 ## Conventions
 
 - Base path `/api`. JSON, UTF-8. All endpoints are `GET` except `POST /api/login` and `POST /api/logout`, and the
-  Settings forms (`POST /settings`, `POST /settings/reset`, `POST /settings/models`, see "Settings" below; the one
+  Settings forms (`POST /settings`, `POST /settings/reset`, `POST /settings/models`, `POST /settings/split`, `POST /settings/rules`, see "Settings" below; the one
   exception to read-only, #68, #99),
   and the signed-in trade forms (`/trades/...` POST routes, see "Trades" below; the only writes to the portfolio, #69).
   The web app never writes to config.toml or rules; the portfolio is written only by the two trade save paths.
@@ -107,9 +107,10 @@ Request `{"password": string}`. `200 {"ok": true}` and sets the cookie; `401 una
 `204`, ends that session on the server (so a copy of its cookie is refused afterwards, also across restarts, while
 other signed-in sessions stay valid), and clears the cookie.
 
-## Settings (#68, #99): the one write besides sign-in
+## Settings (#68, #99, #170): the one write besides sign-in
 
-A signed-in HTML page at `/settings` (not under `/api`) changes four settings and the AI model of each run type. They
+A signed-in HTML page at `/settings` (not under `/api`) changes four settings, the AI model of each run type, the
+target split and nine buy and sell rules. The Settings page stays the only write besides sign-in. They
 are saved to `web-settings.toml` in the data folder, which overrides the same settings in `config.toml`. `config.toml`
 is never written. Only these keys are read or written, and nothing else from the file or the config is shown or returned:
 
@@ -121,6 +122,23 @@ is never written. Only these keys are read or written, and nothing else from the
 | `report.conclusion_page` | a whole page number from 1, or `off` |
 | `ai.model_daily` | the model of the daily brief: one name from the drop-down list (see below) |
 | `ai.model_issue` | the model of the weekly report: one name from the drop-down list (see below) |
+| `strategy.targets` | the target split in percent, stored as the table `[strategy.targets]` with exactly `high_risk`, `stocks`, `safe`: each a number of 0 or more, adding up to 100 (tolerance 0.01, as in `config.toml`) |
+| `rules.nine_month_weeks` | stop: weeks of the low (9-month rule): whole number 4 to 104 |
+| `rules.rs_months` | relative strength: months of the median: whole number 1 to 36 |
+| `rules.rs_top_n` | buy only from the strongest N (RS rank): whole number 1 to 1000 |
+| `rules.candidate_top_n` | new ideas: top RS stocks to look at: whole number 1 to 200 |
+| `rules.max_new_candidates` | new ideas: at most: whole number 1 to 50 |
+| `rules.kuv_normal_max` | price/sales (KUV) up to: number above 0, up to 50 |
+| `rules.kbv_fair_max` | price/book (KBV) up to (financials): number above 0, up to 50 |
+| `rules.near_stop_pct` | warn when within this % of the stop: number above 0, up to 50 |
+| `rules.no_new_high_weeks` | review after weeks without a new high: whole number 1 to 260 |
+
+File layout (same section names as `config.toml`): `[report]`, `[brief]`, `[email]`, `[ai]`, `[strategy.targets]` and
+`[rules]`. The market-level signal rules, `stale_newsletter_days`, `strategy.diversified_weight`,
+`strategy.high_risk_isins`, `fund_allocations` and `[market]` stay in `config.toml`: a file that holds any other key
+in `[strategy]` or `[rules]` (also a rule that `config.toml` allows), an unknown target name, a split that does not
+add up to 100, or a rule out of range or of the wrong type (a boolean, text) fails to load with a message that names
+`web-settings.toml` and the key. Without `[strategy]` and `[rules]` the file loads as before.
 
 The file may hold no other `[ai]` key. Any other key (for example `base_url`) makes loading fail with a message that
 names the key, never its value. A stored model must be non-empty text without control characters, at most 100
@@ -139,12 +157,29 @@ characters; it need not be in the list (a model that a later `config.toml` no lo
   those in `config.example.toml`, and the one in effect now, without duplicates): `400`, the page names the field,
   nothing is written. A value equal to the `config.toml` value stores nothing. Valid: the file is replaced in one step,
   other keys in it are kept, `303` to `/settings?notice=models_saved`. The server never switches a model itself.
-- `POST /settings/reset`: form fields `csrf` and `setting` (one of the keys in the table). Removes that key from the file
+- `POST /settings/split`: form fields `csrf`, `target_high_risk`, `target_stocks`, `target_safe` (a decimal comma is
+  accepted). A missing, empty or non-numeric field, a negative number or a sum that is not 100 (tolerance 0.01):
+  `400`, the page names the field, nothing is written and the entries stay. Valid: the split is stored (not when it
+  equals the `config.toml` split), other keys are kept, `cfg.strategy_targets` has the new values at once,
+  `303` to `/settings?notice=split_saved`.
+- `POST /settings/rules`: form fields `csrf` and one field per rule, named by the rule (`nine_month_weeks`,
+  `rs_months`, `rs_top_n`, `candidate_top_n`, `max_new_candidates`, `kuv_normal_max`, `kbv_fair_max`, `near_stop_pct`,
+  `no_new_high_weeks`). Any empty, non-numeric or out-of-range field: `400`, the page names the field and the reason,
+  nothing is written (not even the valid fields) and the entries stay. Valid: each rule that differs from `config.toml`
+  is stored, one that equals it is not, other keys are kept, `cfg.rules` has the new values at once, `303` to
+  `/settings?notice=rules_saved`.
+- `POST /settings/reset`: form fields `csrf` and `setting` (one of the keys in the table, so `strategy.targets` or
+  `rules.<key>`). Removes that key from the file
   (the file is removed when no key is left), `303` to `/settings?notice=reset`. Saving or resetting one setting keeps
   the others, including a stored model that `config.toml` no longer names.
 - The model drop-downs show the effective model, its source (`config.toml` or web view), the `config.toml` value
   (`[ai] model` when a run type has no entry of its own) and Reset. The page notes that a model change affects AI cost
   and the analysis text, and that it has no effect when AI is off (`[ai] enabled = false`) or in hand-off mode.
+- The split and the rules change which stocks are suggested to buy or sell and the strategy rows of the brief and
+  reports, from the next daily or weekly run; stored suggestions and reports do not change. The one exception: the
+  stock page calculates the relative strength when it is opened, so `rules.rs_months` changes that number at once, and
+  the page says so. Places that show a near-stop warning or a stop line use the effective `near_stop_pct` and
+  `nine_month_weeks`.
 - The values apply from the next daily or weekly run, and the page says so. Reports already made do not change.
   Saving or resetting starts no run, makes no AI call and reads no market data. A model that fails during a run gives
   the report without AI analysis, with the reason, as before; `server_fallbacks` is unchanged.

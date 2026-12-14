@@ -1,5 +1,6 @@
-"""The Settings page (#68, #99): the one write besides sign-in. It changes four settings (report language, market
-strip, daily e-mail format, conclusion page) and the AI model of the daily brief and of the weekly report.
+"""The Settings page (#68, #99, #170): the one write besides sign-in. It changes four settings (report language, market
+strip, daily e-mail format, conclusion page), the AI model of the daily brief and of the weekly report, the target
+split of the portfolio and nine buy and sell rules.
 The choices are saved to web-settings.toml in the data folder. config.toml is never written, and nothing is run:
 a change applies from the next daily or weekly run, and saving makes no AI call.
 """
@@ -21,14 +22,21 @@ NOTICES = {
     "saved": "Saved. The new values apply from the next daily or weekly run. Reports already made do not change.",
     "reset": "Reset to the config.toml value. It applies from the next daily or weekly run; "
              "reports already made do not change.",
+    "split_saved": "Saved. The target split applies from the next daily or weekly run and changes the strategy rows "
+                   "of the brief and the reports. Reports already made do not change. Saving starts no run.",
+    "rules_saved": "Saved. The rules apply from the next daily or weekly run and change which stocks are suggested "
+                   "to buy or sell. Reports already made do not change. Saving starts no run and makes no AI call.",
     "models_saved": "Saved. The model applies from the next daily or weekly run. It changes AI cost and the "
                     "analysis text. Saving starts no run and makes no AI call.",
 }
+SPLIT_FIELDS = {name: f"target_{name}" for name in so.TARGET_NAMES}  # form field of each target
+KEPT_KEYS = (*so.MODEL_KEYS, so.SPLIT_KEY, *so.RULE_KEYS)  # stored by the other forms: the first form keeps them
 MODEL_FIELDS = {"ai.model_daily": "model_daily", "ai.model_issue": "model_issue"}
 LANGUAGE_NAMES = {"en": "English", "de": "Deutsch"}  # the names stay in their own language, in both UIs
 LABELS = {"report.language": "Report language", "brief.market_items": "Market strip (daily brief)",
           "report.conclusion_page": "Conclusion page",
-          **so.MODEL_LABELS}
+          so.SPLIT_KEY: "Target split", **so.MODEL_LABELS,
+          **{f"rules.{name}": row[0] for name, row in so.RULES.items()}}
 
 
 def _shown(key: str, value) -> str:
@@ -39,6 +47,10 @@ def _shown(key: str, value) -> str:
         return i18n._("off") if value is None else i18n._("page {n}").format(n=value)
     if key in so.MODEL_KEYS:
         return str(value)
+    if key == so.SPLIT_KEY:
+        return " · ".join(f"{i18n._(so.TARGET_LABELS[n])} {value[n]:g} %" for n in so.TARGET_NAMES)
+    if key in so.RULE_KEYS:
+        return f"{value:g}"
     return "; ".join(f"{i['label']} ({i['symbol']}, {i['kind']})" for i in value)
 
 
@@ -78,7 +90,26 @@ def _stored(path) -> dict:
     return so.read(path) if path.exists() else {}
 
 
-def _view(cfg, form: dict | None) -> dict:
+def _split_rows(cfg, base: dict, form: dict | None) -> list[dict]:
+    """The three split fields: the submitted text after an error, else the effective value."""
+    return [{"field": SPLIT_FIELDS[n], "label": i18n._(so.TARGET_LABELS[n]),
+             "value": f"{cfg.strategy_targets[n]:g}" if form is None else form.get(SPLIT_FIELDS[n], ""),
+             "base": f"{base[so.SPLIT_KEY][n]:g}"} for n in so.TARGET_NAMES]
+
+
+def _rule_rows(cfg, base: dict, form: dict | None) -> list[dict]:
+    rows = []
+    for name, (label, whole, low, high) in so.RULES.items():
+        key = f"rules.{name}"
+        hint = (i18n._("whole number from {low} to {high}") if whole
+                else i18n._("number above 0, up to {high}")).format(low=low, high=high)
+        rows.append({"field": name, "label": i18n._(label), "hint": hint,
+                     "value": f"{cfg.rules[name]:g}" if form is None else form.get(name, ""),
+                     "base": f"{base[key]:g}", "source": cfg.settings_source.get(key, "config.toml")})
+    return rows
+
+
+def _view(cfg, form: dict | None, split_form: dict | None = None, rules_form: dict | None = None) -> dict:
     """What the template needs: the form's inputs (submitted or current) and one row per setting."""
     current = _current(cfg)
     base = config.base_settings(cfg)
@@ -105,11 +136,17 @@ def _view(cfg, form: dict | None) -> dict:
     models = [{"field": MODEL_FIELDS[key], "label": i18n._(LABELS[key]), "selected": current_effective(cfg, key),
                "options": _model_options(cfg, key)} for key in so.MODEL_KEYS]
     return {"inputs": inputs, "rows": rows, "settings": settings, "models": models, "ai_note": _ai_note(cfg),
+            "split": _split_rows(cfg, base, split_form), "rules": _rule_rows(cfg, base, rules_form),
+            "split_source": cfg.settings_source.get(so.SPLIT_KEY, "config.toml"),
             "languages": list(LANGUAGE_NAMES.items()),
             "kinds": sorted(config.MARKET_KINDS)}
 
 
 def current_effective(cfg, key: str):
+    if key == so.SPLIT_KEY:
+        return cfg.strategy_targets
+    if key in so.RULE_KEYS:
+        return cfg.rules[key.split(".", 1)[1]]
     return {"report.language": cfg.report_language,
             "report.conclusion_page": cfg.conclusion_page, "brief.market_items": cfg.market_items,
             "ai.model_daily": cfg.ai_model_daily or cfg.ai_model,
@@ -121,10 +158,11 @@ def _notice(name: str | None) -> str | None:
 
 
 def _settings_page(request: Request, cfg, form: dict | None = None, errors: list[str] | None = None,
-                   notice: str | None = None, status: int = 200) -> HTMLResponse:
+                   notice: str | None = None, status: int = 200, split_form: dict | None = None,
+                   rules_form: dict | None = None) -> HTMLResponse:
     token = request.app.state.sessions.csrf_token(request.cookies.get(auth.COOKIE))
     return pages._page(request, "settings.html", i18n._("Settings"), status_code=status,
-                       s=_view(cfg, form), errors=errors or [], notice=_notice(notice), csrf=token)
+                       s=_view(cfg, form, split_form, rules_form), errors=errors or [], notice=_notice(notice), csrf=token)
 
 
 def _csrf_ok(request: Request, given: str | None) -> bool:
@@ -173,8 +211,9 @@ async def settings_save(request: Request):
     overrides = {key: value for key, value in values.items() if so.effective(key, value) != base[key]}
     path = so.path_for(cfg.data_dir)
     try:
-        # The model choices are kept as they are: saving these four settings never changes or drops them (#99).
-        overrides.update({k: v for k, v in _stored(path).items() if k in so.MODEL_KEYS})
+        # The model choices, the split and the rules are kept as they are: saving these four settings never
+        # changes or drops them (#99, #170).
+        overrides.update({k: v for k, v in _stored(path).items() if k in KEPT_KEYS})
         so.save(path, overrides)
     except so.SettingsError as e:
         return _settings_page(request, cfg, form=fields, errors=[f"{e.label}: {e.reason}."], status=500)
@@ -215,6 +254,86 @@ async def settings_reset(request: Request):
     request.app.state.market_cache.retain(request.app.state.cfg.market_items)  # a changed row is fetched again (#190)
     log.info("web setting reset: %s", key)
     return RedirectResponse("/settings?notice=reset", status_code=303)
+
+
+def _parse_split(fields: dict) -> tuple[dict | None, list[str]]:
+    """The submitted split as one stored value. Each field must be a number; the three must then add up to 100."""
+    errors: list[str] = []
+    parsed: dict[str, float] = {}
+    for name in so.TARGET_NAMES:
+        label = i18n._(so.TARGET_LABELS[name])
+        try:
+            number = so.number_from_text(so.SPLIT_KEY, fields.get(SPLIT_FIELDS[name], ""), i18n._("Target split"))
+            parsed[name] = number
+        except so.SettingsError as e:
+            errors.append(f"{e.label}, {label}: {e.reason}.")
+    if errors:
+        return None, errors
+    try:
+        return so.normalise(so.SPLIT_KEY, parsed), []
+    except so.SettingsError as e:
+        return None, [f"{e.label}: {e.reason}."]
+
+
+def _parse_rules(fields: dict) -> tuple[dict, list[str]]:
+    values: dict = {}
+    errors: list[str] = []
+    for name, row in so.RULES.items():
+        key, label = f"rules.{name}", i18n._(row[0])
+        try:
+            values[key] = so.normalise(key, so.number_from_text(key, fields.get(name, ""), label))
+        except so.SettingsError as e:
+            errors.append(f"{e.label}: {e.reason}.")
+    return values, errors
+
+
+async def _save_group(request: Request, group: str):
+    """The split form and the rules form (#170): the same steps as the first form. Checked as a whole, so one
+    error saves nothing; a value equal to the config.toml value stores nothing; every other stored key is kept."""
+    if not pages._authed(request):
+        return RedirectResponse("/login", status_code=303)
+    form = await request.form()
+    fields = {k: v for k, v in form.items() if isinstance(v, str)}
+    cfg = request.app.state.cfg
+    shown = {"split_form": fields} if group == "split" else {"rules_form": fields}
+    if not _csrf_ok(request, fields.get("csrf")):
+        return _settings_page(request, cfg, errors=[i18n._(CSRF_MESSAGE)], status=400)
+    if group == "split":
+        value, errors = _parse_split(fields)
+        values = {so.SPLIT_KEY: value} if not errors else {}
+    else:
+        values, errors = _parse_rules(fields)
+    if errors:
+        return _settings_page(request, cfg, errors=errors, status=400, **shown)
+    base = config.base_settings(cfg)
+    path = so.path_for(cfg.data_dir)
+    try:
+        stored = _stored(path)
+        for key, value in values.items():
+            if value == base[key]:
+                stored.pop(key, None)
+            else:
+                stored[key] = value
+        so.save(path, stored)
+    except so.SettingsError as e:
+        return _settings_page(request, cfg, errors=[f"{e.label}: {e.reason}."], status=500, **shown)
+    except OSError as e:
+        log.warning("web settings file could not be written (%s); nothing was changed", type(e).__name__)
+        return _settings_page(request, cfg, errors=[i18n._("The settings file could not be written. Nothing was changed.")],
+                              status=500, **shown)
+    request.app.state.cfg = config.with_settings(cfg, stored)
+    log.info("web %s saved: %s", group, ", ".join(sorted(values)))
+    return RedirectResponse(f"/settings?notice={group}_saved", status_code=303)
+
+
+@router.post("/settings/split", response_class=HTMLResponse)
+async def split_save(request: Request):
+    return await _save_group(request, "split")
+
+
+@router.post("/settings/rules", response_class=HTMLResponse)
+async def rules_save(request: Request):
+    return await _save_group(request, "rules")
 
 
 @router.post("/settings/models", response_class=HTMLResponse)

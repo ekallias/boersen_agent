@@ -67,7 +67,7 @@ def _live_cell(s):
     lv = s.live or {}
     view = shown_stop(lv)  # a broken 9-month low shows the broken level, marked, and the distance from it (#173)
     broken = view["stop_broken"]
-    stop = _fmt(view["stop"]) + (f" ({_('broken')})" if broken else "")
+    stop = _fmt(view["stop"]) + (f" {_('(broken)')}" if broken else "")
     dist = view["dist_to_stop_pct"]
     if dist is None:
         shown = "–"
@@ -272,7 +272,7 @@ def daily(ctx, cfg, now: datetime, analysis=None, err=None) -> str:
         lines.append(f"- Fund composition unavailable: {', '.join(port['unknown_allocation'])}")
 
     safe = ms.safety_effective
-    safe_text = {1: "positive", -1: "negative", None: "unknown"}.get(safe, "unknown")
+    safe_text = _({1: "positive", -1: "negative", None: "unknown"}.get(safe, "unknown"))
     score = _score(ms.gesamt_score)
     season = _("positive (Nov–Apr)" if ms.season_positive else "caution (May–Oct)")
     lines += ["", "## " + _("Market context"), "",

@@ -240,6 +240,162 @@ class ExampleModelsTests(unittest.TestCase):
         self.assertEqual(named, set(config.EXAMPLE_AI_MODELS))
 
 
+class SplitAndRulesFileTests(unittest.TestCase):
+    """The target split and the nine buy and sell rules in web-settings.toml (#170)."""
+    SPLIT = "[strategy.targets]\nhigh_risk = 20.0\nstocks = 30.0\nsafe = 50.0\n"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "data").mkdir()
+        self.cfg_path = self.root / "config.toml"
+        self.cfg_path.write_text(CONFIG + "[rules]\nrs_top_n = 180\nnasdaq_sell_weeks = 30\n", encoding="utf-8")
+        self.file = self.root / "data" / so.FILE_NAME
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def load(self):
+        return config.load(str(self.cfg_path))
+
+    def write_file(self, text: str):
+        self.file.write_text(text, encoding="utf-8")
+
+    def test_the_nine_rules_are_the_ticket_list_and_all_exist_in_config_toml(self):
+        self.assertEqual(list(so.RULES), ["nine_month_weeks", "rs_months", "rs_top_n", "candidate_top_n",
+                                          "max_new_candidates", "kuv_normal_max", "kbv_fair_max", "near_stop_pct",
+                                          "no_new_high_weeks"])
+        self.assertTrue(set(so.RULES) <= set(config.DEFAULT_RULES))
+        self.assertEqual(so.TARGET_NAMES, tuple(config.DEFAULT_STRATEGY_TARGETS))
+
+    def test_round_trip_of_split_and_rules_keeps_other_settings(self):
+        values = {"report.language": "de", "ai.model_daily": "web-daily",
+                  so.SPLIT_KEY: {"high_risk": 20.0, "stocks": 30.0, "safe": 50.0},
+                  "rules.rs_top_n": 150, "rules.near_stop_pct": 4.5, "rules.kuv_normal_max": 2.5}
+        so.save(self.file, values)
+        self.assertEqual(so.read(self.file), values)
+        text = self.file.read_text(encoding="utf-8")
+        self.assertIn("[strategy.targets]", text)
+        self.assertIn("[rules]", text)
+        c = self.load()
+        self.assertEqual(c.strategy_targets, {"high_risk": 20.0, "stocks": 30.0, "safe": 50.0})
+        self.assertEqual((c.rules["rs_top_n"], c.rules["near_stop_pct"], c.rules["kuv_normal_max"]), (150, 4.5, 2.5))
+        self.assertEqual(c.rules["rs_months"], config.DEFAULT_RULES["rs_months"])  # not stored: unchanged
+        self.assertEqual(c.rules["nasdaq_sell_weeks"], 30)  # a rule of config.toml outside the web list
+        self.assertEqual(c.report_language, "de")
+        self.assertEqual(c.ai_model_daily, "web-daily")
+        for key in (so.SPLIT_KEY, "rules.rs_top_n", "rules.near_stop_pct", "rules.kuv_normal_max"):
+            self.assertEqual(c.settings_source[key], "web view", key)
+        self.assertEqual(c.settings_source["rules.rs_months"], "config.toml")
+
+    def test_base_values_are_the_config_toml_values(self):
+        so.save(self.file, {so.SPLIT_KEY: {"high_risk": 20.0, "stocks": 30.0, "safe": 50.0}, "rules.rs_top_n": 150})
+        c = self.load()
+        self.assertEqual(c.settings_base[so.SPLIT_KEY], config.DEFAULT_STRATEGY_TARGETS)
+        self.assertEqual(c.settings_base["rules.rs_top_n"], 180)  # config.toml, not the stored 150
+        again = config.with_settings(c, {})
+        self.assertEqual(again.rules["rs_top_n"], 180)
+        self.assertEqual(again.strategy_targets, config.DEFAULT_STRATEGY_TARGETS)
+        self.assertEqual(set(again.settings_source.values()), {"config.toml"})
+        self.assertEqual(config.with_settings(c, {"rules.rs_top_n": 99}).rules["rs_top_n"], 99)
+        self.assertEqual(c.rules["rs_top_n"], 150)  # with_settings built a new Config, the old one is unchanged
+
+    def test_base_settings_of_a_config_made_before_the_split_was_settable_fill_in_the_new_keys(self):
+        c = self.load()
+        old = {k: v for k, v in c.settings_base.items() if k in ("report.language", "brief.market_items")}
+        base = config.base_settings(__import__("dataclasses").replace(c, settings_base=old))
+        self.assertEqual(base["rules.rs_top_n"], 180)
+        self.assertEqual(base[so.SPLIT_KEY], config.DEFAULT_STRATEGY_TARGETS)
+
+    def test_a_file_without_split_or_rules_loads_exactly_as_before(self):
+        self.write_file('[report]\nlanguage = "de"\n')
+        c = self.load()
+        self.assertEqual(c.strategy_targets, config.DEFAULT_STRATEGY_TARGETS)
+        self.assertEqual(c.rules["rs_top_n"], 180)
+        self.assertEqual(c.settings_source[so.SPLIT_KEY], "config.toml")
+
+    def test_config_toml_is_never_written(self):
+        before = hashlib.sha256(self.cfg_path.read_bytes()).hexdigest()
+        so.save(self.file, {so.SPLIT_KEY: {"high_risk": 20.0, "stocks": 30.0, "safe": 50.0}, "rules.rs_months": 12})
+        self.load()
+        self.assertEqual(hashlib.sha256(self.cfg_path.read_bytes()).hexdigest(), before)
+
+    def test_integers_are_fine_for_the_split_and_the_decimal_rules(self):
+        self.write_file("[strategy.targets]\nhigh_risk = 20\nstocks = 30\nsafe = 50\n[rules]\nkuv_normal_max = 3\n")
+        c = self.load()
+        self.assertEqual(c.strategy_targets, {"high_risk": 20.0, "stocks": 30.0, "safe": 50.0})
+        self.assertEqual(c.rules["kuv_normal_max"], 3.0)
+
+    def test_split_sum_tolerance_is_as_in_config_load(self):
+        self.write_file("[strategy.targets]\nhigh_risk = 10.005\nstocks = 40.0\nsafe = 50.0\n")
+        self.assertAlmostEqual(self.load().strategy_targets["high_risk"], 10.005)
+
+    # ------------------------------------------------------------------ invalid files name the file and the key
+    BAD = [
+        ("unknown target name", "[strategy.targets]\nhigh_risk = 10\nstocks = 40\nsafe = 40\nbonds = 10\n",
+         "strategy.targets", "bonds"),
+        ("split not 100", "[strategy.targets]\nhigh_risk = 10\nstocks = 40\nsafe = 40\n", "strategy.targets", "add up"),
+        ("split missing a target", "[strategy.targets]\nhigh_risk = 10\nstocks = 90\n", "strategy.targets", "missing"),
+        ("split negative", "[strategy.targets]\nhigh_risk = -10\nstocks = 60\nsafe = 50\n", "strategy.targets", "0 or more"),
+        ("split text", '[strategy.targets]\nhigh_risk = "10"\nstocks = 40\nsafe = 50\n', "strategy.targets", "number"),
+        ("split bool", "[strategy.targets]\nhigh_risk = true\nstocks = 49\nsafe = 50\n", "strategy.targets", "number"),
+        ("split not a table", "[strategy]\ntargets = 5\n", "strategy.targets", "table"),
+        ("other strategy key", "[strategy]\ndiversified_weight = 0.5\n", "strategy.diversified_weight", "unknown key"),
+        ("high risk isins", '[strategy]\nhigh_risk_isins = ["X"]\n', "strategy.high_risk_isins", "unknown key"),
+        ("rule allowed in config.toml, not in the web list", "[rules]\nstale_newsletter_days = 10\n",
+         "rules.stale_newsletter_days", "unknown key"),
+        ("market rule", "[rules]\nnasdaq_sell_weeks = 10\n", "rules.nasdaq_sell_weeks", "unknown key"),
+        ("unknown rule", "[rules]\nmystery = 1\n", "rules.mystery", "unknown key"),
+        ("weeks too low", "[rules]\nnine_month_weeks = 3\n", "rules.nine_month_weeks", "4 to 104"),
+        ("weeks too high", "[rules]\nnine_month_weeks = 105\n", "rules.nine_month_weeks", "4 to 104"),
+        ("months zero", "[rules]\nrs_months = 0\n", "rules.rs_months", "1 to 36"),
+        ("top n too high", "[rules]\nrs_top_n = 1001\n", "rules.rs_top_n", "1 to 1000"),
+        ("candidates too high", "[rules]\ncandidate_top_n = 201\n", "rules.candidate_top_n", "1 to 200"),
+        ("new ideas zero", "[rules]\nmax_new_candidates = 0\n", "rules.max_new_candidates", "1 to 50"),
+        ("high weeks too high", "[rules]\nno_new_high_weeks = 261\n", "rules.no_new_high_weeks", "1 to 260"),
+        ("whole number as a decimal", "[rules]\nrs_top_n = 150.5\n", "rules.rs_top_n", "whole number"),
+        ("whole number as a bool", "[rules]\nrs_top_n = true\n", "rules.rs_top_n", "whole number"),
+        ("whole number as text", '[rules]\nrs_top_n = "150"\n', "rules.rs_top_n", "whole number"),
+        ("kuv zero", "[rules]\nkuv_normal_max = 0\n", "rules.kuv_normal_max", "above 0"),
+        ("kbv too high", "[rules]\nkbv_fair_max = 50.5\n", "rules.kbv_fair_max", "up to 50"),
+        ("near stop negative", "[rules]\nnear_stop_pct = -1\n", "rules.near_stop_pct", "above 0"),
+        ("near stop bool", "[rules]\nnear_stop_pct = true\n", "rules.near_stop_pct", "number"),
+        ("near stop text", '[rules]\nnear_stop_pct = "3"\n', "rules.near_stop_pct", "number"),
+        ("near stop nan", "[rules]\nnear_stop_pct = nan\n", "rules.near_stop_pct", "number"),
+    ]
+
+    def test_an_invalid_file_fails_to_load_and_names_the_file_and_the_key(self):
+        for name, text, key, reason in self.BAD:
+            with self.subTest(name):
+                self.write_file(text + '[ai]\nmodel_daily = "SENTINEL-OTHER-VALUE"\n')
+                with self.assertRaises(ValueError) as caught:
+                    self.load()
+                message = str(caught.exception)
+                self.assertIn(so.FILE_NAME, message)
+                self.assertIn(key, message)
+                self.assertIn(reason, message)
+                self.assertNotIn("SENTINEL-OTHER-VALUE", message)  # never other values
+
+    def test_range_edges_are_accepted(self):
+        for text in ("[rules]\nnine_month_weeks = 4\n", "[rules]\nnine_month_weeks = 104\n",
+                     "[rules]\nrs_months = 36\nrs_top_n = 1000\ncandidate_top_n = 200\nmax_new_candidates = 50\n",
+                     "[rules]\nno_new_high_weeks = 260\nkuv_normal_max = 50\nkbv_fair_max = 0.01\nnear_stop_pct = 50\n"):
+            with self.subTest(text):
+                self.write_file(text)
+                self.load()
+
+    def test_number_from_text_accepts_a_decimal_comma_and_refuses_the_rest(self):
+        self.assertEqual(so.number_from_text("rules.kuv_normal_max", " 2,5 ", "KUV"), 2.5)
+        self.assertEqual(so.number_from_text("rules.rs_top_n", "150", "N"), 150)
+        for key, text in (("rules.rs_top_n", "15.5"), ("rules.rs_top_n", "-3"), ("rules.rs_top_n", "1e2"),
+                          ("rules.kuv_normal_max", "abc"), ("rules.kuv_normal_max", "nan"),
+                          ("rules.kuv_normal_max", "inf"), ("rules.kuv_normal_max", ""), (so.SPLIT_KEY, "  "),
+                          (so.SPLIT_KEY, None)):
+            with self.subTest(key=key, text=text):
+                with self.assertRaises(so.SettingsError):
+                    so.number_from_text(key, text, "x")
+
+
 class ApiContractForSettingsTests(unittest.TestCase):
     """docs/api-contract.md names the one exception to read-only (POST /settings) and the four settings."""
 

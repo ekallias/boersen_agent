@@ -116,3 +116,43 @@ class UniverseIndexTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StoredRulesChangeSuggestionsTests(unittest.TestCase):
+    """Rules stored through the web view (#170) reach the suggestions: the same stock gets another action."""
+
+    @staticmethod
+    def stored_cfg(**rules):
+        from boersen_agent import config
+        return config.with_settings(config.load(None), {f"rules.{k}": v for k, v in rules.items()})
+
+    def test_a_stored_rs_top_n_turns_a_holding_into_a_review(self):
+        default = ev(cfg=self.stored_cfg())                  # rank 12 of the default top 200
+        stored = ev(cfg=self.stored_cfg(rs_top_n=10))
+        self.assertNotEqual(default.action, "REVIEW")
+        self.assertEqual(stored.action, "REVIEW")
+        self.assertIn("outside the top 10", " ".join(r["text"] for r in stored.reasons))
+
+    def test_a_stored_rs_top_n_changes_the_score_of_a_buy(self):
+        buy = dict(in_portfolio=False, dispo={"rec": "K", "sector": ""})
+        default = ev(cfg=self.stored_cfg(), **buy)
+        stored = ev(cfg=self.stored_cfg(rs_top_n=10), **buy)
+        self.assertEqual((default.action, stored.action), ("BUY", "BUY"))
+        self.assertEqual(default.confidence - stored.confidence, 20)  # +5 inside the top N, -15 outside
+
+    def test_a_stored_near_stop_pct_turns_a_hold_into_a_watch(self):
+        near = live(dist_to_stop_pct=5.0)
+        self.assertNotEqual(ev(live=near, cfg=self.stored_cfg()).action, "WATCH")
+        self.assertEqual(ev(live=near, cfg=self.stored_cfg(near_stop_pct=8.0)).action, "WATCH")
+
+    def test_a_stored_no_new_high_weeks_turns_a_holding_into_a_review(self):
+        stale = live(weeks_since_high=30)
+        self.assertNotEqual(ev(live=stale, held_weeks=30, cfg=self.stored_cfg()).action, "REVIEW")
+        self.assertEqual(ev(live=stale, held_weeks=30, cfg=self.stored_cfg(no_new_high_weeks=20)).action, "REVIEW")
+
+    def test_a_stored_kuv_limit_changes_the_buy_reasons(self):
+        buy = dict(in_portfolio=False, dispo={"rec": "K", "sector": ""})
+        rich = dict(UNI, kuv=1.5)
+        ok = ev(uni=rich, cfg=self.stored_cfg(), **buy)
+        low = ev(uni=rich, cfg=self.stored_cfg(kuv_normal_max=1.0), **buy)
+        self.assertNotEqual(ok.confidence, low.confidence)

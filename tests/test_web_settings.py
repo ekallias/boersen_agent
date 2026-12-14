@@ -433,7 +433,8 @@ class NoOtherValuesTests(SettingsWebBase):
         for label in ("Report language", "Conclusion page", "Market strip",
                       "Model for the daily brief", "Model for the weekly report"):
             self.assertIn(label, text)
-        for other in ("Paperless", "SMTP", "history_years", "fund_allocations", "strategy", "base_url",
+        for other in ("Paperless", "SMTP", "history_years", "fund_allocations", "high_risk_isins", "diversified_weight",
+                      "base_url",
                       "max_tokens", "effort", "server_fallbacks", "SENTINEL-AI-GATEWAY"):
             self.assertNotIn(other, text)
 
@@ -475,6 +476,374 @@ class ApiContractTests(unittest.TestCase):
         contract = (Path(__file__).resolve().parents[1] / "docs" / "api-contract.md").read_text(encoding="utf-8")
         self.assertIn("POST /settings/reset", contract)
         self.assertIn("POST /settings/models", contract)
+        self.assertIn(("/settings/split", ("POST",)), methods)
+        self.assertIn(("/settings/rules", ("POST",)), methods)
+        for text in ("POST /settings/split", "POST /settings/rules", "target_high_risk", "target_stocks",
+                     "target_safe", "[strategy.targets]", "the only write besides sign-in", "strategy.targets",
+                     *(f"rules.{name}" for name in so.RULES), *so.RULES):
+            self.assertIn(text, contract, text)
+
+
+MARKET_LEVEL_FIELDS = ("zins_smoothing_weeks", "nasdaq_sell_weeks", "nasdaq_buy_weeks", "dju_sell_weeks", "dju_buy_weeks",
+                       "dax_sell_weeks", "dax_buy_weeks", "bond_weeks", "oil_weeks", "dollar_weeks",
+                       "stale_newsletter_days", "diversified_weight", "high_risk_isins", "fund_allocations")
+SPLIT_NAMES = ("target_high_risk", "target_stocks", "target_safe")
+
+
+def split_form(**over) -> dict:
+    form = {"target_high_risk": "10", "target_stocks": "40", "target_safe": "50"}
+    form.update(over)
+    return form
+
+
+def rules_form(**over) -> dict:
+    """All nine rule fields with the default values, as the page sends them."""
+    form = {name: f"{config.DEFAULT_RULES[name]:g}" for name in so.RULES}
+    form.update(over)
+    return form
+
+
+class SplitAndRulesBase(SettingsWebBase):
+    def stored(self) -> dict:
+        return so.read(self.file) if self.file.exists() else {}
+
+
+class SplitAndRulesPageTests(SplitAndRulesBase):
+    def test_the_page_has_the_three_split_fields_and_exactly_the_nine_rule_fields(self):
+        text = self.client.get("/settings").text
+        names = set(re.findall(r'<input class="input" id="[^"]*" name="([^"]*)"', text))
+        self.assertTrue(set(SPLIT_NAMES) <= names)
+        self.assertTrue(set(so.RULES) <= names)
+        for other in MARKET_LEVEL_FIELDS:
+            self.assertNotIn(other, text)
+        self.assertEqual(len(re.findall(r'action="/settings/rules"', text)), 1)
+        rules_part = text.split('action="/settings/rules"')[1].split("</form>")[0]
+        self.assertEqual(set(re.findall(r'name="([^"]*)"', rules_part)) - {"csrf"}, set(so.RULES))
+
+    def test_the_fields_show_the_effective_value_the_source_and_the_config_toml_value(self):
+        self.assertEqual(self.post("/settings/split", split_form(target_high_risk="20", target_stocks="30")).status_code, 303)
+        self.assertEqual(self.post("/settings/rules", rules_form(rs_top_n="150", kuv_normal_max="2,5")).status_code, 303)
+        text = self.client.get("/settings").text
+        self.assertIn('name="target_high_risk" type="text" inputmode="decimal" value="20"', text)
+        self.assertIn('name="target_stocks" type="text" inputmode="decimal" value="30"', text)
+        self.assertIn('name="rs_top_n" type="text" inputmode="decimal" value="150"', text)
+        self.assertIn('name="kuv_normal_max" type="text" inputmode="decimal" value="2.5"', text)
+        self.assertIn("config.toml value: 10", text)
+        self.assertIn("config.toml value: 200", text)
+        table = text.split("Where each value comes from")[1]
+        row = re.search(r"<tr>\s*<td class=\"row-title\">Buy only from the strongest N \(RS rank\)</td>(.*?)</tr>", table, re.S)
+        self.assertIsNotNone(row)
+        self.assertIn("changed in the web view", row.group(1))
+        self.assertIn(">150<", row.group(1))
+        self.assertIn(">200<", row.group(1))
+        split_row = re.search(r"<td class=\"row-title\">Target split</td>(.*?)</tr>", table, re.S).group(1)
+        self.assertIn("High risk 20 %", split_row)
+        self.assertIn("High risk 10 %", split_row)
+        self.assertIn("changed in the web view", split_row)
+
+    def test_the_page_is_in_german_with_german_errors(self):
+        self.set_language("de")
+        text = self.client.get("/settings").text
+        for word in ("Zielverteilung", "Kauf- und Verkaufsregeln", "Verteilung speichern", "Regeln speichern",
+                     "Stopp: Wochen des Tiefs (9-Monats-Regel)", "ganze Zahl von 4 bis 104",
+                     "Zahl über 0, bis 50", "Hohes Risiko"):
+            self.assertIn(word, text)
+        for english in ("Target split", "Buy and sell rules", "Save split", "Save rules", "whole number from"):
+            self.assertNotIn(english, text)
+        r = self.post("/settings/rules", rules_form(rs_months="40", near_stop_pct="x"))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("Relative Stärke: Monate des Medians: muss eine ganze Zahl von 1 bis 36 sein, nicht", r.text)
+        self.assertIn("muss eine Zahl sein, nicht", r.text)
+        r = self.post("/settings/split", split_form(target_safe="40"))
+        self.assertIn("die drei müssen zusammen 100 ergeben (sie ergeben 90)", r.text)
+        self.assertFalse(self.file.exists())
+        self.set_language("de")
+        r = self.post("/settings/split", split_form(target_high_risk="20", target_stocks="30"))
+        self.assertEqual(r.status_code, 303)
+        self.assertIn("Zielverteilung gilt ab dem nächsten Tages- oder Wochenlauf",
+                      self.client.get(r.headers["location"]).text)
+
+    def test_the_page_text_says_when_a_change_applies_and_what_it_changes(self):
+        text = self.client.get("/settings").text
+        self.assertIn("A change applies from the next daily or weekly run and changes the strategy rows of the brief "
+                      "and the reports. Saving starts no run.", text)
+        self.assertIn("These rules decide which stocks are suggested to buy or sell.", text)
+        self.assertIn("suggestions and reports already made do not change", text)
+        self.assertIn("Saving starts no run and makes no AI call.", text)
+        self.assertIn("the stock page calculates the relative strength when it is opened, so the months of the median "
+                      "change that number at once", text)
+
+    def test_no_high_risk_isin_and_no_other_config_value_is_shown(self):
+        self.cfg.high_risk_isins = ["XS0000000SECRET"]
+        text = self.client.get("/settings").text
+        self.assertNotIn("XS0000000SECRET", text)
+        for field in ("stale_newsletter_days", "diversified_weight"):
+            self.assertNotIn(field, text)
+
+    def set_language(self, code: str) -> None:
+        import dataclasses
+        self.app.state.cfg = dataclasses.replace(self.app.state.cfg, report_language=code)
+
+
+class SplitFormTests(SplitAndRulesBase):
+    BAD = [
+        ("empty", {"target_stocks": ""}, "Target split"),
+        ("missing", {"target_safe": None}, "Target split"),
+        ("text", {"target_high_risk": "ten"}, "Target split"),
+        ("negative", {"target_high_risk": "-10", "target_stocks": "60"}, "0 or more"),
+        ("sum 99", {"target_safe": "49"}, "add up to 100"),
+        ("sum 101", {"target_safe": "51"}, "add up to 100"),
+    ]
+
+    def test_an_invalid_split_gives_an_error_saves_nothing_and_keeps_the_entries(self):
+        for name, change, reason in self.BAD:
+            with self.subTest(name):
+                form = {k: v for k, v in split_form(**change).items() if v is not None}
+                r = self.post("/settings/split", form)
+                self.assertEqual(r.status_code, 400)
+                self.assertIn("Nothing was saved", r.text)
+                self.assertIn(reason, r.text)
+                self.assertFalse(self.file.exists())
+                for field, value in form.items():
+                    self.assertIn(f'name="{field}" type="text" inputmode="decimal" value="{value}"', r.text)
+
+    def test_the_sum_tolerance_is_a_hundredth(self):
+        self.assertEqual(self.post("/settings/split", split_form(target_high_risk="10.005")).status_code, 303)
+        self.assertEqual(self.post("/settings/split", split_form(target_high_risk="10.02")).status_code, 400)
+
+    def test_an_error_keeps_the_stored_file_and_the_other_forms_current_values(self):
+        so.save(self.file, {"report.language": "de", "rules.rs_top_n": 150})
+        before = self.file.read_bytes()
+        r = self.post("/settings/split", split_form(target_safe="1"))
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.file.read_bytes(), before)
+        self.assertIn('name="rs_top_n" type="text" inputmode="decimal" value="200"', r.text)  # the loaded config
+
+    def test_a_valid_split_is_stored_in_one_step_and_applies_without_a_restart(self):
+        so.save(self.file, {"report.language": "de", "brief.market_items": [{"label": "A", "symbol": "B", "kind": "fx"}]})
+        with mock.patch.object(so.os, "replace", wraps=so.os.replace) as replace:
+            r = self.post("/settings/split", split_form(target_high_risk="20", target_stocks="30,5", target_safe="49.5"))
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(r.headers["location"], "/settings?notice=split_saved")
+        self.assertEqual(replace.call_count, 1)
+        values = self.stored()
+        self.assertEqual(values[so.SPLIT_KEY], {"high_risk": 20.0, "stocks": 30.5, "safe": 49.5})
+        self.assertEqual(values["report.language"], "de")  # other stored settings stay
+        self.assertEqual(values["brief.market_items"], [{"label": "A", "symbol": "B", "kind": "fx"}])
+        self.assertEqual(self.app.state.cfg.strategy_targets, {"high_risk": 20.0, "stocks": 30.5, "safe": 49.5})
+        self.assertEqual(self.app.state.cfg.settings_source[so.SPLIT_KEY], "web view")
+        self.assertFalse((self.root / "config.toml").exists())
+
+    def test_a_split_equal_to_config_toml_is_not_stored(self):
+        self.assertEqual(self.post("/settings/split", split_form()).status_code, 303)
+        self.assertFalse(self.file.exists())
+        self.assertEqual(self.post("/settings/split", split_form(target_high_risk="10,0")).status_code, 303)
+        self.assertFalse(self.file.exists())
+        self.post("/settings/split", split_form(target_high_risk="20", target_stocks="30"))
+        self.assertIn(so.SPLIT_KEY, self.stored())
+        self.post("/settings/split", split_form())  # back to the config.toml value: the key goes away again
+        self.assertFalse(self.file.exists())
+
+    def test_reset_of_the_split_keeps_the_rules_and_removes_the_file_when_nothing_is_left(self):
+        self.post("/settings/split", split_form(target_high_risk="20", target_stocks="30"))
+        self.post("/settings/rules", rules_form(rs_top_n="150"))
+        r = self.post("/settings/reset", {"setting": so.SPLIT_KEY})
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(self.stored(), {"rules.rs_top_n": 150})
+        self.assertEqual(self.app.state.cfg.strategy_targets, config.DEFAULT_STRATEGY_TARGETS)
+        self.assertIn('name="target_high_risk" type="text" inputmode="decimal" value="10"', self.client.get("/settings").text)
+        self.post("/settings/reset", {"setting": "rules.rs_top_n"})
+        self.assertFalse(self.file.exists())
+
+    def test_sign_in_and_the_token_are_needed_and_nothing_is_written_without_them(self):
+        anon = TestClient(self.app)
+        r = anon.post("/settings/split", data=split_form(target_high_risk="20", target_stocks="30"), follow_redirects=False)
+        self.assertEqual((r.status_code, r.headers["location"]), (303, "/login"))
+        r = self.post("/settings/split", split_form(target_high_risk="20", target_stocks="30"), token=False)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("out of date", r.text)
+        self.assertFalse(self.file.exists())
+
+    def test_a_signed_out_cookie_with_an_old_token_writes_nothing(self):
+        cookie = self.client.cookies.get(auth.COOKIE)
+        csrf = self.token()
+        self.assertEqual(self.client.post("/api/logout").status_code, 204)
+        replay = TestClient(self.app, cookies={auth.COOKIE: cookie})
+        for path, form in (("/settings/split", split_form(target_high_risk="20", target_stocks="30")),
+                           ("/settings/rules", rules_form(rs_top_n="150")),
+                           ("/settings/reset", {"setting": so.SPLIT_KEY})):
+            r = replay.post(path, data={**form, "csrf": csrf}, follow_redirects=False)
+            self.assertEqual((r.status_code, r.headers["location"]), (303, "/login"), path)
+        self.assertFalse(self.file.exists())
+
+
+class RulesFormTests(SplitAndRulesBase):
+    BAD = [
+        ("weeks 3", {"nine_month_weeks": "3"}, "Stop: weeks of the low (9-month rule)", "whole number from 4 to 104"),
+        ("weeks 105", {"nine_month_weeks": "105"}, "Stop: weeks", "whole number from 4 to 104"),
+        ("weeks decimal", {"nine_month_weeks": "39.5"}, "Stop: weeks", "must be a whole number"),
+        ("months 0", {"rs_months": "0"}, "Relative strength: months of the median", "1 to 36"),
+        ("months 37", {"rs_months": "37"}, "Relative strength", "1 to 36"),
+        ("top n 1001", {"rs_top_n": "1001"}, "Buy only from the strongest N (RS rank)", "1 to 1000"),
+        ("top n empty", {"rs_top_n": ""}, "Buy only from the strongest N (RS rank)", "must not be empty"),
+        ("candidates 201", {"candidate_top_n": "201"}, "New ideas: top RS stocks to look at", "1 to 200"),
+        ("new ideas 51", {"max_new_candidates": "51"}, "New ideas: at most", "1 to 50"),
+        ("kuv 0", {"kuv_normal_max": "0"}, "Price/sales (KUV) up to", "above 0, up to 50"),
+        ("kuv 50.1", {"kuv_normal_max": "50,1"}, "Price/sales (KUV) up to", "up to 50"),
+        ("kbv text", {"kbv_fair_max": "viel"}, "Price/book (KBV) up to (financials)", "must be a number"),
+        ("near stop negative", {"near_stop_pct": "-1"}, "Warn when within this % of the stop", "above 0"),
+        ("high weeks 261", {"no_new_high_weeks": "261"}, "Review after weeks without a new high", "1 to 260"),
+        ("true", {"rs_top_n": "true"}, "Buy only from the strongest N", "must be a whole number"),
+    ]
+
+    def test_each_invalid_rule_names_the_field_and_the_reason(self):
+        for name, change, label, reason in self.BAD:
+            with self.subTest(name):
+                r = self.post("/settings/rules", rules_form(**change))
+                self.assertEqual(r.status_code, 400)
+                self.assertIn("Nothing was saved", r.text)
+                self.assertIn(label, r.text)
+                self.assertIn(reason, r.text)
+                self.assertFalse(self.file.exists())
+
+    def test_one_invalid_field_next_to_valid_changes_saves_none_and_keeps_all_entries(self):
+        form = rules_form(rs_top_n="150", near_stop_pct="4,5", rs_months="99")
+        r = self.post("/settings/rules", form)
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(self.file.exists())
+        self.assertEqual(self.app.state.cfg.rules["rs_top_n"], 200)
+        for field, value in (("rs_top_n", "150"), ("near_stop_pct", "4,5"), ("rs_months", "99")):
+            self.assertIn(f'name="{field}" type="text" inputmode="decimal" value="{value}"', r.text)
+
+    def test_every_invalid_field_is_listed(self):
+        r = self.post("/settings/rules", rules_form(rs_months="0", rs_top_n="0", kuv_normal_max="0"))
+        self.assertEqual(r.text.count("<li>"), 3)
+
+    def test_an_error_keeps_the_file_that_was_there(self):
+        so.save(self.file, {"report.language": "de", so.SPLIT_KEY: {"high_risk": 20.0, "stocks": 30.0, "safe": 50.0}})
+        before = self.file.read_bytes()
+        self.post("/settings/rules", rules_form(rs_months="0"))
+        self.assertEqual(self.file.read_bytes(), before)
+
+    def test_valid_rules_are_stored_in_one_step_and_apply_without_a_restart(self):
+        so.save(self.file, {"report.conclusion_page": 7, "ai.model_daily": "web-daily"})
+        change = rules_form(nine_month_weeks="26", rs_months="12", rs_top_n="150", candidate_top_n="20",
+                            max_new_candidates="5", kuv_normal_max="2,5", kbv_fair_max="3", near_stop_pct="4.5",
+                            no_new_high_weeks="40")
+        with mock.patch.object(so.os, "replace", wraps=so.os.replace) as replace:
+            r = self.post("/settings/rules", change)
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(r.headers["location"], "/settings?notice=rules_saved")
+        self.assertEqual(replace.call_count, 1)
+        want = {"nine_month_weeks": 26, "rs_months": 12, "rs_top_n": 150, "candidate_top_n": 20, "max_new_candidates": 5,
+                "kuv_normal_max": 2.5, "kbv_fair_max": 3.0, "near_stop_pct": 4.5, "no_new_high_weeks": 40}
+        values = self.stored()
+        for name, value in want.items():
+            self.assertEqual(values[f"rules.{name}"], value, name)
+            self.assertEqual(self.app.state.cfg.rule(name), value, name)
+        self.assertEqual(values["report.conclusion_page"], 7)
+        self.assertEqual(values["ai.model_daily"], "web-daily")
+        self.assertEqual(self.app.state.cfg.rule("nasdaq_sell_weeks"), config.DEFAULT_RULES["nasdaq_sell_weeks"])
+        self.assertFalse((self.root / "config.toml").exists())
+        page = self.client.get(r.headers["location"]).text
+        self.assertIn("The rules apply from the next daily or weekly run and change which stocks are suggested to buy "
+                      "or sell.", page)
+
+    def test_a_rule_equal_to_config_toml_is_not_stored_and_only_the_changed_one_is(self):
+        self.assertEqual(self.post("/settings/rules", rules_form(kuv_normal_max="2")).status_code, 303)  # 2.0 in config
+        self.assertFalse(self.file.exists())
+        self.post("/settings/rules", rules_form(rs_top_n="150", near_stop_pct="3"))
+        self.assertEqual(self.stored(), {"rules.rs_top_n": 150})
+        self.post("/settings/rules", rules_form())  # back to the config.toml values
+        self.assertFalse(self.file.exists())
+
+    def test_reset_of_one_rule_keeps_the_others(self):
+        self.post("/settings/rules", rules_form(rs_top_n="150", near_stop_pct="5"))
+        r = self.post("/settings/reset", {"setting": "rules.rs_top_n"})
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(self.stored(), {"rules.near_stop_pct": 5.0})
+        self.assertEqual(self.app.state.cfg.rule("rs_top_n"), 200)
+        self.assertEqual(self.app.state.cfg.rule("near_stop_pct"), 5.0)
+        self.assertIn('name="rs_top_n" type="text" inputmode="decimal" value="200"', self.client.get("/settings").text)
+
+    def test_a_rule_outside_the_web_list_cannot_be_reset_or_saved(self):
+        r = self.post("/settings/reset", {"setting": "rules.nasdaq_sell_weeks"})
+        self.assertEqual(r.status_code, 400)
+        r = self.post("/settings/rules", {**rules_form(), "nasdaq_sell_weeks": "30", "stale_newsletter_days": "3"})
+        self.assertEqual(r.status_code, 303)
+        self.assertFalse(self.file.exists())
+
+    def test_rules_form_needs_sign_in_and_a_token(self):
+        anon = TestClient(self.app)
+        r = anon.post("/settings/rules", data=rules_form(rs_top_n="150"), follow_redirects=False)
+        self.assertEqual((r.status_code, r.headers["location"]), (303, "/login"))
+        r = self.post("/settings/rules", rules_form(rs_top_n="150"), token=False)
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(self.file.exists())
+
+    def test_saving_and_resetting_start_no_run_and_make_no_ai_call(self):
+        boom = mock.Mock(side_effect=AssertionError("a run was started"))
+        with mock.patch.object(agent_mod.Agent, "run", boom), \
+             mock.patch.object(agent_mod.Agent, "daily", boom), \
+             mock.patch.object(agent_mod.Agent, "biweekly", boom):
+            self.assertEqual(self.post("/settings/rules", rules_form(rs_top_n="150")).status_code, 303)
+            self.assertEqual(self.post("/settings/split", split_form(target_high_risk="20", target_stocks="30")).status_code, 303)
+            self.assertEqual(self.post("/settings/reset", {"setting": "rules.rs_top_n"}).status_code, 303)
+        boom.assert_not_called()
+        self.assertFalse((self.root / "data" / "agent.db").exists())
+        self.assertEqual(list((self.root / "reports").iterdir()), [])
+
+
+class OtherFormsKeepSplitAndRulesTests(SplitAndRulesBase):
+    def test_the_existing_forms_keep_a_stored_split_and_stored_rules(self):
+        self.post("/settings/split", split_form(target_high_risk="20", target_stocks="30"))
+        self.post("/settings/rules", rules_form(rs_top_n="150"))
+        self.assertEqual(self.post("/settings", valid_form(language="de", conclusion_page="off")).status_code, 303)
+        values = self.stored()
+        self.assertEqual(values[so.SPLIT_KEY], {"high_risk": 20.0, "stocks": 30.0, "safe": 50.0})
+        self.assertEqual(values["rules.rs_top_n"], 150)
+        self.assertEqual(values["report.language"], "de")
+        self.assertEqual(self.app.state.cfg.rule("rs_top_n"), 150)
+        self.assertEqual(self.post("/settings/models", {"model_daily": "claude-sonnet-5-5",
+                                                        "model_issue": "claude-opus-5-5"}).status_code, 303)
+        values = self.stored()
+        self.assertEqual(values["rules.rs_top_n"], 150)
+        self.assertEqual(values[so.SPLIT_KEY]["high_risk"], 20.0)
+        self.assertEqual(values["report.language"], "de")
+        self.assertEqual(self.app.state.cfg.strategy_targets["stocks"], 30.0)
+
+    def test_the_new_forms_keep_the_other_settings_and_each_other(self):
+        self.post("/settings", valid_form(language="de"))
+        self.post("/settings/models", {"model_daily": "claude-sonnet-5-5", "model_issue": "claude-opus-5-5"})
+        self.post("/settings/split", split_form(target_high_risk="20", target_stocks="30"))
+        self.post("/settings/rules", rules_form(rs_top_n="150"))
+        self.post("/settings/split", split_form(target_high_risk="15", target_stocks="35"))
+        values = self.stored()
+        self.assertEqual(values["report.language"], "de")
+        self.assertEqual(values["rules.rs_top_n"], 150)
+        self.assertEqual(values[so.SPLIT_KEY]["high_risk"], 15.0)
+        self.assertEqual(self.app.state.cfg.ai_model_daily, "claude-sonnet-5-5")
+
+    def test_a_reset_of_another_setting_keeps_the_split_and_rules(self):
+        self.post("/settings", valid_form(language="de"))
+        self.post("/settings/split", split_form(target_high_risk="20", target_stocks="30"))
+        self.post("/settings/reset", {"setting": "report.language"})
+        self.assertEqual(set(self.stored()), {so.SPLIT_KEY})
+
+    def test_no_response_or_log_line_holds_a_secret_or_the_data_folder(self):
+        cfg = self.app.state.cfg
+        cfg.high_risk_isins = ["XS0000000SECRET"]
+        responses = [self.post("/settings/split", split_form(target_safe="1")).text,
+                     self.post("/settings/split", split_form(target_high_risk="20", target_stocks="30")).text,
+                     self.post("/settings/rules", rules_form(rs_top_n="0")).text,
+                     self.post("/settings/rules", rules_form(rs_top_n="150")).text,
+                     self.client.get("/settings?notice=rules_saved").text]
+        for text in responses:
+            for secret in (*SENTINELS, "XS0000000SECRET"):
+                self.assertNotIn(secret, text)
+            self.assertNotIn(str(self.root), text)
+        for line in self.logs:
+            self.assertNotIn(str(self.root), line)
 
 
 class BackfillSettingsTests(SettingsWebBase):
@@ -485,6 +854,8 @@ class BackfillSettingsTests(SettingsWebBase):
         names = re.findall(r'\bname="([^"]*)"', text)
         self.assertTrue(names)
         for name in names:
+            if name in {"target_high_risk", "target_stocks", "target_safe"}:
+                continue  # the target split (#170): "stocks" is a share of the portfolio, not a stock list
             for word in ("stock", "history", "watchlist", "backfill"):
                 self.assertNotIn(word, name.lower(), name)
         self.assertNotIn("history_years", text)

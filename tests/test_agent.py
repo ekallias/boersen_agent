@@ -1615,3 +1615,45 @@ class MarketBackfillTests(AgentFixture):
         start = h.call_args[0][1]
         self.assertEqual(start, END - timedelta(days=10))  # from the last stored day, not from Market.start
         self.assertNotEqual(start, self.market.start)
+
+
+class StoredSplitAndRulesInRunsTests(AgentFixture):
+    """#170: a split and rules stored through the web view are what the run uses: the brief's strategy rows and the
+    stop line."""
+
+    def stored(self, values):
+        from boersen_agent import settings_override as so
+        so.save(self.cfg.data_dir / so.FILE_NAME, values)
+        self.cfg = config.apply_web_settings(self.cfg)
+
+    def brief_html(self):
+        with mock.patch.object(agent_mod.mailer, "send_report"):
+            self.run_agent(FakeAI())
+        return (self.cfg.reports_dir / "2026-11-05_daily-brief.html").read_text(encoding="utf-8")
+
+    def test_the_brief_strategy_rows_use_the_stored_split(self):
+        self.stored({"strategy.targets": {"high_risk": 20.0, "stocks": 30.0, "safe": 50.0}})
+        self.assertEqual(self.cfg.strategy_targets, {"high_risk": 20.0, "stocks": 30.0, "safe": 50.0})
+        html = self.brief_html()
+        self.assertIn("target 20%", html)
+        self.assertIn("target 30%", html)
+        self.assertNotIn("target 10%", html)
+        self.assertNotIn("target 40%", html)
+
+    def test_the_default_split_still_gives_the_config_toml_rows(self):
+        html = self.brief_html()
+        self.assertIn("target 10%", html)
+        self.assertIn("target 40%", html)
+
+    def test_the_run_uses_the_stored_stop_weeks(self):
+        self.stored({"rules.nine_month_weeks": 26})
+        seen = {}
+        real = agent_mod.brief.daily_data
+
+        def spy(*args, **kw):
+            seen["stop_weeks"] = args[7] if len(args) > 7 else kw.get("stop_weeks")
+            return real(*args, **kw)
+
+        with mock.patch.object(agent_mod.brief, "daily_data", side_effect=spy):
+            self.brief_html()
+        self.assertEqual(seen["stop_weeks"], 26)

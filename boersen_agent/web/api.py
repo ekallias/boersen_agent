@@ -32,7 +32,7 @@ CONTENT_TYPES = {"pdf": "application/pdf", "html": "text/html; charset=utf-8",
 # removed when the file is served; the file on disk is not changed. The header lets the page load only its own
 # inline styles and data: fonts and images.
 REMOTE_LINK = re.compile(r"<link\b[^>]*\bhref=[\"']https?://[^>]*>\s*", re.IGNORECASE)
-REPORT_HTML_CSP = "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:"
+REPORT_HTML_CSP = "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; sandbox"
 
 
 class ApiError(Exception):
@@ -773,7 +773,8 @@ def login(body: LoginIn, request: Request):
 
 
 @router.post("/api/logout")
-def logout():
+def logout(request: Request):
+    request.app.state.sessions.revoke(request.cookies.get(auth.COOKIE))
     response = Response(status_code=204)
     response.delete_cookie(auth.COOKIE, path="/")
     return response

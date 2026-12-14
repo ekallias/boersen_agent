@@ -843,5 +843,36 @@ class PhoneTapTargetBrowserTests(BrowserTestCase):
         context.close()
 
 
+class ReportHtmlSandboxBrowserTests(BrowserTestCase):
+    """#194: served .html reports run in an isolated null origin and still load Fraunces and Inter."""
+
+    @classmethod
+    def seed(cls, root):
+        from boersen_agent import brief
+        from tests.test_brief_email import DATA
+
+        seed_all(root)
+        html = brief.render(DATA)
+        (root / "reports" / f"{ws.DAILY_DATE}_daily-brief.html").write_text(html, encoding="utf-8")
+
+    def test_html_brief_has_null_origin_and_loads_both_fonts(self):
+        context, seen = self.open_context()
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(f"{self.server.url}/api/reports/{ws.DAILY_DATE}_daily-brief.html")
+        page.wait_for_load_state("networkidle")
+        self.assertEqual(page.evaluate("self.origin"), "null")
+        loaded = page.evaluate(
+            "document.fonts.ready.then(() => [...document.fonts]"
+            ".filter(f => f.status === 'loaded').map(f => f.family))"
+        )
+        self.assertIn("Fraunces", loaded)
+        self.assertIn("Inter", loaded)
+        self.assertEqual(seen["errors"], [], "console or network errors on the HTML brief")
+        self.assertEqual(seen["external"], [], "requests outside the local server from the HTML brief")
+        context.close()
+
+
 if __name__ == "__main__":
     unittest.main()

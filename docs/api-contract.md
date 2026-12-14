@@ -104,7 +104,8 @@ Request `{"password": string}`. `200 {"ok": true}` and sets the cookie; `401 una
 `429 too_many_attempts` after 5 failures in 10 minutes from one address. Compare with a constant-time check.
 
 ### `POST /api/logout`
-`204`, clears the cookie.
+`204`, ends that session on the server (so a copy of its cookie is refused afterwards, also across restarts, while
+other signed-in sessions stay valid), and clears the cookie.
 
 ## Settings (#68, #99): the one write besides sign-in
 
@@ -343,7 +344,7 @@ PDFs `Content-Disposition: inline`.
 
 For `.html` (#178), the response is the file with every `<link>` whose `href` is an `http(s)` address removed
 (briefs written before the fonts were embedded still link Google Fonts), and the header
-`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:`.
+`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; sandbox`.
 The file on disk is not changed. PDF and Markdown responses carry no CSP header.
 
 ## Phase 3: positions and detail (shapes final at the start of Phase 3)

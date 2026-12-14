@@ -33,7 +33,8 @@ def create_app(cfg, password_hash: str | None = None, secret: bytes | None = Non
     app.state.password_hash = password_hash if password_hash is not None else os.environ.get(PASSWORD_ENV)
     if not app.state.password_hash:
         log.warning("%s is not set: sign-in is disabled until it is", PASSWORD_ENV)
-    app.state.sessions = auth.Sessions(secret or os.environ.get(SECRET_ENV, "").encode() or secrets.token_bytes(32))
+    secret_bytes = secret or os.environ.get(SECRET_ENV, "").encode() or secrets.token_bytes(32)
+    app.state.sessions = auth.Sessions(secret_bytes, revoked_path=cfg.data_dir / auth.REVOKED_FILENAME)
     app.state.limiter = auth.LoginLimiter()
     app.state.market_cache = market_strip.Cache()  # the Overview's market closes, kept in this process only (#190)
     app.state.cookie_secure = auth.cookie_secure_from_env() if cookie_secure is None else cookie_secure

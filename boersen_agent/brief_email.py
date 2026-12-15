@@ -1,6 +1,6 @@
 """The daily brief as a responsive HTML e-mail (phone and desktop).
 
-Same data and wording as the PDF brief (brief.daily_data), but laid out for mail clients: one 600 px
+Same data and wording as the daily brief (brief.daily_data), but laid out for mail clients: one 600 px
 column of tables with inline styles, no flex/grid/SVG (Gmail and Outlook drop those), system fonts,
 and a small media query that stacks the KPI and market cells on narrow screens. Price charts are not
 included; the numbers and the stop-distance bars are.
@@ -164,7 +164,7 @@ def _action(a: dict, labels: dict) -> str:
 
 def _watch(w: dict, last: bool) -> str:
     border = "" if last else f"border-bottom: 1px solid {RULE};"
-    # An empty explanation or watch-for line is left out, as in the PDF brief (#192).
+    # An empty explanation or watch-for line is left out, as in the daily brief page (#192).
     text = (f'<div style="color: {BODY}; font-size: 14px; margin-top: 2px">{esc(w["text"])}</div>'
             if brief.news_line_filled(w["text"]) else "")
     nxt = (f'<div style="font-size: 14px; color: {NAVY}; font-weight: 700; margin-top: 4px">→ {esc(w["next"])}</div>'

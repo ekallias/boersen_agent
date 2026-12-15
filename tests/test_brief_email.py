@@ -269,7 +269,7 @@ class TargetTickAndCaptionTests(unittest.TestCase):
 
 class EmptyNewsLineTests(unittest.TestCase):
     """A market-news item drops its explanation and watch-for line when they are empty or spaces only (#192).
-    Each case runs through the PDF brief (brief.watch_item) and the e-mail (brief_email._watch)."""
+    Each case runs through the daily brief (brief.watch_item) and the e-mail (brief_email._watch)."""
 
     CASES = [  # (explanation, watch-for, explanation shown?, watch-for shown?)
         ("", "", False, False),

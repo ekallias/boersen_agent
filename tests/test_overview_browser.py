@@ -6,7 +6,7 @@ overview-390.png); without it the screenshot test is skipped.
 import os
 from pathlib import Path
 
-from tests import overview_support
+from tests import overview_support, rules_only_support
 from tests.test_browser import DESKTOP_HEIGHT, DESKTOP_WIDTH, PHONE_HEIGHT, PHONE_WIDTH, BrowserTestCase
 
 RED = "rgb(179, 38, 30)"       # --red
@@ -154,6 +154,56 @@ class OverviewStopWordBrowserTests(BrowserTestCase):
                 else:
                     self.assertNotIn("Near", row["text"])
                     self.assertNotIn("Caution", row["text"])
+        self.assertEqual(seen["errors"], [])
+        page.close()
+
+
+BORDER_PROBE_JS = ("(() => { const d = document.createElement('div'); d.style.borderLeftColor = '%s';"
+                   " document.body.appendChild(d); const c = getComputedStyle(d).borderLeftColor; d.remove();"
+                   " return c; })()")
+
+
+class RulesOnlyNoticeBrowserTests(BrowserTestCase):
+    """The rules-only notice (#177) is navy (#294); the nav's Trades item is 44 px high on a phone (#294)."""
+
+    @classmethod
+    def seed(cls, root):
+        overview_support.seed_overview(root)
+        rules_only_support.add_rules_day(root)  # the latest run has no AI analysis
+
+    def open_overview(self, width, height):
+        context, seen = self.open_context(width, height)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(self.server.url + "/")
+        page.wait_for_load_state("networkidle")
+        return page, seen
+
+    def test_rules_only_notice_has_the_navy_link_border_and_the_stale_notice_keeps_amber(self):
+        page, seen = self.open_overview(DESKTOP_WIDTH, DESKTOP_HEIGHT)
+        notice = page.locator(".notice.rules-only")
+        self.assertEqual(notice.count(), 1)
+        self.assertEqual(notice.first.evaluate("e => getComputedStyle(e).borderLeftColor"),
+                         page.evaluate(BORDER_PROBE_JS % "var(--link)"))
+        self.assertEqual(notice.first.evaluate("e => getComputedStyle(e).color"),
+                         page.evaluate(BORDER_PROBE_JS % "var(--body)"))
+        stale = page.locator(".notice.stale")
+        self.assertEqual(stale.count(), 1, "the seeded run is older than today, so the stale notice must show")
+        self.assertEqual(stale.first.evaluate("e => getComputedStyle(e).borderLeftColor"),
+                         page.evaluate(BORDER_PROBE_JS % "var(--amber)"))
+        self.assertEqual(seen["errors"], [])
+        page.close()
+
+    def test_trades_item_is_at_least_44_px_high_and_inside_the_navigation_at_390_px(self):
+        page, seen = self.open_overview(PHONE_WIDTH, PHONE_HEIGHT)
+        link = page.locator("header nav a", has_text="Trades")
+        self.assertEqual(link.count(), 1)
+        box = link.first.bounding_box()
+        nav = page.locator("header nav").bounding_box()
+        self.assertGreaterEqual(box["height"], 44)
+        self.assertLessEqual(box["x"] + box["width"], nav["x"] + nav["width"] + 1)
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), PHONE_WIDTH)
         self.assertEqual(seen["errors"], [])
         page.close()
 

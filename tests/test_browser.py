@@ -890,5 +890,41 @@ class ReportHtmlSandboxBrowserTests(BrowserTestCase):
         context.close()
 
 
+class HeaderWidthBrowserTests(BrowserTestCase):
+    """#294 review: the header stays one row, 62 px or less, and never scrolls the page sideways from 641 px up,
+    with all seven navigation items, in English, and on /trades too."""
+
+    WIDTHS = (641, 700, 720, 768, 850, 900, 1000, 1001, 1003, 1050, 1090, 1100)
+    PAGES = [("overview", "/"), ("positions", "/positions"), ("stocks", "/stocks"), ("archive", "/archive"),
+             ("settings", "/settings"), ("recommendations", "/recommendations"), ("trades", "/trades")]
+
+    def test_header_stays_one_row_and_no_sideways_scroll_from_641_px(self):
+        for width in self.WIDTHS:
+            context, seen = self.open_context(width, 900)
+            page = context.new_page()
+            self.watch(page, seen)
+            self.sign_in(page)
+            for name, path in self.PAGES:
+                with self.subTest(width=width, page=name):
+                    page.goto(self.server.url + path)
+                    page.wait_for_load_state("networkidle")
+                    height = page.evaluate("document.querySelector('header').getBoundingClientRect().height")
+                    self.assertLessEqual(height, 62, f"header is {height} px high at {width} px")
+                    scroll = page.evaluate("document.documentElement.scrollWidth")
+                    self.assertLessEqual(scroll, width, f"page is {scroll} px wide at {width} px")
+            context.close()
+
+
+class HeaderWidthGermanBrowserTests(HeaderWidthBrowserTests):
+    """The same header checks with the report language set to German (the longer labels)."""
+
+    @classmethod
+    def make_app(cls, root):
+        import dataclasses
+        app = ws.make_app(root)
+        app.state.cfg = dataclasses.replace(app.state.cfg, report_language="de")
+        return app
+
+
 if __name__ == "__main__":
     unittest.main()

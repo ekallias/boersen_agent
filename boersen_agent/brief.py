@@ -26,6 +26,7 @@ RECOVERY_BG, RECOVERY_FG = "#DCEBE2", "#14502F"  # the green "back at the level"
 NAVY, RED, AMBER, GREEN = "#1F3A5F", "#B3261E", "#B97A00", "#1E6B4A"
 STOP_GREY = "#8A8F98"
 PAGE_W, PAGE_H = 1000, 2025
+SECTION_GAP, CHANGES_GAP = 26, 20  # the gap between sections; the tighter one on a page that carries the changes line (#204)
 PAD_X = 56
 BODY_W = PAGE_W - 2 * PAD_X  # the width inside the page's side padding
 
@@ -305,7 +306,8 @@ def font_faces() -> str:
 def changes_line(d: dict) -> str:
     """The "Since the last brief: ..." line of the page (#204); nothing without items."""
     text = changes_text.brief_line(d.get("changes") or [])
-    return (f'<div class="changes" style="font-size: 12px; line-height: 1.3; color: {BODY}; margin-top: -14px">{esc(text)}</div>'
+    gap = CHANGES_GAP
+    return (f'<div class="changes" style="font-size: 12px; line-height: 1.3; color: {BODY}; margin-top: -{gap - 6}px">{esc(text)}</div>'
             if text else "")
 
 
@@ -333,7 +335,7 @@ html, body {{ margin: 0; background: {PAPER}; -webkit-print-color-adjust: exact;
 </style>
 </head>
 <body>
-<div style="width: {PAGE_W}px; min-height: {PAGE_H}px; box-sizing: border-box; padding: 48px 56px 40px; background: {PAPER}; color: {INK}; font-family: {SANS}; font-size: 14px; line-height: 1.45; display: flex; flex-direction: column; gap: 26px; font-variant-numeric: tabular-nums">
+<div style="width: {PAGE_W}px; min-height: {PAGE_H}px; box-sizing: border-box; padding: 48px 56px 40px; background: {PAPER}; color: {INK}; font-family: {SANS}; font-size: 14px; line-height: 1.45; display: flex; flex-direction: column; gap: {CHANGES_GAP if changes_line(d) else SECTION_GAP}px; font-variant-numeric: tabular-nums">
 
 <div style="display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 12px; border-bottom: 2px solid {INK}">
 <div style="display: flex; flex-direction: column; gap: 6px">
@@ -524,11 +526,12 @@ def changes_since_last_brief(store, ctx, analysis, day: str) -> list[dict]:
     now = _held_calls([{**s.as_dict()} for s in ctx.suggestions],
                       _position_calls(analysis.data if analysis else None))
     snaps = store.snapshots()
-    return changes.compute(before, now,
-                           _regime_states(chart_data.load(store, reference, "daily")["regime"]),
-                           _regime_states(chart_data.regime_rows(ctx.market)),
-                           _snapshot_rows(store, snaps[-2] if len(snaps) >= 2 else None),
-                           _snapshot_rows(store, snaps[-1] if snaps else None))
+    items = changes.compute(before, now,
+                            _regime_states(chart_data.load(store, reference, "daily")["regime"]),
+                            _regime_states(chart_data.regime_rows(ctx.market)),
+                            _snapshot_rows(store, snaps[-2] if len(snaps) >= 2 else None),
+                            _snapshot_rows(store, snaps[-1] if snaps else None))
+    return changes.limit(items, changes.PAGE_ITEMS)[0]  # the same cut as the Overview, so "+ n more" agrees
 
 
 def _regime_states(rows: list[dict]) -> list[dict]:

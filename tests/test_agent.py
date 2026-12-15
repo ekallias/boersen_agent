@@ -301,6 +301,16 @@ class AgentEndToEnd(AgentFixture):
                        "to": "HOLD"}, items)
         self.assertEqual(items[0]["kind"], "sell_cleared")
 
+    def test_the_brief_cuts_the_changes_at_the_overview_size_before_counting_more(self):  # #204, review N1
+        many = [{"kind": "sell_new", "key": f"K{i}", "name": f"Wert {i:02d}", "from": "HOLD", "to": "SELL"}
+                for i in range(12)]
+        with mock.patch.dict("os.environ", {}, clear=True):
+            self.run_agent(ai=None, day=4)
+        with mock.patch("boersen_agent.brief.changes.compute", return_value=many):
+            self.run_agent(FakeAI(), day=5)
+        second = (self.cfg.reports_dir / "2026-11-05_daily-brief.html").read_text(encoding="utf-8")
+        self.assertIn("; + 5 more", second)          # eight at most, three shown, five more (not nine)
+
     def test_the_since_the_last_brief_line_changes_no_table(self):  # #204, criterion 13
         import re
         from boersen_agent import store as store_mod

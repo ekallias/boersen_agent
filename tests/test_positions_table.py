@@ -245,7 +245,7 @@ class ApiFieldTests(PositionsTableTestCase):
         row = self.client.get("/api/positions").json()["rows"][0]
         self.assertEqual(set(row), {"key", "name", "isin", "symbol", "asset", "quantity", "price", "currency",
                                     "value_eur", "weight_pct", "pnl_pct", "action", "confidence", "source",
-                                    "stop", "dist_to_stop_pct", "stop_broken"})
+                                    "stop", "dist_to_stop_pct", "stop_broken", "breach_weeks_ago"})
 
 
 if __name__ == "__main__":

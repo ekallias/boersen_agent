@@ -505,3 +505,58 @@ class WebButtonTests(unittest.TestCase):
         data = dict(DATA, run_date="2026-12-09")
         self.assertIn('href="https://b.example.com/daily/2026-12-09"', brief_email.render_email(data, web_url="https://b.example.com"))
         self.assertNotIn("<a href", brief_email.render_email(DATA, web_url="https://b.example.com"))  # no date: no button
+
+
+class ChangesLineTests(unittest.TestCase):
+    """The "Since the last brief" line of the brief page and the e-mail (#204): the same items and words in both."""
+
+    ITEMS = [{"kind": "sell_new", "key": "A", "name": "Alpha", "from": "HOLD", "to": "SELL"},
+             {"kind": "sell_cleared", "key": "B", "name": "Beta", "from": "SELL", "to": "HOLD"},
+             {"kind": "action", "key": "C", "name": "Gamma", "from": "REVIEW", "to": "REDUCE"},
+             {"kind": "confidence", "key": "D", "name": "Delta", "confidence_from": 50, "confidence_to": 61},
+             {"kind": "safety", "key": "r1", "name": "Gesamtsystem", "from": 1, "to": -1},
+             {"kind": "value", "key": "E", "name": "Epsilon", "delta_eur": 120.0}]
+
+    def setUp(self):
+        self.addCleanup(i18n.set_lang, "en")
+        i18n.set_lang("en")
+
+    def data(self, items):
+        return dict(copy.deepcopy(DATA), changes=items)
+
+    def lines(self, html):
+        return re.findall(r'<div class="changes"[^>]*>([^<]*)</div>', html)
+
+    def test_three_items_and_a_more_marker_in_the_page_and_the_email(self):  # criterion 8
+        d = self.data(self.ITEMS)
+        want = ("Since the last brief: Alpha: HOLD → SELL; Beta: SELL → HOLD; Gamma: REVIEW → REDUCE; + 3 more")
+        self.assertEqual(self.lines(brief.render(d)), [want])
+        self.assertEqual(self.lines(brief_email.render_email(d)), [want])
+
+    def test_up_to_three_items_have_no_more_marker(self):
+        d = self.data(self.ITEMS[:3])
+        for html in (brief.render(d), brief_email.render_email(d)):
+            self.assertEqual(self.lines(html), ["Since the last brief: Alpha: HOLD → SELL; Beta: SELL → HOLD; "
+                                                "Gamma: REVIEW → REDUCE"])
+
+    def test_the_line_comes_before_the_markets_in_both(self):
+        d = self.data(self.ITEMS[:1])
+        for html in (brief.render(d), brief_email.render_email(d)):
+            self.assertLess(html.index("Since the last brief"), html.index("Markets today"))
+
+    def test_no_items_no_line(self):  # criterion 7
+        for d in (self.data([]), copy.deepcopy(DATA)):
+            self.assertNotIn("Since the last brief", brief.render(d))
+            self.assertNotIn("Since the last brief", brief_email.render_email(d))
+
+    def test_the_line_is_german_in_a_german_brief(self):  # criterion 9
+        i18n.set_lang("de")
+        d = self.data(self.ITEMS[3:])
+        want = "Seit dem letzten Brief: Delta: Konfidenz 50 → 61; Gesamtsystem: Positiv → Negativ; Epsilon: +120 €"
+        self.assertEqual(self.lines(brief.render(d)), [want])
+        self.assertEqual(self.lines(brief_email.render_email(d)), [want])
+
+    def test_names_are_escaped(self):
+        d = self.data([dict(self.ITEMS[0], name="A<b>&Co")])
+        self.assertIn("A&lt;b&gt;&amp;Co: HOLD → SELL", brief.render(d))
+        self.assertIn("A&lt;b&gt;&amp;Co: HOLD → SELL", brief_email.render_email(d))

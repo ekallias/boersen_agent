@@ -558,7 +558,8 @@ class Agent:
                                 self.cfg.strategy_targets, len(items), self.cfg.rule("nine_month_weeks"),
                                 self.cfg.report_language,
                                 market=brief.market_quotes(self.market.quote, self.now, self.cfg.market_items),
-                                dates_for=dates_for)
+                                dates_for=dates_for,
+                                changes=brief.changes_since_last_brief(self.store, ctx, analysis, day))
         self._save_chart_inputs(day, "daily", ctx, brief_actions=data["actions"])
         out = self.cfg.reports_dir / f"{day}_daily-brief.html"  # the daily brief is HTML only: no PDF, no upload (#264)
         out.write_text(brief.render(data), encoding="utf-8")

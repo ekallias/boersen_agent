@@ -343,6 +343,8 @@ DE_WEB = {
     "Nearest stop": "Nächster Stopp",
     "Needs action": "Handlungsbedarf",
     "Needs attention": "Beachten",
+    "Since the last brief": "Seit dem letzten Brief",   # #204
+    "+ {n} more": "+ {n} weitere",
     "Negative": "Negativ",
     "Neutral": "Neutral",
     "New": "Neu",

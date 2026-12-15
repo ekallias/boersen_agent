@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from .. import __version__, chart_data, i18n
+from .. import __version__, chart_data, changes, i18n
 from ..names import nice_name
 from ..stop_view import breach_age, shown_stop, stop_broken, stop_caption
 from . import auth
@@ -245,6 +245,54 @@ def latest_run(store: ReadOnlyStore) -> dict | None:
     return {"run_date": run_date, "run_at": run_at, "rules_only": analysis is None}
 
 
+# ---------------------------------------------------------------- what changed since the last brief (#204)
+def _held_calls(store: ReadOnlyStore, run_date: str) -> dict[str, dict] | None:
+    """The held securities of one daily run with the action and confidence the pages show (picked). None when the
+    run has no suggestions."""
+    suggestions = store.suggestions(run_date, "daily")
+    if not suggestions:
+        return None
+    analysis = store.analysis(run_date, "daily")
+    calls = {c["key"]: c for c in ((analysis or {}).get("data") or {}).get("position_calls") or []
+             if isinstance(c, dict) and c.get("key")}
+    out = {}
+    for s in suggestions:
+        if (s["detail"] or {}).get("in_portfolio"):
+            shown = picked(calls.get(s["key"]), s)
+            out[s["key"]] = {"name": _display_name(s["name"]), "action": shown["action"],
+                             "confidence": shown["confidence"]}
+    return out
+
+
+def _regime_states(store: ReadOnlyStore, run_date: str) -> list[dict]:
+    return [{"key": r["key"], "label": r["label"], "now": r["now"]} for r in _regime_rows(store, run_date, "daily")]
+
+
+def _snapshot_rows(store: ReadOnlyStore, snapshot: dict | None) -> list[dict] | None:
+    """The position rows of one snapshot; None without one, or when its total is unknown."""
+    if snapshot is None or snapshot["total_eur"] is None:
+        return None
+    rows = store.snapshot_detail(snapshot["date"]).get("rows")
+    return rows if isinstance(rows, list) else None
+
+
+def changes_since_last_brief(store: ReadOnlyStore, run_date: str | None) -> tuple[str | None, list[dict]]:
+    """(date of the earlier daily run, items) for the run on run_date (changes.py). (None, []) without an earlier
+    daily run or when it has no suggestions. At most the Overview's lines."""
+    if not run_date:
+        return None, []
+    reference = store.previous_daily_run(run_date)
+    before = _held_calls(store, reference) if reference else None
+    if before is None:
+        return None, []
+    snapshots = store.snapshots()
+    items = changes.compute(before, _held_calls(store, run_date) or {},
+                            _regime_states(store, reference), _regime_states(store, run_date),
+                            _snapshot_rows(store, snapshots[-2] if len(snapshots) >= 2 else None),
+                            _snapshot_rows(store, snapshots[-1] if snapshots else None))
+    return reference, changes.limit(items, changes.PAGE_ITEMS)[0]
+
+
 # ---------------------------------------------------------------- payloads
 def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
     daily = store.latest_analysis("daily")  # the newest AI analysis: the day-level text (#177)
@@ -290,6 +338,7 @@ def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
         as_of = latest["run_at"] or latest["run_date"]
     else:
         as_of = issue_row[0]["ingested_at"] if issue_row else None
+    changes_since, change_items = changes_since_last_brief(store, run_date)
     return {
         "as_of": as_of,
         "latest_run": latest,
@@ -311,6 +360,9 @@ def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
         "regime_summary": {"positive": sum(1 for r in regime if r["now"] == 1), "total": len(regime),
                            "differing": sum(1 for r in regime if r["diverges"])},
         "value_history_summary": _history_summary(history),
+        # Added for "since the last brief" (#204).
+        "changes": change_items,
+        "changes_since": changes_since,
     }
 
 

@@ -470,6 +470,12 @@ class Store:
         return {row["key"]: dict(row) for row in self.db.execute(
             "SELECT * FROM suggestions WHERE scope=? AND run_date=?", (scope, r[0]))}
 
+    def previous_daily_run(self, before: str) -> str | None:
+        """The latest daily run date before `before`: a date with suggestions or an analysis (#204)."""
+        return self.db.execute(
+            "SELECT MAX(d) FROM (SELECT run_date AS d FROM suggestions WHERE scope='daily' AND run_date < ? "
+            "UNION SELECT run_date FROM analyses WHERE scope='daily' AND run_date < ?)", (before, before)).fetchone()[0]
+
     def suggestion_details(self, run_date: str, scope: str) -> list[dict]:
         """One run's suggestions as saved (Suggestion.as_dict), in the order they were saved."""
         return [json.loads(r[0]) for r in self.db.execute(

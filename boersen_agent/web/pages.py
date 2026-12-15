@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
-from .. import i18n, pricechart, trading_days
+from .. import changes_text, i18n, pricechart, trading_days
 from . import api, auth, formats, market_strip, recommendations, stocks, strategy_bars
 from .store_ro import PriceFlags, ReadOnlyStore
 
@@ -154,6 +154,7 @@ def overview_page(request: Request, store: ReadOnlyStore = Depends(_store)):
         return RedirectResponse("/login", status_code=303)
     payload = api.overview_payload(store, _reports(request))
     data = _overview_view(payload)
+    data["changes_view"] = _changes_view(payload, store)
     if payload["latest_run"] is not None:  # the strip needs a daily run; without one nothing is fetched (#146)
         data["market_strip"] = _market_strip(request)
     return _page(request, "overview.html", i18n._("Overview"), o=data, stale=_stale_notice(store),
@@ -174,6 +175,20 @@ def _market_strip(request: Request) -> dict:
 # Chart geometry of the value history (viewBox units). Left margin holds the value labels.
 _CHART_W, _CHART_H = 640, 200
 _CHART_L, _CHART_R, _CHART_T, _CHART_B = 84, 16, 14, 30
+
+
+def _changes_view(o: dict, store: ReadOnlyStore) -> list[dict]:
+    """The lines of the "since the last brief" block (#204): name, what changed, and the security page when the key
+    has one (a held security of the latest run; a regime row has none). The words come from changes_text."""
+    if not o["changes"]:
+        return []
+    pages_of = {s["key"] for s in store.suggestions(o["latest_run"]["run_date"], "daily")}
+    out = []
+    for item in o["changes"]:
+        name, rest = changes_text.parts(item, formats.signed_money_rounded)
+        out.append({"kind": item["kind"], "name": name, "rest": rest,
+                    "key": item["key"] if item["kind"] != "safety" and item["key"] in pages_of else None})
+    return out
 
 
 def _overview_view(o: dict) -> dict:

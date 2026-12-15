@@ -13,7 +13,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import badges, i18n, pricechart
+from . import badges, changes, changes_text, chart_data, i18n, pricechart
 from .config import DEFAULT_MARKET_ITEMS
 from .i18n import _, action, date_long, date_short, num, reason
 from .names import nice_name
@@ -302,6 +302,13 @@ def font_faces() -> str:
     return "\n".join(rules)
 
 
+def changes_line(d: dict) -> str:
+    """The "Since the last brief: ..." line of the page (#204); nothing without items."""
+    text = changes_text.brief_line(d.get("changes") or [])
+    return (f'<div class="changes" style="font-size: 12px; line-height: 1.3; color: {BODY}; margin-top: -14px">{esc(text)}</div>'
+            if text else "")
+
+
 def render(d: dict) -> str:
     m = d["meta"]
     labels = d["labels"]
@@ -339,6 +346,8 @@ html, body {{ margin: 0; background: {PAPER}; -webkit-print-color-adjust: exact;
 <div style="font-size: 12px; color: {MUTED}">{esc(m["issue"][1])}</div>
 </div>
 </div>
+
+{changes_line(d)}
 
 {market}
 
@@ -485,13 +494,63 @@ def market_quotes(quote, now, market_items: list[dict] | None = None) -> dict | 
             "note": f"{now:%d.%m.%Y %H:%M}", "items": items}
 
 
+def _held_calls(suggestions, calls_by_key: dict) -> dict:
+    """key -> {name, action, confidence} of the held securities with the shown values (the AI call, else the rules
+    value: the same rule as web.api.picked)."""
+    out = {}
+    for s in suggestions:
+        if not s["in_portfolio"]:
+            continue
+        call = calls_by_key.get(s["key"])
+        action_code = (call.get("action") or s["action"]) if call else s["action"]
+        confidence = call.get("confidence", s["confidence"]) if call else s["confidence"]
+        out[s["key"]] = {"name": nice_name(s["name"]), "action": action_code, "confidence": confidence}
+    return out
+
+
+def _position_calls(data: dict | None) -> dict:
+    return {c["key"]: c for c in (data or {}).get("position_calls") or [] if isinstance(c, dict) and c.get("key")}
+
+
+def changes_since_last_brief(store, ctx, analysis, day: str) -> list[dict]:
+    """What changed against the earlier daily run (changes.py), for the run being written now. The current side comes
+    from the run itself (its analysis and chart inputs are stored only after the brief); the earlier run and the
+    snapshots come from the store. The Overview page reads the same facts from the stored run."""
+    reference = store.previous_daily_run(day)
+    earlier = store.suggestion_details(reference, "daily") if reference else []
+    if not earlier:
+        return []
+    before = _held_calls(earlier, _position_calls((store.analysis(reference, "daily") or {}).get("data")))
+    now = _held_calls([{**s.as_dict()} for s in ctx.suggestions],
+                      _position_calls(analysis.data if analysis else None))
+    snaps = store.snapshots()
+    return changes.compute(before, now,
+                           _regime_states(chart_data.load(store, reference, "daily")["regime"]),
+                           _regime_states(chart_data.regime_rows(ctx.market)),
+                           _snapshot_rows(store, snaps[-2] if len(snaps) >= 2 else None),
+                           _snapshot_rows(store, snaps[-1] if snaps else None))
+
+
+def _regime_states(rows: list[dict]) -> list[dict]:
+    return [{"key": r["key"], "label": _(r["label"]), "now": r["now"]} for r in rows]
+
+
+def _snapshot_rows(store, snapshot: tuple | None) -> list[dict] | None:
+    """The position rows of one snapshot (date, total); None without one, or when its total is unknown."""
+    if snapshot is None or snapshot[1] is None:
+        return None
+    return store.snapshot_rows(snapshot[0])
+
+
 def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total: int, stop_weeks: int,
-               language: str = "en", market: dict | None = None, dates_for=None) -> dict:
+               language: str = "en", market: dict | None = None, dates_for=None,
+               changes: list[dict] | None = None) -> dict:
     """Build the brief's data from the report context.
 
     items: the (suggestion, call, action) tuples to show (already limited to MAX_ACTIONS).
     closes_for(symbol) -> list of completed weekly closes (oldest first), or None.
     dates_for(symbol) -> the dates of those closes, or None (stored with the chart inputs).
+    changes: the "since the last brief" items (changes_since_last_brief, #204); none by default.
     """
     port, ms = ctx.portfolio, ctx.market
     total = port["total_eur"] if port["total_eur"] is not None else port["known_total_eur"]
@@ -583,6 +642,7 @@ def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total
         "lang": language,
         "run_date": now.date().isoformat(),
         "headline": headline_text,
+        "changes": list(changes or []),
         "labels": _labels(),
         "meta": {"eyebrow": _("Börsen-Agent · Daily brief"), "date": date_long(now), "time": f"{now:%H:%M}",
                  "issue": list(issue_line)},

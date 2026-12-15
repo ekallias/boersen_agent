@@ -156,6 +156,17 @@ progress.conf-bar::-moz-progress-bar { background: var(--ink); }
 .history .pt .tip text { font-size: 12px; fill: var(--ink); font-family: 'Inter', system-ui, sans-serif; }
 .history .pt:hover .cross, .history .pt:focus .cross, .history .pt:hover .tip, .history .pt:focus .tip { visibility: visible; }
 .history-note { margin: 0 0 8px; font-size: 13px; }
+/* Performance against the benchmark: the portfolio line is solid, the benchmark line dashed, each labelled at its end. */
+.perf { display: block; width: 100%; height: auto; margin: 6px 0 10px; }
+.perf .axis { stroke: var(--rule); stroke-width: 1; }
+.perf .base { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 3; }
+.perf .tick { font-size: 11px; fill: var(--muted); font-family: 'Inter', system-ui, sans-serif; }
+.perf .line { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.perf .line.mine { stroke: var(--ink); }
+.perf .line.bench { stroke: var(--link); stroke-dasharray: 6 4; }
+.perf .endlabel { font-size: 12px; font-family: 'Inter', system-ui, sans-serif; }
+.perf .endlabel.mine { fill: var(--ink); font-weight: 600; }
+.perf .endlabel.bench { fill: var(--link); }
 .history-label { margin: 0 0 4px; font-size: 13px; }
 details.all-values { margin: 8px 0 20px; }
 details.all-values summary { cursor: pointer; color: var(--link); font-size: 14px; padding: 4px 0; }

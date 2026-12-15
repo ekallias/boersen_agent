@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from .. import __version__, chart_data, changes, i18n
+from .. import __version__, chart_data, changes, i18n, performance
 from ..names import nice_name
 from ..stop_view import breach_age, shown_stop, stop_broken, stop_caption
 from . import auth
@@ -294,7 +294,7 @@ def changes_since_last_brief(store: ReadOnlyStore, run_date: str | None) -> tupl
 
 
 # ---------------------------------------------------------------- payloads
-def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
+def overview_payload(store: ReadOnlyStore, reports: Path, cfg=None) -> dict:
     daily = store.latest_analysis("daily")  # the newest AI analysis: the day-level text (#177)
     latest = latest_run(store)
     run_date = latest["run_date"] if latest else None
@@ -363,7 +363,31 @@ def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
         # Added for "since the last brief" (#204).
         "changes": change_items,
         "changes_since": changes_since,
+        # Added for the performance block (#206).
+        "performance": performance_payload(store, cfg, history),
     }
+
+
+BENCHMARK_LABEL = "S&P 500"
+
+
+def performance_payload(store: ReadOnlyStore, cfg, history: list[dict]) -> dict | None:
+    """The portfolio against the S&P 500, both indexed to 100 (performance.py), from stored data only: no fetch,
+    nothing written. None without two snapshots of a known total. The series are the pipeline's own:
+    '<provider>:<sp500 symbol>' and '<provider>:EUR<cur>=X'."""
+    snapshots = [(r["date"], r["total_eur"]) for r in history]   # the published totals: an unpriced day is unknown
+    if sum(1 for _, v in snapshots if v is not None) < 2:
+        return None
+    provider = getattr(cfg, "provider", None) or "yahoo"
+    symbols = getattr(cfg, "symbols", None) or {}
+    transactions = store.transactions()
+    pattern = symbols.get("fx_pattern", "EUR{cur}=X")
+    currencies = {("GBP" if t["currency"] in ("GBp", "GBX") else t["currency"].upper())
+                  for t in transactions if t.get("currency") and t["currency"].upper() != "EUR"}
+    rates = {c: store.prices(f"{provider}:{pattern.format(cur=c)}") for c in currencies}
+    result = performance.compute(snapshots, transactions,
+                                 store.prices(f"{provider}:{symbols.get('sp500', '^GSPC')}"), rates)
+    return None if result is None else {**result, "benchmark_label": BENCHMARK_LABEL}
 
 
 def _change(total: float | None, previous: dict | None) -> dict | None:
@@ -848,8 +872,8 @@ def logout(request: Request):
 
 
 @router.get("/api/overview", dependencies=[Depends(require_session)])
-def overview(store: ReadOnlyStore = Depends(get_store), reports: Path = Depends(reports_dir)):
-    return overview_payload(store, reports)
+def overview(request: Request, store: ReadOnlyStore = Depends(get_store), reports: Path = Depends(reports_dir)):
+    return overview_payload(store, reports, request.app.state.cfg)
 
 
 @router.get("/api/runs", dependencies=[Depends(require_session)])

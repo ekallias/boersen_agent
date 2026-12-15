@@ -689,6 +689,24 @@ DE_MORE = {
         "Übergabe-Modus: Die Modellwahl hat keine Wirkung; die Analyse wird in der Claude-Sitzung geschrieben.",
     "Line chart of the stored portfolio values, {from} to {to}":
         "Liniendiagramm der gespeicherten Depotwerte, {from} bis {to}",
+    "Performance against benchmark": "Entwicklung gegen Vergleichsindex",
+    "Portfolio": "Depot",
+    "Portfolio {p}": "Depot {p}",
+    "Portfolio {p} · {label} {b} · Difference {d} points": "Depot {p} · {label} {b} · Differenz {d} Punkte",
+    "100 = {date}": "100 = {date}",
+    "Performance against {label}, {from} to {to}: {summary}":
+        "Entwicklung gegen {label}, {from} bis {to}: {summary}",
+    "Time-weighted: deposits and withdrawals do not count. The S&P 500 is a price index in US dollars, without dividends.":
+        "Zeitgewichtet: Ein- und Auszahlungen zählen nicht. Der S&P 500 ist ein Kursindex in US-Dollar, ohne Dividenden.",
+    "No stored EUR rate for {currency} on {date}, so the line ends before that date.":
+        "Kein gespeicherter Euro-Kurs für {currency} am {date}; die Linie endet davor.",
+    "The portfolio value on {date} is zero, so the line ends there.":
+        "Der Depotwert am {date} ist null; die Linie endet dort.",
+    "No {label} value for the start date, so there is no benchmark line.":
+        "Kein {label}-Wert für das Startdatum, daher gibt es keine Vergleichslinie.",
+    "Show the index values": "Indexwerte anzeigen",
+    "Fewer than two known values, so there is no comparison with the benchmark yet.":
+        "Weniger als zwei bekannte Werte, daher gibt es noch keinen Vergleich mit dem Vergleichsindex.",
     "Market item {n}": "Marktposten {n}",
     "Market items": "Marktposten",
     "No target": "Kein Ziel",

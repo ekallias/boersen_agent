@@ -649,3 +649,103 @@ class OverviewChangesTests(OverviewDataCase):
         self.page()
         self.api()
         self.assertEqual(db.read_bytes(), before)
+
+
+class OverviewPerformanceTests(OverviewDataCase):
+    """#206: the payload key `performance` and the page block. Generated data only; stored closes, no fetch."""
+
+    BENCH = "test:^GSPC"
+
+    def page(self, lang="en"):
+        app = ws.make_app(self.root)
+        client = TestClient(app)
+        client.post("/api/login", json={"password": ws.PASSWORD})
+        r = client.get("/")
+        self.assertEqual(r.status_code, 200)
+        return r.text
+
+    def seed_perf(self):
+        self.save_snapshots([(DAY1, 1000.0, False), (DAY2, 1100.0, False), (DAY3, 1150.0, False)])
+        overview_support.save_prices(self.root, self.BENCH, [(DAY1, 4000.0), (DAY2, 4100.0), (DAY3, 4200.0)])
+
+    def test_the_payload_has_the_performance_shape(self):
+        self.seed_perf()
+        body = self.api()
+        self.assertEqual(body["performance"], {
+            "start_date": DAY1, "benchmark_label": "S&P 500",
+            "points": [{"date": DAY1, "portfolio": 100.0, "benchmark": 100.0},
+                       {"date": DAY2, "portfolio": 110.0, "benchmark": 102.5},
+                       {"date": DAY3, "portfolio": 115.0, "benchmark": 105.0}],
+            "portfolio_return_pct": 15.0, "benchmark_return_pct": 5.0, "difference_pp": 10.0, "note": None})
+
+    def test_performance_is_null_without_snapshots_or_with_one(self):
+        self.assertIsNone(self.api()["performance"])
+        self.save_snapshots([(DAY1, 1000.0, False)])
+        body = self.api()
+        self.assertIsNone(body["performance"])
+        self.assertEqual(body["total_eur"], 1000.0)   # the other keys still work
+
+    def test_an_unpriced_snapshot_is_skipped_and_the_benchmark_may_be_missing(self):
+        self.save_snapshots([(DAY1, 1000.0, False), (DAY2, 1100.0, True), (DAY3, 1200.0, False)])
+        body = self.api()["performance"]
+        self.assertEqual([p["date"] for p in body["points"]], [DAY1, DAY3])
+        self.assertEqual([p["benchmark"] for p in body["points"]], [None, None])
+        self.assertIsNone(body["benchmark_return_pct"])
+
+    def test_a_foreign_cash_flow_uses_the_stored_eur_rate_series(self):
+        self.seed_perf()
+        overview_support.save_transactions(self.root, [
+            {"kind": "cash", "date": DAY3, "quantity": 100.0, "currency": "USD"}])
+        overview_support.save_prices(self.root, "test:EURUSD=X", [(DAY1, 2.0)])
+        points = self.api()["performance"]["points"]
+        self.assertEqual(points[-1]["portfolio"], round(100 * (1150 - 50) / 1100 * 1.1, 2))
+        overview_support.save_transactions(self.root, [
+            {"kind": "cash", "date": DAY3, "quantity": 5.0, "currency": "CHF"}])
+        perf = self.api()["performance"]
+        self.assertEqual(perf["note"], {"kind": "missing_rate", "currency": "CHF", "date": DAY3})
+        self.assertEqual(perf["points"][-1]["date"], DAY2)
+
+    def test_existing_keys_keep_their_values(self):
+        overview_support.seed_overview(self.root)
+        body = self.api()
+        self.assertEqual(body["total_eur"], 1150.0)
+        self.assertEqual(len(body["value_history"]), 3)
+        self.assertEqual(body["value_history_summary"]["known"], 3)
+
+    def test_the_read_only_store_reads_prices_and_has_no_write_path(self):
+        import sqlite3
+        from boersen_agent.web.store_ro import ReadOnlyStore
+        self.seed_perf()
+        store = ReadOnlyStore.open(self.root / "data" / "agent.db")
+        self.addCleanup(store.close)
+        self.assertEqual(store.prices(self.BENCH)[0], (DAY1, 4000.0))
+        self.assertEqual(store.prices("test:missing"), [])
+        with self.assertRaises(sqlite3.OperationalError):
+            store.db.execute("INSERT INTO prices VALUES ('x', '2026-01-01', 1.0)")
+
+    def test_the_block_shows_both_lines_the_summary_the_baseline_and_the_fallback_table(self):
+        self.seed_perf()
+        html = self.page()
+        self.assertIn("Performance against benchmark", html)
+        self.assertIn("Portfolio +15.0 % · S&amp;P 500 +5.0 % · Difference +10.0 points", html.replace("\u2009", " "))
+        self.assertRegex(html, r"Difference \+10\.0 points")
+        self.assertIn("100 = 1 Nov 2026", html)
+        self.assertIn('class="line mine"', html)
+        self.assertIn('class="line bench"', html)
+        self.assertRegex(html, r'class="perf" viewBox="[^"]+" role="img" aria-label="Performance against S&amp;P 500, 1 Nov 2026 to 9 Nov 2026: Portfolio \+15\.0')
+        self.assertIn("Time-weighted: deposits and withdrawals do not count.", html)
+        self.assertEqual(html.count('class="perf-row"'), 3)
+        block = html[html.index("Performance against benchmark"):]
+        self.assertNotIn("<script", block[:block.index("Market regime")])
+
+    def test_one_known_value_gives_one_sentence_and_no_chart(self):
+        self.save_snapshots([(DAY1, 1000.0, False)])
+        html = self.page()
+        self.assertIn("Fewer than two known values, so there is no comparison with the benchmark yet.", html)
+        self.assertNotIn('class="perf"', html)
+
+    def test_the_missing_benchmark_start_is_said_on_the_page(self):
+        self.save_snapshots([(DAY1, 1000.0, False), (DAY2, 1100.0, False)])
+        html = self.page()
+        self.assertIn("No S&amp;P 500 value for the start date, so there is no benchmark line.", html)
+        self.assertNotIn('class="line bench"', html)

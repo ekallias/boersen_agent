@@ -18,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
 from .. import changes_text, i18n, pricechart, trading_days
-from . import api, auth, formats, market_strip, recommendations, stocks, strategy_bars
+from . import api, auth, formats, market_strip, performance_view, recommendations, stocks, strategy_bars
 from .store_ro import PriceFlags, ReadOnlyStore
 
 router = APIRouter()
@@ -156,7 +156,7 @@ def logout_submit(request: Request):
 def overview_page(request: Request, store: ReadOnlyStore = Depends(_store)):
     if not _authed(request):
         return RedirectResponse("/login", status_code=303)
-    payload = api.overview_payload(store, _reports(request))
+    payload = api.overview_payload(store, _reports(request), request.app.state.cfg)
     data = _overview_view(payload)
     data["changes_view"] = _changes_view(payload, store)
     if payload["latest_run"] is not None:  # the strip needs a daily run; without one nothing is fetched (#146)
@@ -200,7 +200,11 @@ def _overview_view(o: dict) -> dict:
     REVIEW, BUY, then the higher confidence first) and the history chart drawn as SVG. Data is not changed."""
     order = {action: i for i, action in enumerate(api.OPEN_ACTIONS)}
     attention = sorted(o["attention"], key=lambda a: (order.get(a["action"], len(order)), -(a["confidence"] or 0)))
-    return {**o, "attention": attention, "history_svg": _history_svg(o["value_history"])}
+    perf = o.get("performance")
+    return {**o, "attention": attention, "history_svg": _history_svg(o["value_history"]),
+            "performance_view": None if perf is None else {
+                "svg": performance_view.chart(perf), "summary": performance_view.summary(perf),
+                "baseline": performance_view.baseline_label(perf), "note": performance_view.note_text(perf)}}
 
 
 def _history_svg(points: list[dict]) -> Markup | None:

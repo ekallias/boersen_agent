@@ -179,6 +179,28 @@
       <p class="muted">{{ _("No snapshots yet.") }}</p>
     {% endif %}
 
+    <h2>{{ _("Performance against benchmark") }}</h2>
+    {% set perf = o.performance %}
+    {% set pv = o.performance_view %}
+    {% if perf and pv and pv.svg %}
+      <p class="history-label perf-summary">{{ pv.summary }}</p>
+      {{ pv.svg }}
+      <p class="muted history-note">{{ _("Time-weighted: deposits and withdrawals do not count. The S&P 500 is a price index in US dollars, without dividends.") }}</p>
+      {% if pv.note %}<p class="muted history-note perf-note">{{ pv.note }}</p>{% endif %}
+      <details class="all-values perf-values">
+        <summary>{{ _("Show the index values") }}</summary>
+        <div class="table-wrap"><table>
+          <tr><th>{{ _("Date") }}</th><th class="num">{{ _("Portfolio") }}</th><th class="num">{{ perf.benchmark_label }}</th></tr>
+          {% for p in perf.points %}
+          <tr class="perf-row"><td>{{ p.date | date_short }}</td><td class="num">{{ p.portfolio | number(1) }}</td><td class="num">{{ p.benchmark | number(1) }}</td></tr>
+          {% endfor %}
+        </table></div>
+      </details>
+    {% else %}
+      <p class="muted perf-none">{{ _("Fewer than two known values, so there is no comparison with the benchmark yet.") }}</p>
+      {% if pv and pv.note %}<p class="muted history-note perf-note">{{ pv.note }}</p>{% endif %}
+    {% endif %}
+
     <h2>{{ _("Market regime") }}</h2>
     {% if o.regime %}
     <ul class="regime">

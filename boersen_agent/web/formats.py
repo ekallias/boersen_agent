@@ -129,6 +129,15 @@ def stop_zone(value):
     return None
 
 
+def breach_state(value):
+    """The distance from a broken low as the attention row words it (#197): "below" when it shows as negative,
+    "above" when it shows as positive, "at" when it rounds to 0.0, None when unknown. Rounded as `pct` rounds."""
+    if _absent(value):
+        return None
+    d = _quantized(value, 1)
+    return "below" if d < 0 else "above" if d > 0 else "at"
+
+
 def signed_pts(value, nd: int = 1):
     """A difference between two percentages (a weight change): +20.0 pts, −3.0 pts. Zero has no sign."""
     if _absent(value):
@@ -273,7 +282,7 @@ def plain(value):
 
 FILTERS = {
     "number": number, "money": money, "money_rounded": money_rounded, "pct": pct, "signed_pct": signed_pct, "signed_pts": signed_pts,
-    "signed_money_rounded": signed_money_rounded, "stop_zone": stop_zone,
+    "signed_money_rounded": signed_money_rounded, "stop_zone": stop_zone, "breach_state": breach_state,
     "date_short": date_short, "date_time": date_time, "date_long": date_long, "dates_in_text": dates_in_text,
     "label": label, "signal": signal, "plain": plain, "asset_class": asset_class, "action_word": action_word,
     "scope_label": scope_label, "note": note,

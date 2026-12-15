@@ -62,6 +62,7 @@ Call {                        // one security judgement
   caption: string             // "Price 61.50 · stop 55.20", or "Price 61.50 · low broken at 55.20" when broken (#173); or ""
   dist_to_stop_pct: number | null
   stop_broken: boolean        // #173: see "Broken 9-month low"
+  breach_weeks_ago: number | null   // #197: as for the overview attention rows; null when not broken
 }
 
 RegimeRow {
@@ -260,7 +261,9 @@ checked and shown for review, and only the review's Save writes, once.
   regime: { key, label, now: State, newsletter: State, diverges: boolean }[]
   attention: { key, name, action: Action, confidence, source: "ai"|"rules", caption,
                price: number | null, stop: number | null, dist_to_stop_pct: number | null,
-               stop_broken: boolean }[]
+               stop_broken: boolean, breach_weeks_ago: number | null }[]
+                                    // breach_weeks_ago (#197): how many completed weeks ago the 9-month low was broken
+                                    // (0 = the last completed week); null when stop_broken is false or the stored run has none.
                                     // latest daily run (latest_run.run_date), rows with SELL, REDUCE, REVIEW, BUY.
                                     // The AI call comes only from that run's own analysis; with none (rules-only
                                     // day) the rules value of that run is shown (source "rules"), never an older
@@ -399,7 +402,7 @@ the whole snapshot.
   rows: { key, name, isin, symbol, asset: "stock"|"fund"|"bond"|"cash", quantity, price, currency,
           value_eur, weight_pct, pnl_pct, action: Action | null, confidence: number | null,
           source: "ai"|"rules"|null, stop: number | null, dist_to_stop_pct: number | null,
-          stop_broken: boolean }[]    // stop and dist_to_stop_pct as for attention (#173)
+          stop_broken: boolean, breach_weeks_ago: number | null }[]    // stop, dist_to_stop_pct and breach_weeks_ago as for attention (#173, #197)
   calls_run_date: string | null     // the daily brief the calls come from (latest daily run); null when none
   rules_only: boolean               // #177: true when the latest daily run has no AI analysis;
                                     // the calls are then its rules values

@@ -12,7 +12,7 @@ from tests.test_stocks import DISPO_LIST, LIST_700, NEW_DATE, NEW_KEY, seed_stoc
 ANALYSIS_KEYS = {"headline", "summary", "market_view", "risks", "questions_for_user", "notes_for_next_run",
                  "market_news", "newsletter_summary", "company_profiles"}
 CALL_KEYS = {"key", "name", "isin", "symbol", "action", "confidence", "source", "rationale", "rule_action",
-             "rule_agreement", "override_reason", "series", "caption", "dist_to_stop_pct", "stop_broken"}
+             "rule_agreement", "override_reason", "series", "caption", "dist_to_stop_pct", "stop_broken", "breach_weeks_ago"}
 FILE_KEYS = {"kind", "name", "url", "bytes"}
 
 
@@ -63,7 +63,7 @@ class ContractTests(ApiTestCase):
         self.assertEqual(keys(body["daily"]["market_view"]), {"stance", "confidence", "reasoning"})
         self.assertEqual(keys(body["issue"]), {"issue_key", "issue_date", "run_date", "headline"})
         self.assertEqual(keys(body["attention"][0]), {"key", "name", "action", "confidence", "source", "caption",
-                                                      "price", "stop", "dist_to_stop_pct", "stop_broken"})
+                                                      "price", "stop", "dist_to_stop_pct", "stop_broken", "breach_weeks_ago"})
         self.assertEqual(keys(body["value_history"][0]), {"date", "total_eur"})
 
     def test_latest_run_shape_on_a_rules_only_day(self):  # #177

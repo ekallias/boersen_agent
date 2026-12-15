@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from .. import __version__, chart_data, i18n
 from ..names import nice_name
-from ..stop_view import shown_stop, stop_broken, stop_caption
+from ..stop_view import breach_age, shown_stop, stop_broken, stop_caption
 from . import auth
 from .report_text import program_folders, served_text
 from .recommendations import SOURCES as RECOMMENDATION_SOURCES, recommendations_payload
@@ -162,6 +162,7 @@ def _call(key: str, analysis_call: dict | None, sugg: dict | None, chart: dict |
         "caption": _shown_caption(chart.get("caption"), _live(s)),
         "dist_to_stop_pct": shown_stop(_live(s))["dist_to_stop_pct"],
         "stop_broken": shown_stop(_live(s))["stop_broken"],
+        "breach_weeks_ago": breach_age(_live(s)),
     }
 
 
@@ -276,7 +277,8 @@ def overview_payload(store: ReadOnlyStore, reports: Path) -> dict:
                                   "confidence": shown["confidence"], "source": shown["source"],
                                   "caption": _shown_caption((chart.get(s["key"]) or {}).get("caption"), live),
                                   "price": live.get("price"), "stop": view["stop"],
-                                  "dist_to_stop_pct": view["dist_to_stop_pct"], "stop_broken": view["stop_broken"]})
+                                  "dist_to_stop_pct": view["dist_to_stop_pct"], "stop_broken": view["stop_broken"],
+                                  "breach_weeks_ago": breach_age(live)})
     history = [{"date": r["date"], "total_eur": _published_total(r["total_eur"], r["date"] in unpriced)}
                for r in store.snapshots()]
     total = history[-1]["total_eur"] if history else None
@@ -578,6 +580,7 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
             "stop": view["stop"],
             "dist_to_stop_pct": view["dist_to_stop_pct"],
             "stop_broken": view["stop_broken"],
+            "breach_weeks_ago": breach_age(_live(sug)),
         })
     rows = [x for x in every if asset not in ASSET_CLASSES or x["asset"] == asset]
     rows.sort(key=lambda x: x["value_eur"] or 0.0, reverse=True)

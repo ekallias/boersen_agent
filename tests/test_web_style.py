@@ -109,6 +109,15 @@ class ColourTests(StyleTestCase):
                     colour = "#" + "".join(c * 2 for c in colour[1:])
                 self.assertIn(colour.lower(), ALLOWED_COLOURS)
 
+    def test_breach_text_block_uses_only_variables(self):
+        css = self.css()
+        start = css.index("/* Breach text (issue 197)")
+        block = css[start:css.index("}", css.index(".attn-dist.breach-above", start)) + 1]
+        self.assertIn("var(--red)", block)
+        self.assertIn("var(--green)", block)
+        self.assertIn("font-weight: 600", block)
+        self.assertNotRegex(block, r"#[0-9A-Fa-f]{3,6}\b|rgba?\(")
+
     def test_old_web_colours_are_gone_from_templates_script_and_pages(self):
         sources = [p.read_text(encoding="utf-8") for p in (WEB / "templates").glob("*.html")]
         sources.append((WEB / "static" / "charts.js").read_text(encoding="utf-8"))

@@ -206,3 +206,41 @@ class RulesOnlyNoticeBrowserTests(BrowserTestCase):
         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), PHONE_WIDTH)
         self.assertEqual(seen["errors"], [])
         page.close()
+
+
+BREACH_CALLS = [("A", "Alpha with a very long security name to test the wrapping", "SELL", 70,
+                 dict(price=96.7, stop=95.0, dist_to_stop_pct=1.7, stop_breach_confirmed=True,
+                      breach_level=100.0, breach_weeks_ago=12)),
+                ("B", "Beta", "SELL", 60, dict(price=101.4, stop=95.0, dist_to_stop_pct=6.7, stop_breach_confirmed=True,
+                                               breach_level=100.0, breach_weeks_ago=0))]
+
+
+class OverviewBreachTextBrowserTests(BrowserTestCase):
+    @classmethod
+    def seed(cls, root):
+        overview_support.save_daily(root, BREACH_CALLS)
+
+    def test_phone_and_desktop_show_the_whole_text_without_sideways_scroll(self):
+        for width, height in [(DESKTOP_WIDTH, DESKTOP_HEIGHT), (PHONE_WIDTH, PHONE_HEIGHT)]:
+            with self.subTest(width=width):
+                context, seen = self.open_context(width, height)
+                page = context.new_page()
+                self.watch(page, seen)
+                self.sign_in(page)
+                page.goto(self.server.url + "/")
+                page.wait_for_load_state("networkidle")
+                self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+                rows = page.evaluate("Array.from(document.querySelectorAll('.attn')).map(a => { const d = a.querySelector('.attn-dist');"
+                                     " const r = a.getBoundingClientRect(); const c = getComputedStyle(d);"
+                                     " return {text: d.textContent, height: r.height, color: c.color, weight: c.fontWeight,"
+                                     " over: d.scrollWidth > d.clientWidth + 1}; })")
+                self.assertIn("below the broken low (since 12 wks)", rows[0]["text"].replace("\u2009", " ").replace("  ", " "))
+                self.assertIn("above the broken low (since last week)", rows[1]["text"])
+                self.assertEqual(rows[0]["color"], RED)
+                self.assertEqual(rows[0]["weight"], "600")
+                self.assertNotEqual(rows[1]["color"], RED)
+                for row in rows:
+                    self.assertGreaterEqual(row["height"], 44)
+                    self.assertFalse(row["over"])
+                self.assertEqual(seen["errors"], [])
+                page.close()

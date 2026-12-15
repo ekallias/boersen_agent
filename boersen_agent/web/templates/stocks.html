@@ -3,6 +3,7 @@
 {% block eyebrow %}{{ _("Newsletter") }}{% endblock %}
 {% block content %}
 <h1>{{ _("Stocks") }}</h1>
+<p><a href="/symbols">{{ _("Symbols to confirm") }}</a></p>
 {% if s.issue_key %}
 <p class="muted">{{ _("Latest issue") }} {{ s.issue_key }} ({{ s.issue_date | date_short }}) · {{ paging.total }} {{ _("stock") if paging.total == 1 else _("stocks") }}</p>
 <form method="get" action="/stocks" class="stock-search">

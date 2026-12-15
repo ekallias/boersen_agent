@@ -823,6 +823,20 @@ DE_LEFTOVERS = {
 }
 DE.update(DE_LEFTOVERS)
 
+# The symbol queue (#208): the page at /symbols and its link on the Stocks page.
+DE_SYMBOL_QUEUE = {
+    "Symbols": "Symbole", "Symbols to confirm": "Symbole bestätigen",
+    "A new symbol is first used by the next daily run. The old price series stays unchanged.":
+        "Ein neues Symbol wird erst im nächsten Tageslauf verwendet. Die alte Kursreihe bleibt unverändert.",
+    "All symbols are confirmed.": "Alle Symbole sind bestätigt.",
+    "no ISIN": "keine ISIN", "entered by you": "manuell eingegeben", "automatic lookup": "automatische Suche",
+    "New symbol": "Neues Symbol", "Confirm": "Bestätigen", "Change symbol": "Symbol ändern",
+    "A symbol is 1 to 20 letters, digits or . ^ = - _, with no space. Nothing was saved.":
+        "Ein Symbol hat 1 bis 20 Buchstaben, Ziffern oder . ^ = - _, ohne Leerzeichen. Nichts wurde gespeichert.",
+    "This row changed. Reload the page.": "Diese Zeile hat sich geändert. Seite neu laden.",
+}
+DE.update(DE_SYMBOL_QUEUE)
+
 
 ACTIONS_DE ={"SELL": "VERKAUFEN", "REDUCE": "REDUZIEREN", "WATCH": "BEOBACHTEN", "REVIEW": "PRÜFEN",
               "HOLD": "HALTEN", "ADD": "AUFSTOCKEN", "BUY": "KAUFEN"}

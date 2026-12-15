@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block eyebrow %}{{ _("Newsletter") }}{% endblock %}
+{% block content %}
+<h1>{{ _("Symbols") }}</h1>
+{% for e in errors %}<p class="error" role="alert">{{ e }}</p>{% endfor %}
+{% if rows is none %}
+{% elif rows %}
+<p class="muted">{{ _("A new symbol is first used by the next daily run. The old price series stays unchanged.") }}</p>
+<ul class="symbol-queue">
+{% for r in rows %}
+{% set mine = row_error and row_error.kind == r.kind and row_error.key == r.key %}
+  <li class="symbol-row">
+    <p><strong>{{ r.name or r.key }}</strong> · {% if r.isin %}ISIN {{ r.isin }}{% else %}{{ _("no ISIN") }}{% endif %}</p>
+    <p>{{ _("Symbol") }}: <code>{{ r.symbol }}</code> · {{ _("Source") }}: {% if r.source == "user" %}{{ _("entered by you") }}{% else %}{{ _("automatic lookup") }}{% endif %}</p>
+    <form method="post" action="/symbols/confirm" class="symbol-confirm">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="kind" value="{{ r.kind }}">
+      <input type="hidden" name="key" value="{{ r.key }}">
+      <input type="hidden" name="expected" value="{{ r.symbol }}">
+      <button type="submit">{{ _("Confirm") }}</button>
+    </form>
+    <form method="post" action="/symbols/change" class="symbol-change">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="kind" value="{{ r.kind }}">
+      <input type="hidden" name="key" value="{{ r.key }}">
+      <input type="hidden" name="expected" value="{{ r.symbol }}">
+      <div class="field">
+        <label for="symbol-{{ loop.index }}">{{ _("New symbol") }}</label>
+        <input id="symbol-{{ loop.index }}" type="text" name="symbol" maxlength="20" value="{% if mine %}{{ row_error.value }}{% endif %}"{% if mine %} aria-invalid="true" aria-describedby="symbol-error-{{ loop.index }}"{% endif %}>
+      </div>
+      {% if mine %}<p class="error" id="symbol-error-{{ loop.index }}">{{ row_error.text }}</p>{% endif %}
+      <button type="submit">{{ _("Change symbol") }}</button>
+    </form>
+  </li>
+{% endfor %}
+</ul>
+{% else %}
+<p>{{ _("All symbols are confirmed.") }}</p>
+{% endif %}
+{% endblock %}

@@ -51,6 +51,8 @@ class BriefPages(AgentFixture):
         self.addCleanup(i18n.set_lang, "en")
 
     def data(self, lang):
+        # the agent run used to leave the global language set to the run's language; a cached run must do the same
+        i18n.set_lang(lang)
         if lang not in BriefPages._runs:
             self.cfg.report_language = lang
             got = {}

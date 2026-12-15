@@ -1,13 +1,17 @@
 """Owner login: password hashing, signed session tokens, login rate limit, cookie Secure switch."""
 import json
 import os
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from boersen_agent.web import auth
+# So that `python tests/test_auth.py` finds the package: put the repo root on the path first.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from boersen_agent.web import auth  # noqa: E402
 
 
 class PasswordHashTests(unittest.TestCase):

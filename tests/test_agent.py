@@ -1468,18 +1468,24 @@ class DailyBriefHtmlOnlyTests(AgentFixture):
         data = json.loads(out.getvalue())
         self.assertTrue(data["daily_brief"].endswith("2026-11-05_daily-brief.html"), data["daily_brief"])
 
-    def test_email_is_an_html_body_without_attachment_whatever_the_format_setting_says(self):
-        for fmt in ("pdf", "html"):
-            with self.subTest(daily_format=fmt):
-                self.cfg.email_enabled, self.cfg.email_daily_format = True, fmt
-                sent = []
-                with mock.patch.object(agent_mod.mailer, "send_html", side_effect=lambda cfg, html, title: sent.append((html, title))), \
-                     mock.patch.object(agent_mod.mailer, "send_report") as send_report:
-                    self.run_agent(FakeAI())
-                email = self.reports() / "2026-11-05_daily-brief-email.html"
-                self.assertEqual(sent, [(email.read_text(encoding="utf-8"), "Börsen-Agent Tagesbrief 2026-11-05")])
-                self.assertTrue(all(c.args[1].name.endswith("_newsletter-report.pdf") for c in send_report.call_args_list))  # weekly only
-                self.assertFalse((self.reports() / "2026-11-05_daily-brief.pdf").exists())
+    def _check_email_body_only(self, fmt):
+        # One fixture per format: a second run in the same store has no new issue, so no newsletter e-mail.
+        self.cfg.email_enabled, self.cfg.email_daily_format = True, fmt
+        sent = []
+        with mock.patch.object(agent_mod.mailer, "send_html", side_effect=lambda cfg, html, title: sent.append((html, title))), \
+             mock.patch.object(agent_mod.mailer, "send_report") as send_report:
+            self.run_agent(FakeAI())
+        email = self.reports() / "2026-11-05_daily-brief-email.html"
+        self.assertEqual(sent, [(email.read_text(encoding="utf-8"), "Börsen-Agent Tagesbrief 2026-11-05")])
+        self.assertEqual(send_report.call_count, 1)  # the newsletter e-mail still goes out, once
+        self.assertTrue(send_report.call_args.args[1].name.endswith("_newsletter-report.pdf"))  # weekly only
+        self.assertFalse((self.reports() / "2026-11-05_daily-brief.pdf").exists())
+
+    def test_email_is_an_html_body_without_attachment_when_format_is_pdf(self):
+        self._check_email_body_only("pdf")
+
+    def test_email_is_an_html_body_without_attachment_when_format_is_html(self):
+        self._check_email_body_only("html")
 
     def test_email_off_writes_no_email_file(self):
         self.cfg.email_enabled = False

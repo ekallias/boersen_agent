@@ -656,8 +656,6 @@ DE_MORE.update({
         "Das Formular ist veraltet oder wurde nicht von dieser Seite gesendet. Laden Sie die Seite neu und versuchen Sie es erneut.",
     "Model for the daily brief": "Modell für den Tagesbrief",
     "Model for the weekly report": "Modell für den Wochenbericht",
-    "PDF attachment": "PDF-Anhang",
-    "HTML in the e-mail body": "HTML im E-Mail-Text",
     "That password did not work. Try again.": "Das Passwort hat nicht funktioniert. Versuchen Sie es erneut.",
     "Enter numbers for all three.": "Geben Sie Zahlen für alle drei ein.",
     "Targets cannot be negative.": "Ziele dürfen nicht negativ sein.",

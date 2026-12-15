@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
-from . import attachments, backfill, brief, brief_email, chart_data, charts, mailer, pdfreport, pricechart, report, splits, weekly
+from . import attachments, backfill, brief, brief_email, chart_data, charts, concentration, mailer, pdfreport, pricechart, report, splits, weekly
 from . import rules as R
 from .i18n import _
 from .names import nice_name
@@ -559,7 +559,9 @@ class Agent:
                                 self.cfg.report_language,
                                 market=brief.market_quotes(self.market.quote, self.now, self.cfg.market_items),
                                 dates_for=dates_for,
-                                changes=brief.changes_since_last_brief(self.store, ctx, analysis, day))
+                                changes=brief.changes_since_last_brief(self.store, ctx, analysis, day),
+                                concentration_limit=concentration.limit_from(self.cfg.rules),
+                                fund_split_keys=set(self.cfg.fund_allocations))
         self._save_chart_inputs(day, "daily", ctx, brief_actions=data["actions"])
         out = self.cfg.reports_dir / f"{day}_daily-brief.html"  # the daily brief is HTML only: no PDF, no upload (#264)
         out.write_text(brief.render(data), encoding="utf-8")

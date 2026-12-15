@@ -13,7 +13,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import badges, changes, changes_text, chart_data, i18n, pricechart
+from . import badges, changes, changes_text, chart_data, concentration, i18n, pricechart
 from .config import DEFAULT_MARKET_ITEMS
 from .i18n import _, action, date_long, date_short, num, reason
 from .names import nice_name
@@ -27,6 +27,7 @@ NAVY, RED, AMBER, GREEN = "#1F3A5F", "#B3261E", "#B97A00", "#1E6B4A"
 STOP_GREY = "#8A8F98"
 PAGE_W, PAGE_H = 1000, 2025
 SECTION_GAP, CHANGES_GAP = 26, 20  # the gap between sections; the tighter one on a page that carries the changes line (#204)
+CONCENTRATION_GAP = 16  # #209: with the concentration line too, the gap tightens so the brief still fits one page
 PAD_X = 56
 BODY_W = PAGE_W - 2 * PAD_X  # the width inside the page's side padding
 
@@ -303,12 +304,46 @@ def font_faces() -> str:
     return "\n".join(rules)
 
 
-def changes_line(d: dict) -> str:
+def changes_line(d: dict, margin: str | None = None) -> str:
     """The "Since the last brief: ..." line of the page (#204); nothing without items."""
     text = changes_text.brief_line(d.get("changes") or [])
     gap = CHANGES_GAP
-    return (f'<div class="changes" style="font-size: 12px; line-height: 1.3; color: {BODY}; margin-top: -{gap - 6}px">{esc(text)}</div>'
+    top = margin if margin is not None else f"-{gap - 6}px"
+    return (f'<div class="changes" style="font-size: 12px; line-height: 1.3; color: {BODY}; margin-top: {top}">{esc(text)}</div>'
             if text else "")
+
+
+def concentration_text(d: dict) -> str:
+    """The concentration line (#209): the largest holding above the limit, and how many more. Empty without one."""
+    c = d.get("concentration")
+    if not c:
+        return ""
+    weight = i18n.num(c["weight_pct"], 1, " %")
+    limit = i18n.num(c["limit_pct"], 0 if float(c["limit_pct"]).is_integer() else 1, " %")
+    text = f"{_('Concentration')}: " + _("{name} is {weight} of the portfolio (limit {limit})").format(
+        name=c["name"], weight=weight, limit=limit)
+    if c.get("more"):
+        text += " · " + _("+ {n} more").format(n=c["more"])
+    return text
+
+
+def gap_between_sections(d: dict) -> int:
+    """The gap between the page's sections: tighter with the changes line (#204), tighter still with the
+    concentration line (#209). Without either the page keeps its gap."""
+    if concentration_text(d):
+        return CONCENTRATION_GAP
+    return CHANGES_GAP if changes_line(d) else SECTION_GAP
+
+
+def header_lines(d: dict) -> str:
+    """The "since the last brief" line and, when a holding is above the limit, the concentration line under it (#209).
+    Without the concentration line this is the changes line alone, as before."""
+    conc = concentration_text(d)
+    if not conc:
+        return changes_line(d)
+    return (f'<div class="header-lines" style="margin-top: -{CONCENTRATION_GAP - 6}px; display: flex; flex-direction: column; gap: 2px">'
+            f'{changes_line(d, margin="0")}'
+            f'<div class="concentration" style="font-size: 12px; line-height: 1.3; color: {BODY}">{esc(conc)}</div></div>')
 
 
 def render(d: dict) -> str:
@@ -335,7 +370,7 @@ html, body {{ margin: 0; background: {PAPER}; -webkit-print-color-adjust: exact;
 </style>
 </head>
 <body>
-<div style="width: {PAGE_W}px; min-height: {PAGE_H}px; box-sizing: border-box; padding: 48px 56px 40px; background: {PAPER}; color: {INK}; font-family: {SANS}; font-size: 14px; line-height: 1.45; display: flex; flex-direction: column; gap: {CHANGES_GAP if changes_line(d) else SECTION_GAP}px; font-variant-numeric: tabular-nums">
+<div style="width: {PAGE_W}px; min-height: {PAGE_H}px; box-sizing: border-box; padding: 48px 56px 40px; background: {PAPER}; color: {INK}; font-family: {SANS}; font-size: 14px; line-height: 1.45; display: flex; flex-direction: column; gap: {gap_between_sections(d)}px; font-variant-numeric: tabular-nums">
 
 <div style="display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 12px; border-bottom: 2px solid {INK}">
 <div style="display: flex; flex-direction: column; gap: 6px">
@@ -349,7 +384,7 @@ html, body {{ margin: 0; background: {PAPER}; -webkit-print-color-adjust: exact;
 </div>
 </div>
 
-{changes_line(d)}
+{header_lines(d)}
 
 {market}
 
@@ -547,13 +582,15 @@ def _snapshot_rows(store, snapshot: tuple | None) -> list[dict] | None:
 
 def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total: int, stop_weeks: int,
                language: str = "en", market: dict | None = None, dates_for=None,
-               changes: list[dict] | None = None) -> dict:
+               changes: list[dict] | None = None, concentration_limit: float = 0.0,
+               fund_split_keys=frozenset()) -> dict:
     """Build the brief's data from the report context.
 
     items: the (suggestion, call, action) tuples to show (already limited to MAX_ACTIONS).
     closes_for(symbol) -> list of completed weekly closes (oldest first), or None.
     dates_for(symbol) -> the dates of those closes, or None (stored with the chart inputs).
     changes: the "since the last brief" items (changes_since_last_brief, #204); none by default.
+    concentration_limit: the max_position_weight_pct rule (0 = off); fund_split_keys: funds with a split (#209).
     """
     port, ms = ctx.portfolio, ctx.market
     total = port["total_eur"] if port["total_eur"] is not None else port["known_total_eur"]
@@ -634,6 +671,14 @@ def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total
             {"label": _("Unclassified"), "actual": port["strategy"].get("unclassified_pct"), "target": None}]
     unknown = port.get("unknown_allocation", [])
     note = (_("Fund composition unavailable for: ") + ", ".join(nice_name(n) for n in unknown)) if unknown else ""
+    above = concentration.holdings_above(
+        [{"key": r["key"], "name": r["name"], "asset": r.get("asset") or ("cash" if r.get("cash") else None),
+          "cash": r.get("cash"), "value_eur": r.get("value_eur"), "exposure_eur": r.get("exposure_eur"),
+          "split": r["key"] in fund_split_keys} for r in port["rows"]],
+        concentration.known_total(port["rows"], port["total_eur"]), concentration_limit)
+    top = above[0] if above else None
+    concentrated = ({"name": nice_name(top["name"]), "weight_pct": top["weight_pct"], "limit_pct": top["limit_pct"],
+                     "more": len(above) - 1} if top else None)
     iss = ctx.issue
     issue_line = (f"Börsensignale {iss['issue_key']}", f"{_('issue of')} {date_short(iss['issue_date'])}") if iss else \
         (_("no newsletter yet"), "")
@@ -646,6 +691,7 @@ def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total
         "run_date": now.date().isoformat(),
         "headline": headline_text,
         "changes": list(changes or []),
+        "concentration": concentrated,
         "labels": _labels(),
         "meta": {"eyebrow": _("Börsen-Agent · Daily brief"), "date": date_long(now), "time": f"{now:%H:%M}",
                  "issue": list(issue_line)},

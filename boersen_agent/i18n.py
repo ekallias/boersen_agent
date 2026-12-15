@@ -823,6 +823,15 @@ DE_LEFTOVERS = {
 }
 DE.update(DE_LEFTOVERS)
 
+# Concentration warning (#209): the Positions notice and the brief line.
+DE.update({
+    "Concentration": "Konzentration",
+    "{name} is {weight} of the portfolio (limit {limit})": "{name} hat {weight} des Depots (Grenze {limit})",
+    "split unknown": "Aufteilung unbekannt",
+    "of which stocks {stocks}, bonds and cash {safe}, other {other}":
+        "davon Aktien {stocks}, Anleihen und Kasse {safe}, Sonstiges {other}",
+})
+
 # The symbol queue (#208): the page at /symbols and its link on the Stocks page.
 DE_SYMBOL_QUEUE = {
     "Symbols": "Symbole", "Symbols to confirm": "Symbole bestätigen",

@@ -34,6 +34,7 @@ DEFAULT_RULES: dict[str, Any] = {
     "bond_weeks": 39,              # [V] 3 Aug (series [U]: default US 10y)
     "oil_weeks": 6,                # [V] negative on a new 6-week high; positive rule [U]
     "dollar_weeks": 15,            # [I] buy on a 15-week high; sell rule [U]
+    "max_position_weight_pct": 25.0,  # #209: warn when one holding is above this share of the total; 0 = off
 }
 
 DEFAULT_SYMBOLS = {
@@ -289,6 +290,10 @@ def load(path: str | Path | None) -> Config:
     if unknown:
         raise ValueError(f"unknown rule keys in config: {sorted(unknown)}")
     rules.update(raw.get("rules", {}))
+    limit = rules["max_position_weight_pct"]
+    if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not 0 <= limit <= 100:
+        raise ValueError("rules.max_position_weight_pct must be a number from 0 to 100 (0 turns the check off)")
+    rules["max_position_weight_pct"] = float(limit)
 
     def rel(v: str) -> Path:
         q = Path(v).expanduser()

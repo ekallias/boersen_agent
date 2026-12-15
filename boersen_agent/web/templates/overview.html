@@ -151,6 +151,7 @@
           {% if summary.change %}{{ _("Change from {from} to {to}:").format(**{"from": summary.change.from | date_short, "to": summary.change.to | date_short}) }} {{ summary.change.amount_eur | signed_money_rounded }}{% if summary.change.pct is not none %} ({{ summary.change.pct | signed_pct }}){% endif %}. {% endif %}
           {{ _("Low point") }} {{ summary.low.total_eur | money_rounded }} {{ _("on") }} {{ summary.low.date | date_short }}.</p>
         {{ o.history_svg }}
+        <p class="muted history-note">{{ _("Shaded: weekends. Dashed: days without a snapshot.") }}</p>
       {% else %}
         <p class="muted">{{ _("Fewer than two known values, so there is no chart yet.") }}</p>
       {% endif %}

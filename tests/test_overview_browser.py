@@ -244,3 +244,69 @@ class OverviewBreachTextBrowserTests(BrowserTestCase):
                     self.assertFalse(row["over"])
                 self.assertEqual(seen["errors"], [])
                 page.close()
+
+
+class OverviewValueHistoryBrowserTests(BrowserTestCase):
+    """#200: the value history shows a crosshair and one tooltip on hover and on keyboard focus (plain SVG and CSS)."""
+
+    VISIBLE_JS = ("Array.from(document.querySelectorAll('.history .pt')).map(g => ["
+                  "getComputedStyle(g.querySelector('.tip')).visibility === 'visible',"
+                  "getComputedStyle(g.querySelector('.cross')).visibility === 'visible'])")
+
+    @classmethod
+    def seed(cls, root):
+        overview_support.seed_overview(root)
+
+    def open_overview(self, width, height):
+        context, seen = self.open_context(width, height)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(self.server.url + "/")
+        page.wait_for_load_state("networkidle")
+        return page, seen
+
+    def test_hover_shows_one_crosshair_and_tooltip_and_moving_away_hides_them(self):
+        page, seen = self.open_overview(DESKTOP_WIDTH, DESKTOP_HEIGHT)
+        self.assertEqual(page.evaluate(self.VISIBLE_JS), [[False, False]] * 3)
+        page.locator("svg.history").scroll_into_view_if_needed()
+        for index in range(3):
+            box = page.locator(".history .pt .hit").nth(index).bounding_box()
+            page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            shown = page.evaluate(self.VISIBLE_JS)
+            self.assertEqual([i for i, s in enumerate(shown) if s[0]], [index], shown)
+            self.assertEqual(sum(1 for s in shown if s[1]), 1)
+        text = page.locator(".history .pt").nth(2).locator(".tip text").text_content()
+        self.assertEqual(text, "9 Nov 2026 · 1,150.00 EUR")
+        page.mouse.move(5, 5)
+        self.assertEqual(page.evaluate(self.VISIBLE_JS), [[False, False]] * 3)
+        self.assertEqual(seen["errors"], [])
+
+    def test_keyboard_focus_shows_the_same(self):
+        page, _ = self.open_overview(DESKTOP_WIDTH, DESKTOP_HEIGHT)
+        page.locator(".history .pt").nth(0).focus()
+        self.assertEqual(page.evaluate(self.VISIBLE_JS), [[True, True], [False, False], [False, False]])
+        page.keyboard.press("Tab")
+        self.assertEqual(page.evaluate(self.VISIBLE_JS), [[False, False], [True, True], [False, False]])
+        page.locator(".history .pt").nth(1).blur()
+        self.assertEqual(page.evaluate(self.VISIBLE_JS), [[False, False]] * 3)
+
+    def test_phone_has_no_sideways_scroll_and_the_tooltip_stays_inside_the_chart(self):
+        page, seen = self.open_overview(PHONE_WIDTH, PHONE_HEIGHT)
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), PHONE_WIDTH)
+        page.locator("svg.history").scroll_into_view_if_needed()
+        svg = page.locator("svg.history").bounding_box()
+        for index in (0, 2):  # the first and the last point
+            box = page.locator(".history .pt .hit").nth(index).bounding_box()
+            page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            tip = page.locator(".history .pt").nth(index).locator(".tip rect").bounding_box()
+            self.assertGreaterEqual(tip["x"], svg["x"] - 0.5)
+            self.assertLessEqual(tip["x"] + tip["width"], svg["x"] + svg["width"] + 0.5)
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), PHONE_WIDTH)
+        self.assertEqual(seen["errors"], [])
+
+    def test_the_chart_text_is_not_smaller_than_before(self):
+        page, _ = self.open_overview(PHONE_WIDTH, PHONE_HEIGHT)
+        sizes = page.evaluate("Array.from(document.querySelectorAll('.history .tick')).map(t => getComputedStyle(t).fontSize)")
+        self.assertTrue(sizes and all(size == "11px" for size in sizes), sizes)
+

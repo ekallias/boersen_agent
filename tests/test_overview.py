@@ -292,6 +292,25 @@ class OverviewPageTests(OverviewDataCase):
         self.assertNotIn(">0 EUR<", html)  # a gap, never a zero total
         self.assertIn('<td class="num"><span class="muted">–</span></td>', html)
 
+    def test_the_note_under_the_chart_explains_the_shading_and_the_dashes(self):  # #200
+        self.seed_full()
+        html = self.page()
+        self.assertIn("Shaded: weekends. Dashed: days without a snapshot.", html)
+        self.assertLess(html.index("</svg>"), html.index("Shaded: weekends."))
+        self.assertLess(html.index("Shaded: weekends."), html.index('<details class="all-values">'))
+
+    def test_the_table_still_lists_every_snapshot_and_the_chart_keeps_its_description(self):  # #200
+        self.save_snapshots([(DAY1, 900.0, False), (DAY2, 1000.0, True), (DAY3, 1100.0, False)])
+        html = self.page()
+        table = html[html.index('<details class="all-values">'):]
+        self.assertEqual(table.count("<tr><td>"), 3)
+        self.assertIn('<td class="num"><span class="muted">–</span></td>', table)
+        self.assertIn('role="img" aria-label="Line chart of the stored portfolio values, 1 Nov 2026 to 9 Nov 2026"', html)
+
+    def test_no_note_without_a_chart(self):  # #200
+        self.save_snapshots([(DAY1, 1000.0, False), (DAY2, 1100.0, True)])
+        self.assertNotIn("Shaded: weekends.", self.page())
+
     def test_fewer_than_two_known_values_show_text_and_no_chart(self):
         self.save_snapshots([(DAY1, 1000.0, False), (DAY2, 1100.0, True)])
         html = self.page()
@@ -377,10 +396,143 @@ class HistoryChartScaleTests(unittest.TestCase):
         self.assertXs(self._dots(svg), self._expected([0, 5, 6], 6))
 
     def test_missing_days_do_not_break_the_line(self):
-        # No snapshot on 3 to 6 January: the two known neighbours are one line, placed by their dates.
+        # No snapshot on 5 and 6 January (Monday, Tuesday): the two known neighbours are joined by a dashed bridge
+        # after one solid piece, placed by their dates (#200).
         svg = self._svg([("2026-01-01", 100.0), ("2026-01-02", 101.0), ("2026-01-07", 103.0)])
         self.assertEqual(svg.count('<path class="line"'), 1)
+        self.assertEqual(svg.count('<path class="line bridge"'), 1)
         self.assertXs(self._dots(svg), self._expected([0, 1, 6], 6))
+
+    # --- #200: date axis, shaded weekends, dashed bridge, hover tooltip
+
+    def _labels(self, svg):
+        return re.findall(r'<text class="tick" x="([\d.]+)" y="%d" text-anchor="(\w+)">([^<]+)</text>'
+                          % (pages._CHART_H - 8), svg)
+
+    def _bands(self, svg):
+        return [(float(x), float(w)) for x, w in re.findall(r'<rect class="weekend" x="([\d.]+)" y="\d+" width="([\d.]+)"', svg)]
+
+    def test_eight_day_span_has_five_labels_placed_by_day(self):
+        svg = self._svg([("2026-01-01", 100.0), ("2026-01-09", 110.0)])
+        labels = self._labels(svg)
+        self.assertEqual([t for _, _, t in labels],
+                         ["1 Jan 2026", "3 Jan 2026", "5 Jan 2026", "7 Jan 2026", "9 Jan 2026"])
+        self.assertXs([float(x) for x, _, _ in labels], self._expected([0, 2, 4, 6, 8], 8))
+        self.assertEqual([a for _, a, _ in labels], ["start", "middle", "middle", "middle", "end"])
+
+    def test_two_day_span_has_three_labels_and_the_ends_stay_put(self):
+        labels = self._labels(self._svg([("2026-01-01", 100.0), ("2026-01-03", 110.0)]))
+        self.assertEqual([t for _, _, t in labels], ["1 Jan 2026", "2 Jan 2026", "3 Jan 2026"])
+        self.assertEqual(labels[0][0], str(pages._CHART_L))
+        self.assertEqual(labels[-1][0], str(pages._CHART_W - pages._CHART_R))
+
+    def test_labels_follow_the_report_language(self):
+        i18n.set_lang("de")
+        labels = self._labels(self._svg([("2026-01-01", 100.0), ("2026-01-09", 110.0)]))
+        self.assertEqual([t for _, _, t in labels],
+                         ["01.01.2026", "03.01.2026", "05.01.2026", "07.01.2026", "09.01.2026"])
+
+    def test_a_week_has_one_weekend_band_from_half_a_day_before_saturday_to_half_a_day_after_sunday(self):
+        svg = self._svg([("2026-01-05", 100.0), ("2026-01-12", 110.0)])  # Monday to Monday
+        day = self.PLOT_W / 7
+        self.assertEqual(len(self._bands(svg)), 1)
+        (x, w), = self._bands(svg)
+        self.assertAlmostEqual(x, pages._CHART_L + 4.5 * day, delta=0.1)
+        self.assertAlmostEqual(w, 2 * day, delta=0.1)
+        self.assertIn('aria-hidden="true"', svg)
+        self.assertLess(svg.index('class="weekend"'), svg.index('<path class="line'))
+        self.assertLess(svg.index('class="weekend"'), svg.index("<circle"))
+
+    def test_no_weekend_day_in_the_range_gives_no_band(self):
+        self.assertEqual(self._bands(self._svg([("2026-01-06", 100.0), ("2026-01-09", 110.0)])), [])  # Tue to Fri
+
+    def test_a_range_that_starts_on_a_sunday_is_cut_at_the_plot_edge(self):
+        svg = self._svg([("2026-01-04", 100.0), ("2026-01-09", 110.0)])  # Sunday to Friday
+        (x, w), = self._bands(svg)
+        self.assertEqual(x, pages._CHART_L)
+        self.assertAlmostEqual(w, 0.5 * self.PLOT_W / 5, delta=0.1)
+
+    def test_a_range_that_ends_on_a_saturday_is_cut_at_the_right_edge(self):
+        (x, w), = self._bands(self._svg([("2026-01-07", 100.0), ("2026-01-10", 110.0)]))
+        self.assertAlmostEqual(x + w, pages._CHART_W - pages._CHART_R, delta=0.1)
+
+    def test_no_band_reaches_outside_the_plot(self):
+        for rows in ([("2026-01-03", 1.0), ("2026-01-18", 2.0)], [("2026-01-04", 1.0), ("2026-01-25", 2.0)]):
+            for x, w in self._bands(self._svg(rows)):
+                self.assertGreaterEqual(x, pages._CHART_L)
+                self.assertLessEqual(x + w, pages._CHART_W - pages._CHART_R + 0.1)
+
+    def test_an_axis_longer_than_360_days_has_no_band_and_the_same_labels(self):
+        svg = self._svg([("2025-01-01", 100.0), ("2026-02-05", 110.0)])
+        self.assertEqual(self._bands(svg), [])
+        self.assertEqual(len(self._labels(svg)), 5)
+        self.assertNotIn("weekend", svg)
+
+    def test_friday_to_monday_is_one_solid_line(self):
+        svg = self._svg([("2026-01-02", 100.0), ("2026-01-05", 101.0)])  # no snapshot on Saturday and Sunday
+        self.assertEqual(svg.count('<path class="line"'), 1)
+        self.assertNotIn("bridge", svg)
+
+    def test_friday_to_tuesday_gives_solid_bridge_solid(self):
+        svg = self._svg([("2026-01-01", 100.0), ("2026-01-02", 101.0), ("2026-01-06", 103.0), ("2026-01-07", 104.0)])
+        self.assertEqual(svg.count('<path class="line"'), 2)  # Monday 5 January has no snapshot
+        bridge = re.findall(r'<path class="line bridge" d="M([\d.]+) ([\d.]+) L([\d.]+) ([\d.]+)"/>', svg)
+        self.assertEqual(len(bridge), 1)
+        xs = self._dots(svg)
+        self.assertAlmostEqual(float(bridge[0][0]), xs[1], delta=0.1)  # from Friday
+        self.assertAlmostEqual(float(bridge[0][2]), xs[2], delta=0.1)  # to Tuesday
+        self.assertGreater(svg.index('class="line bridge"'), svg.index('<path class="line"'))
+
+    def test_a_missing_weekday_is_bridged_whatever_the_reason(self):
+        # Wednesday 7 January missing (a holiday looks the same): bridge between Tuesday and Thursday.
+        svg = self._svg([("2026-01-05", 100.0), ("2026-01-06", 101.0), ("2026-01-08", 102.0), ("2026-01-09", 103.0)])
+        self.assertEqual(svg.count('<path class="line bridge"'), 1)
+
+    def test_the_bridge_is_dashed_in_the_stylesheet(self):
+        css = (pages.STATIC_DIR / "app.css").read_text()
+        self.assertRegex(css, r"\.history \.line\.bridge \{[^}]*stroke-dasharray")
+
+    def test_an_unknown_total_is_never_bridged(self):
+        # Friday, Monday unknown, Tuesday, Wednesday: two solid pieces, no bridge across the unknown total.
+        svg = self._svg([("2026-01-01", 100.0), ("2026-01-02", 101.0), ("2026-01-05", None), ("2026-01-06", 103.0),
+                         ("2026-01-07", 104.0)])
+        self.assertEqual(svg.count('<path class="line"'), 2)
+        self.assertNotIn("bridge", svg)
+        self.assertNotIn("M84.0 0", svg)
+
+    def test_a_missing_weekday_next_to_an_unknown_total_gives_no_bridge(self):
+        svg = self._svg([("2026-01-05", 100.0), ("2026-01-06", 101.0), ("2026-01-07", None), ("2026-01-09", 103.0),
+                         ("2026-01-12", 104.0)])  # Thursday 8 January has no snapshot, but the unknown total breaks it
+        self.assertNotIn("bridge", svg)
+
+    def test_every_known_point_has_a_tooltip_and_an_unknown_total_has_none(self):
+        svg = self._svg([("2026-11-02", 1000.0), ("2026-11-03", None), ("2026-11-09", 1100.0)])
+        self.assertEqual(re.findall(r"<text x=\"[\d.]+\" y=\"[\d.]+\">([^<]+)</text>", svg),
+                         ["2 Nov 2026 · 1,000.00 EUR", "9 Nov 2026 · 1,100.00 EUR"])
+        self.assertEqual(svg.count('class="pt"'), 2)
+        self.assertEqual(svg.count('class="cross"'), 2)
+
+    def test_the_tooltip_is_in_the_report_language(self):
+        i18n.set_lang("de")
+        svg = self._svg([("2026-11-02", 1000.0), ("2026-11-09", 1100.0)])
+        self.assertIn("09.11.2026 · 1.100,00 EUR", svg)
+
+    def test_the_tooltip_stays_inside_the_plot_at_both_edges(self):
+        svg = self._svg([("2026-11-02", 1000.0), ("2026-11-05", 1050.0), ("2026-11-09", 1100.0)])
+        boxes = [(float(x), float(w)) for x, w in re.findall(r'<g class="tip"><rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)"', svg)]
+        self.assertEqual(len(boxes), 3)
+        for x, w in boxes:
+            self.assertGreaterEqual(x, pages._CHART_L)
+            self.assertLessEqual(x + w, pages._CHART_W - pages._CHART_R + 0.1)
+
+    def test_the_hit_strips_do_not_overlap_and_cover_the_plot(self):
+        svg = self._svg([("2026-11-02", 1000.0), ("2026-11-03", None), ("2026-11-09", 1100.0), ("2026-11-12", 1.0)])
+        strips = [(float(x), float(w)) for x, w in re.findall(r'<rect class="hit" x="([\d.]+)" y="\d+" width="([\d.]+)"', svg)]
+        self.assertEqual(len(strips), 3)
+        for (x1, w1), (x2, _) in zip(strips, strips[1:]):
+            self.assertAlmostEqual(x1 + w1, x2, delta=0.2)
+        self.assertEqual(strips[0][0], pages._CHART_L)
+        self.assertAlmostEqual(strips[-1][0] + strips[-1][1], pages._CHART_W - pages._CHART_R, delta=0.2)
 
     def test_the_axis_labels_and_description_are_unchanged(self):
         svg = self._svg([("2026-01-01", 100.0), ("2026-01-02", 101.0), ("2026-01-07", 103.0)])

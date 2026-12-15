@@ -140,6 +140,17 @@ progress.conf-bar::-moz-progress-bar { background: var(--ink); }
 .history .tick { font-size: 11px; fill: var(--muted); font-family: 'Inter', system-ui, sans-serif; }
 .history .line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
 .history circle { fill: var(--ink); }
+/* Value history (issue 200): shaded weekends, dashed bridge over missing weekdays, hover and focus crosshair. */
+.history .weekend { fill: var(--hover); }
+.history .line.bridge { stroke-dasharray: 5 4; }
+.history .pt { outline: none; }
+.history .pt .hit { fill: transparent; }
+.history .pt .cross { stroke: var(--muted); stroke-width: 1; visibility: hidden; }
+.history .pt .tip { visibility: hidden; pointer-events: none; }
+.history .pt .tip rect { fill: var(--paper); stroke: var(--rule); stroke-width: 1; }
+.history .pt .tip text { font-size: 12px; fill: var(--ink); font-family: 'Inter', system-ui, sans-serif; }
+.history .pt:hover .cross, .history .pt:focus .cross, .history .pt:hover .tip, .history .pt:focus .tip { visibility: visible; }
+.history-note { margin: 0 0 8px; font-size: 13px; }
 .history-label { margin: 0 0 4px; font-size: 13px; }
 details.all-values { margin: 8px 0 20px; }
 details.all-values summary { cursor: pointer; color: var(--link); font-size: 14px; padding: 4px 0; }

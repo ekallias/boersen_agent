@@ -9,8 +9,10 @@ from unittest import mock
 
 from boersen_agent import brief, charts, pricechart
 from boersen_agent import rules as R
+from boersen_agent.newsletter import name_key
 from boersen_agent.web import api
-from tests.test_agent import AgentFixture, FakeAI
+from tests.helpers import write_csv
+from tests.test_agent import AgentFixture, FakeAI, back_series
 
 SETTINGS = (39, 20, 52)  # the default, then two other values the Settings page can set
 
@@ -73,6 +75,9 @@ class IssueRunAveragesFixedTests(AgentFixture):
         self.tearDown()
         self.setUp()
         self.cfg.rules = {**self.cfg.rules, "nine_month_weeks": nine}
+        # The candidate "Kandidat AG" gets a market symbol with generated closes, so the idea series is charted
+        write_csv(Path(self.cfg.data_dir) / "csv", "KAND", back_series(800, lambda i: 80 + i * 0.03 - (i % 9) * 0.5))
+        self.store.set_name_symbol(name_key("Kandidat AG"), "Kandidat AG", "KAND", "test", True)
         self.run_agent(FakeAI(), day=7)  # a Saturday: the run's own week is final and charted
         items = self.store.chart_inputs("2026-11-07", "issue:2026-22")
         return {(it["kind"], it["key"]): it["data"] for it in items if it["kind"] in ("stock_series", "idea_series")}
@@ -83,6 +88,16 @@ class IssueRunAveragesFixedTests(AgentFixture):
         for n in SETTINGS:
             self.assertEqual(set(runs[n]), set(runs[39]))
         self.assertTrue(any(d.get("closes") for d in runs[39].values()), "some item should be charted")
+        idea = runs[39].get(("idea_series", "name:kandidat"))
+        self.assertIsNotNone(idea, "the candidate idea should be stored")
+        self.assertTrue(idea.get("closes"), "the candidate idea should have closes")  # not skipped (#279 B1)
+        idea_avg = {n: api._averages(runs[n][("idea_series", "name:kandidat")],
+                                     len(runs[n][("idea_series", "name:kandidat")]["closes"])) for n in SETTINGS}
+        self.assertIsNotNone(idea_avg[39])
+        self.assertEqual(sorted(idea_avg[39]), ["ma10", "ma39"])
+        self.assertTrue(any(v is not None for v in idea_avg[39]["ma39"]))
+        for n in SETTINGS:
+            self.assertEqual(idea_avg[n], idea_avg[39], ("idea", n))
         for ident, data39 in runs[39].items():
             if not data39.get("closes"):  # an item with no market symbol has no chart and no averages
                 continue

@@ -124,7 +124,7 @@ def brief_fill(html):
 
 def mail_cells(html):
     """The cells of the e-mail bar in order: ('track'|'fill'|'tick', width percent or None, colour)."""
-    table = re.search(r'<table role="presentation" class="bar".*?</table>', html, re.S).group(0)
+    table = re.search(r'<table role="presentation" class="zero-bar".*?</table>', html, re.S).group(0)
     out = []
     for cell in re.findall(r"<td [^>]*>.*?</td>", table, re.S):
         if "width:2px" in cell:
@@ -240,7 +240,7 @@ class BarTests(Restore):
     def test_the_e_mail_bar_uses_table_cells_only(self):
         for pct in (-3.3, 0.0, 12.0, None):
             html = brief_email._action(row(above_stop_pct=pct), LABELS)
-            bar = html[html.index('class="bar"'):]
+            bar = html[html.index('class="zero-bar"'):]
             bar = bar[:bar.index("</table>")]
             for banned in ("display", "flex", "grid", "position", "shadow", "float", "calc("):
                 with self.subTest(pct=pct, banned=banned):

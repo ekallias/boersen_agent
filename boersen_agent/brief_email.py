@@ -47,7 +47,7 @@ def _zero_bar(plan: dict) -> str:
         band = f'<div style="height:8px; font-size:0; line-height:0; background:{colour}">&nbsp;</div>'
         cells.append(f'<td width="{pct:g}%" valign="middle" style="width:{pct:g}%; height:12px; font-size:0; '
                      f'line-height:0">{band}</td>')
-    return (f'<table role="presentation" class="bar" width="100%" cellpadding="0" cellspacing="0" border="0" '
+    return (f'<table role="presentation" class="zero-bar" width="100%" cellpadding="0" cellspacing="0" border="0" '
             f'style="height:12px"><tr>{"".join(cells)}</tr></table>')
 
 

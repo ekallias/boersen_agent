@@ -97,3 +97,6 @@ password_env = "SMTP_PASSWORD"
 # The daily brief always goes out as an HTML e-mail body (no charts), with no attachment, and no PDF is made
 # for it. Weekly reports always go out as PDF.
 # An old `daily_format = "pdf"` or `"html"` line is still accepted and has no effect.
+
+[web]
+# public_url = "https://boersen.example.com"   # optional: the web view's address; adds an "Open in browser" button to the daily e-mail

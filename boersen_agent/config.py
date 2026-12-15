@@ -103,6 +103,7 @@ class Config:
     smtp_port: int = 587                    # 587: STARTTLS; 465: implicit TLS
     smtp_user: str | None = None
     smtp_password: str | None = None        # read from the env var named by [email] password_env
+    web_public_url: str | None = None       # [web] public_url: the web view's address for the e-mail button (#198)
     settings_base: dict = field(default_factory=dict)   # config.toml values of the web-settable keys (#68)
     settings_source: dict = field(default_factory=dict)  # key -> "config.toml" | "web view"
 
@@ -236,6 +237,7 @@ SECTION_KEYS: dict[str, set[str]] = {
     "report": {"language", "conclusion_page"},
     "email": {"enabled", "to", "from", "user", "daily_format", "smtp_host", "smtp_port", "password_env"},
     "brief": {"market_items"},
+    "web": {"public_url"},
 }
 CHECKED_ELSEWHERE = {"rules", "strategy", "fund_allocations"}
 
@@ -252,6 +254,18 @@ def _check_sections(raw: dict[str, Any]) -> None:
         unknown = set(raw[name]) - allowed
         if unknown:
             raise ValueError(f"unknown keys in [{name}]: {sorted(unknown)}")
+
+
+def _public_url(raw) -> str | None:
+    """[web] public_url (#198): the web view's address for the e-mail button. Not set or empty: None (no button).
+    A trailing slash is dropped; anything that does not start with http:// or https:// fails the load."""
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None
+    text = str(raw).strip() if isinstance(raw, str) else ""
+    host = text.split("://", 1)[1] if text.lower().startswith(("http://", "https://")) else ""
+    if not host.strip("/"):
+        raise ValueError(f"web.public_url must start with http:// or https:// and name a host, not {raw!r}")
+    return text.rstrip("/")
 
 
 def load(path: str | Path | None) -> Config:
@@ -313,6 +327,7 @@ def load(path: str | Path | None) -> Config:
         email_to = [email_to]
     if not isinstance(email_to, list):
         raise ValueError("email.to must be an address or a list of addresses")
+    web_public_url = _public_url(raw.get("web", {}).get("public_url"))
     cfg = Config(
         data_dir=rel(paths.get("data_dir", "data")),
         reports_dir=rel(paths.get("reports_dir", "reports")),
@@ -354,5 +369,6 @@ def load(path: str | Path | None) -> Config:
         smtp_port=int(em.get("smtp_port", 587)),
         smtp_user=em.get("user"),
         smtp_password=os.environ.get(em.get("password_env", "SMTP_PASSWORD")),
+        web_public_url=web_public_url,
     )
     return apply_web_settings(cfg)

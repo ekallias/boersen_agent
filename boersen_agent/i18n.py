@@ -406,6 +406,8 @@ DE_WEB = {
     "Old and new values": "Alte und neue Werte",
     "One to six items. Leave a row empty to drop it.": "Eins bis sechs Positionen. Eine leere Zeile wird entfernt.",
     "Open issue": "Ausgabe öffnen",
+    "Open in browser": "Im Web öffnen",
+    "To do today": "Heute zu tun",
     "Override:": "Überschrieben:",
     "Overview": "Übersicht",
     "Pages of stocks": "Seiten der Aktien",

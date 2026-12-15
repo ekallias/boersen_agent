@@ -544,8 +544,10 @@ def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total
             "closes": closes, "stops": stops, "dates": dates, "averages": pricechart.window_averages(full, CHART_WEEKS) if full else None, "key": s.key,
         })
 
+    headline_text = ""  # the e-mail preheader (#198); empty without an AI analysis
     if analysis:
         headline = analysis.data["headline"]
+        headline_text = str(headline)
         summary = analysis.data["summary"]
         summary_title = _("Market picture")
         summary_text = f"{headline} {summary}"
@@ -579,6 +581,8 @@ def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total
                "delayed ~15 min.")
     return {
         "lang": language,
+        "run_date": now.date().isoformat(),
+        "headline": headline_text,
         "labels": _labels(),
         "meta": {"eyebrow": _("Börsen-Agent · Daily brief"), "date": date_long(now), "time": f"{now:%H:%M}",
                  "issue": list(issue_line)},

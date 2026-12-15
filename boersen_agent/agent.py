@@ -567,9 +567,11 @@ class Agent:
                                                           self.now.isoformat(timespec="seconds")))
         if self.cfg.email_enabled:
             mail_html = out.with_name(f"{day}_daily-brief-email.html")
-            mail_html.write_text(brief_email.render_email(data), encoding="utf-8")
+            mail_html.write_text(brief_email.render_email(data, web_url=self.cfg.web_public_url, run_date=day),
+                                 encoding="utf-8")
             try:
-                mailer.send_html(self.cfg, mail_html.read_text(encoding="utf-8"), f"Börsen-Agent Tagesbrief {day}")
+                mailer.send_html(self.cfg, mail_html.read_text(encoding="utf-8"),
+                                 brief_email.subject(data, day))
             except Exception as e:  # noqa: BLE001
                 self.notes.append(f"e-mail failed: {e}")
         return out

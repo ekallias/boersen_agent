@@ -110,7 +110,7 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 /* Questions: an amber edge; the block is not rendered when there are none. */
 .questions { margin: 0 0 22px; padding: 0 0 0 14px; border-left: 3px solid var(--amber); }
 .questions h2 { margin-top: 0; }
-/* Since the last brief (#204): one line per change, above the attention list. */
+/* Since the last brief: one line per change, above the attention list. */
 .changes { margin: 0 0 22px; }
 .changes ul { list-style: none; margin: 0; padding: 0; }
 .changes li { border-bottom: 1px solid var(--rule); padding: 8px 4px 8px 0; font-size: 14px; overflow-wrap: anywhere; }

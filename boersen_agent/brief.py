@@ -253,7 +253,7 @@ def action_row(a: dict, labels: dict) -> str:
 
 def news_line_filled(text) -> bool:
     """A market-news line (explanation or watch-for) is printed only when it has text; empty or spaces-only text
-    is left out, with no empty element or gap (#192). Shared by the PDF brief, the e-mail and the weekly report."""
+    is left out, with no empty element or gap (#192). Shared by the daily brief, the e-mail and the weekly report."""
     return bool(text and str(text).strip())
 
 

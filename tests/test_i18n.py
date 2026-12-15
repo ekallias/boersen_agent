@@ -112,6 +112,18 @@ class GermanTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             i18n.set_lang("fr")
 
+    def test_weekly_portfolio_cell_and_tile_words(self):  # #199
+        self.assertEqual(i18n.DE["RS rank"], "RS-Rang")
+        self.assertEqual(i18n.DE["live"], "aktuell")
+        i18n.set_lang("de")
+        try:
+            self.assertEqual(i18n._("RS rank"), "RS-Rang")
+            self.assertEqual(i18n._("live"), "aktuell")
+        finally:
+            i18n.set_lang("en")
+        self.assertEqual(i18n._("live"), "live")
+        self.assertEqual(i18n._("RS rank"), "RS rank")
+
 
 if __name__ == "__main__":
     unittest.main()

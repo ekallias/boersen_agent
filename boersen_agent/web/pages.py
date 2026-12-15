@@ -68,9 +68,12 @@ def _failed_run_notice(store: ReadOnlyStore) -> dict | None:
 def _page(request: Request, name: str, title: str, status_code: int = 200, **ctx) -> HTMLResponse:
     from . import notice_pages  # the pop-up notices (#269) of every signed-in page; imported here to avoid a cycle
     query = request.url.query
+    # #302: a page answered to a POST has a POST-only address; "Got it" would then redirect to a 405 without
+    # JavaScript. Such pages send the person to "/" instead; GET pages keep their own address and query.
+    here = request.url.path + (f"?{query}" if query else "") if request.method == "GET" else "/"
     return templates.TemplateResponse(
         request, name, {"title": title, "authenticated": True, "notice_region": notice_pages.region(request),
-                        "notice_next": request.url.path + (f"?{query}" if query else ""), **ctx},
+                        "notice_next": here, **ctx},
         status_code=status_code)
 
 

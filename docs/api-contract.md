@@ -479,9 +479,17 @@ the whole snapshot.
     stops_all_broken: boolean,        // true when no row has a distance to a stop but at least one row is broken (#173)
     calls_open: { SELL: number, REDUCE: number, REVIEW: number, BUY: number }  // rows with that action
   }
+  concentration: {                  // #209: whole portfolio, unfiltered; null when the check is off ([rules] max_position_weight_pct = 0)
+    limit_pct: number,              // the configured share (default 25)
+    items: {                        // holdings above the limit, largest first; [] when none is above
+      key, name, value_eur, weight_pct, limit_pct,
+      lookthrough: { stocks_eur, stocks_pct, safe_eur, safe_pct, other_eur, other_pct } | { unknown: true } | null
+    }[]                             // lookthrough: a fund with a split (safe = bonds and cash); a fund without a split
+                                    // is { unknown: true }; stocks and bonds are null. Cash is never listed.
+  }
 }
 ```
-`counts` and `summary` do not change with `asset`; `rows` does.
+`counts` and `summary` do not change with `asset`; `rows` does. `concentration` does not change with `asset` either.
 Strategy buckets are the config buckets (`high_risk`, `stocks`, `diversified`, `safe`, `unclassified`),
 not asset classes: targets come from `[strategy.targets]`, and actual shares sum each row's exposure.
 `target_pct` is `null` for a bucket with no configured target (the page shows "–"); a target of exactly 0 is `0`.

@@ -34,7 +34,7 @@ class ContractTests(ApiTestCase):
         self.login()
         body = self.client.get("/api/positions").json()
         self.assertEqual(keys(body), {"as_of", "total_eur", "known_total_eur", "calls_run_date", "rules_only", "rows",
-                                      "notes", "counts", "summary", "strategy"})
+                                      "notes", "counts", "summary", "strategy", "concentration"})
         self.assertEqual(keys(body["counts"]), {"all", "stock", "fund", "bond", "cash"})
         self.assertEqual(keys(body["summary"]), {"positions", "largest_weight", "nearest_stop", "stops_all_broken", "calls_open"})
         self.assertEqual(keys(body["summary"]["calls_open"]), {"SELL", "REDUCE", "REVIEW", "BUY"})

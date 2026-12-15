@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from .. import __version__, chart_data, changes, i18n, performance
+from .. import __version__, chart_data, changes, concentration, i18n, performance
 from ..names import nice_name
 from ..stop_view import breach_age, shown_stop, stop_broken, stop_caption
 from . import auth
@@ -593,10 +593,7 @@ def _known_total(snap: dict, raw_rows: list[dict]) -> float | None:
     """The total that weights and shares use. When every row has a value, it is the stored total.
     Otherwise (a holding or cash without a value) it is the sum of the priced rows, as the report
     computes it. None when nothing is priced."""
-    if snap["total_eur"] is not None and not _has_unpriced(raw_rows):
-        return snap["total_eur"]
-    priced = [r["value_eur"] for r in raw_rows if r.get("value_eur") is not None]
-    return sum(priced) if priced else None
+    return concentration.known_total(raw_rows, snap["total_eur"])  # the rule the brief uses too (#209)
 
 
 def _incomplete_note(raw_rows: list[dict]) -> str | None:
@@ -605,6 +602,19 @@ def _incomplete_note(raw_rows: list[dict]) -> str | None:
         return None
     return ("Incomplete: no price for " + ", ".join(unpriced)
             + ". The total and the shares cover the priced holdings only.")
+
+
+def _concentration(raw_rows: list[dict], total: float | None, cfg) -> dict | None:
+    """The concentration notice (#209): the holdings above the configured share, or None when the check is off."""
+    limit = concentration.limit_from(cfg.rules)
+    if not limit:
+        return None
+    plain = [{"key": r["key"], "name": r.get("name"), "asset": r.get("asset") or ("cash" if r.get("cash") else None),
+              "cash": r.get("cash"), "value_eur": r.get("value_eur"), "exposure_eur": r.get("exposure_eur"),
+              "split": r["key"] in cfg.fund_allocations} for r in raw_rows]
+    above = concentration.holdings_above(plain, total, limit)
+    items = [{**x, "name": _display_name(x["name"])} for x in above]
+    return {"limit_pct": limit, "items": items}
 
 
 def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> dict:
@@ -618,6 +628,7 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
                 "rules_only": False,
                 "notes": ["No portfolio snapshot yet."], "counts": _positions_counts([]),
                 "summary": _positions_summary([]),
+                "concentration": _concentration([], None, cfg),
                 "strategy": {"actual_pct": {b: None for b in EXPOSURE_BUCKETS}, "target_pct": targets}}
     detail = store.snapshot_detail(snap["date"])
     raw_rows = detail.get("rows", [])
@@ -679,6 +690,7 @@ def positions_payload(store: ReadOnlyStore, cfg, asset: str | None = None) -> di
         "as_of": snap["date"], "total_eur": _published_total(snap["total_eur"], _has_unpriced(raw_rows)),
         "known_total_eur": total, "calls_run_date": run, "rules_only": bool(latest and latest["rules_only"]),
         "rows": rows, "notes": notes, "counts": _positions_counts(every), "summary": _positions_summary(every),
+        "concentration": _concentration(raw_rows, total, cfg),
         "strategy": {"actual_pct": actual, "target_pct": targets},
     }
 

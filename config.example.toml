@@ -69,6 +69,7 @@ history_years = 3
 # Parameters marked [U] in docs/METHODS.md are best guesses. Override here, e.g.:
 # nasdaq_buy_weeks = 26
 # near_stop_pct = 3.0
+# max_position_weight_pct = 25.0   # warn when one holding is above this % of the portfolio (0 = off)
 
 [ai]
 # The AI analyst (Claude). Credentials: ANTHROPIC_API_KEY (or a LiteLLM virtual key, see docs/HOMESERVER.md).

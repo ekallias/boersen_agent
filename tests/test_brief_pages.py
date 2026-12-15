@@ -30,6 +30,11 @@ MARKET_PICTURE = {"en": "The market is calm and the trend is positive, so nothin
 LAST_SENTENCE = "Erst ein Wochenschluss ab 24,68 beendet das Signal endgültig."
 
 
+def concentration_line(name="Beispiel AG", weight=35.4, limit=25.0, more=0):
+    """The largest holding above the limit and how many more there are (#209), as brief.daily_data gives it."""
+    return {"name": name, "weight_pct": weight, "limit_pct": limit, "more": more}
+
+
 def long_rationale(i: int) -> str:
     """About 1,000 characters, German; the last sentence is the same for every row and is checked in the PDF."""
     filler = (f"Position {i}: Die Regel sagt weiter VERKAUFEN, weil das 9-Monats-Tief bei 24,68 gebrochen wurde und "
@@ -238,3 +243,46 @@ class BriefPages(AgentFixture):
         html = brief.render(d)
         for cols in ("120px 490px 230px", "487.15px 360.85px", "515.45px 332.55px"):
             self.assertIn(cols, html)
+
+    # --- concentration line (#209) -----------------------------------------------------------------------
+    def test_one_holding_above_gives_one_line_with_name_weight_and_limit(self):
+        d = self.busy("en", [TWO["en"]] * 4)
+        d["concentration"] = concentration_line()
+        html = brief.render(d)
+        self.assertIn("Concentration: Beispiel AG is 35.4 % of the portfolio (limit 25 %)", html)
+        self.assertNotIn("more</div>", html)
+
+    def test_three_holdings_above_add_the_more_count(self):
+        d = self.busy("en", [TWO["en"]] * 4)
+        d["concentration"] = concentration_line(more=2)
+        self.assertIn("(limit 25 %) · + 2 more", brief.render(d))
+
+    def test_german_uses_the_german_number_format(self):
+        d = self.busy("de", [TWO["de"]] * 4)
+        d["concentration"] = concentration_line(weight=35.4, more=1)
+        html = brief.render(d)
+        self.assertIn("Konzentration: Beispiel AG hat 35,4 % des Depots (Grenze 25 %) · + 1 weitere", html)
+
+    def test_without_a_holding_above_there_is_no_line(self):
+        d = self.busy("en", [TWO["en"]] * 4)
+        d["concentration"] = None
+        html = brief.render(d)
+        self.assertNotIn("Concentration", html)
+        self.assertNotIn("header-lines", html)
+
+    def test_the_holding_name_is_escaped(self):
+        d = self.busy("en", [TWO["en"]] * 4)
+        d["concentration"] = concentration_line(name="<i>Schräg</i> AG")
+        html = brief.render(d)
+        self.assertIn("&lt;i&gt;Schräg&lt;/i&gt; AG", html)
+        self.assertNotIn("<i>Schräg</i>", html)
+
+    def test_with_the_line_the_brief_is_still_one_page_without_overlap(self):
+        for lang in ("en", "de"):
+            with self.subTest(lang=lang):
+                d = self.busy(lang, [TWO[lang]] * 4)
+                d["changes"] = [{"kind": "action", "name": "Alpha", "from": "HOLD", "to": "SELL"}]
+                d["concentration"] = concentration_line(more=2)
+                doc = self.render(d)
+                self.assertEqual(len(doc.pages), 1)
+                self.assert_no_overlap(doc)

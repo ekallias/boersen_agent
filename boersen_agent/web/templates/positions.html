@@ -46,6 +46,16 @@
   </div>
 </div>
 
+{% set conc = p.concentration %}
+{% if conc and conc["items"] %}
+<div class="notice concentration" role="status">
+  {% for c in conc["items"] %}
+  <p><strong>{{ _("Concentration") }}:</strong> {% set lim_nd = 0 if conc["limit_pct"] == conc["limit_pct"] | int else 1 %}{{ _("{name} is {weight} of the portfolio (limit {limit})").format(name=c.name, weight=(c.weight_pct | pct), limit=(conc["limit_pct"] | pct(lim_nd))) }}{% if c.lookthrough %}
+    <br>{% if c.lookthrough.unknown %}{{ _("split unknown") }}{% else %}{{ _("of which stocks {stocks}, bonds and cash {safe}, other {other}").format(stocks=(c.lookthrough.stocks_pct | pct), safe=(c.lookthrough.safe_pct | pct), other=(c.lookthrough.other_pct | pct)) }}{% endif %}{% endif %}</p>
+  {% endfor %}
+</div>
+{% endif %}
+
 <nav class="segment" aria-label="{{ _("Asset class") }}">
   {% for f in filters %}
   <a href="{{ '/positions?asset=' ~ f.asset if f.asset else '/positions' }}"{% if f.selected %} class="selected" aria-current="page"{% elif f.count == 0 %} class="zero"{% endif %}>{{ f.label }} <span class="count{% if f.count == 0 %} zero{% endif %}">{{ f.count }}</span></a>

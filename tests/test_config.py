@@ -127,3 +127,35 @@ class MarketStocksTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConcentrationRuleTests(unittest.TestCase):
+    """[rules] max_position_weight_pct (#209): default 25.0, a number from 0 to 100, 0 = off."""
+
+    def test_default_is_25(self):
+        self.assertEqual(_load_text(MINIMAL).rules["max_position_weight_pct"], 25.0)
+
+    def test_a_valid_override_loads(self):
+        self.assertEqual(_load_text(MINIMAL + "[rules]\nmax_position_weight_pct = 30\n").rules["max_position_weight_pct"], 30.0)
+
+    def test_zero_and_one_hundred_are_allowed(self):
+        self.assertEqual(_load_text(MINIMAL + "[rules]\nmax_position_weight_pct = 0\n").rules["max_position_weight_pct"], 0.0)
+        self.assertEqual(_load_text(MINIMAL + "[rules]\nmax_position_weight_pct = 100\n").rules["max_position_weight_pct"], 100.0)
+
+    def test_outside_the_range_names_the_key(self):
+        for value in ("-1", "101"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "max_position_weight_pct"):
+                    _load_text(MINIMAL + f"[rules]\nmax_position_weight_pct = {value}\n")
+
+    def test_a_string_names_the_key(self):
+        with self.assertRaisesRegex(ValueError, "max_position_weight_pct"):
+            _load_text(MINIMAL + '[rules]\nmax_position_weight_pct = "25"\n')
+
+    def test_a_boolean_names_the_key(self):
+        with self.assertRaisesRegex(ValueError, "max_position_weight_pct"):
+            _load_text(MINIMAL + "[rules]\nmax_position_weight_pct = true\n")
+
+    def test_an_unknown_rule_key_is_still_refused(self):
+        with self.assertRaisesRegex(ValueError, "unknown rule keys"):
+            _load_text(MINIMAL + "[rules]\nmax_position_weight = 25\n")

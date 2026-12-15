@@ -220,10 +220,6 @@ class CookieSwitchTests(unittest.TestCase):
         self.assertIn(auth.COOKIE_SECURE_ENV, logs.output[0])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RestartWiringTests(unittest.TestCase):
     """#194 N1: a signed-out cookie is refused by a fresh create_app on the same data folder and secret."""
 
@@ -251,3 +247,7 @@ class RestartWiringTests(unittest.TestCase):
         c2 = TestClient(app2)
         c2.cookies.set(auth.COOKIE, tok)
         self.assertFalse(c2.get("/api/session").json()["authenticated"])
+
+
+if __name__ == "__main__":
+    unittest.main()

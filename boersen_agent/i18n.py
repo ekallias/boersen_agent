@@ -836,6 +836,22 @@ DE_SYMBOL_QUEUE = {
     "This row changed. Reload the page.": "Diese Zeile hat sich geändert. Seite neu laden.",
 }
 DE.update(DE_SYMBOL_QUEUE)
+DE_TRACK_RECORD = {
+    "Track record": "Trefferquote", "Source": "Quelle", "AI": "KI", "Rules": "Regeln",
+    "4 weeks": "4 Wochen", "12 weeks": "12 Wochen", "right": "richtig", "open": "offen",
+    "too few calls to judge": "zu wenige Fälle",
+    "Calls of the daily run, scored 4 and 12 weeks later. A repeated action counts once.":
+        "Empfehlungen des Tageslaufs, nach 4 und 12 Wochen bewertet. Eine wiederholte Aktion zählt einmal.",
+    "Not enough history yet: the first result comes after 4 weeks.":
+        "Noch nicht genug Verlauf: die erste Auswertung nach 4 Wochen.",
+    "Where AI and rules differ": "Wo KI und Regeln abweichen", "Result": "Ergebnis",
+    "AI right": "KI richtig", "Rules right": "Regeln richtig", "Both right": "Beide richtig",
+    "Neither right": "Keiner richtig", "Rules had no scored call": "Regeln ohne bewertete Empfehlung",
+    "Runs from": "Läufe vom", "to": "bis",
+    "Price return in quote currency, without dividends. Hold, watch and review calls are not scored.":
+        "Kursrendite in der Notierungswährung, ohne Dividenden. Halten-, Beobachten- und Prüfen-Empfehlungen werden nicht bewertet.",
+}
+DE.update(DE_TRACK_RECORD)
 
 
 ACTIONS_DE ={"SELL": "VERKAUFEN", "REDUCE": "REDUZIEREN", "WATCH": "BEOBACHTEN", "REVIEW": "PRÜFEN",

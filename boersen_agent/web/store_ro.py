@@ -147,6 +147,11 @@ class ReadOnlyStore:
         return [r["scope"] for r in self._rows(
             "SELECT DISTINCT scope FROM suggestions WHERE run_date=? AND scope LIKE 'issue:%'", (run_date,))]
 
+    def daily_suggestion_rows(self) -> list[dict]:
+        """Every stored daily call (any date): run date, key and the stored action (#207, track record)."""
+        return self._rows("SELECT run_date, key, action FROM suggestions WHERE scope='daily' "
+                          "ORDER BY run_date, key")
+
     def suggestion_history(self, key: str) -> list[dict]:
         return self._rows("SELECT run_date, scope, action, confidence FROM suggestions WHERE key=? "
                           "ORDER BY run_date DESC, scope", (key,))

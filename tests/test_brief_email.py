@@ -7,6 +7,7 @@ from boersen_agent import brief, brief_email, i18n
 
 DATA = {
     "lang": "en",
+    "headline": "Two stops are close.",
     "meta": {"eyebrow": "Börsen-Agent · Daily brief", "date": "Friday, 4 December 2026", "time": "07:00",
              "issue": ["Börsensignale issue 2026-24", "dated 23.11.2026"]},
     "labels": brief._labels(),
@@ -341,3 +342,166 @@ class EmptyNewsLineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def with_actions(*codes, headline=None):
+    """DATA with one action row per code (a copy), in the given order."""
+    data = copy.deepcopy(DATA)
+    base = data["actions"][0]
+    data["actions"] = [dict(base, action=code, name=f"Wert {i}") for i, code in enumerate(codes)]
+    if headline is not None:
+        data["headline"] = headline
+    return data
+
+
+class SubjectTests(unittest.TestCase):
+    """#198: the subject counts the actions the e-mail shows: SELL, REDUCE, REVIEW, BUY, ADD (not HOLD or WATCH)."""
+
+    def tearDown(self):
+        i18n.set_lang("en")
+
+    def test_english_and_german_subject(self):
+        data = with_actions("SELL", "REVIEW", "REVIEW")
+        self.assertEqual(brief_email.subject(data, "2026-12-11"), "Daily brief 2026-12-11: 1 sell, 2 review")
+        i18n.set_lang("de")
+        self.assertEqual(brief_email.subject(data, "2026-12-11"), "Tagesbrief 11.12.: 1 verkaufen, 2 prüfen")
+
+    def test_the_order_follows_the_report_order_not_the_row_order(self):
+        data = with_actions("ADD", "BUY", "REVIEW", "REDUCE", "SELL")
+        self.assertEqual(brief_email.subject(data, "2026-12-11"),
+                         "Daily brief 2026-12-11: 1 sell, 1 reduce, 1 review, 1 buy, 1 add")
+        i18n.set_lang("de")
+        self.assertEqual(brief_email.subject(data, "2026-12-11"),
+                         "Tagesbrief 11.12.: 1 verkaufen, 1 reduzieren, 1 prüfen, 1 kaufen, 1 aufstocken")
+
+    def test_hold_and_watch_are_not_counted(self):
+        self.assertEqual(brief_email.subject(with_actions("HOLD", "WATCH", "SELL"), "2026-12-11"),
+                         "Daily brief 2026-12-11: 1 sell")
+
+    def test_nothing_to_do_sentence(self):
+        for codes in ((), ("HOLD",), ("HOLD", "WATCH")):
+            data = with_actions(*codes)
+            self.assertEqual(brief_email.subject(data, "2026-12-11"), "Daily brief 2026-12-11: Nothing needs action today")
+            i18n.set_lang("de")
+            self.assertEqual(brief_email.subject(data, "2026-12-11"), "Tagesbrief 11.12.: Heute ist nichts zu tun")
+            i18n.set_lang("en")
+
+    def test_the_count_equals_the_number_of_shown_actions_of_that_code(self):
+        data = with_actions("SELL", "SELL", "SELL", "REVIEW", "HOLD")
+        self.assertEqual(brief_email._todo_counts(data), "3 sell, 1 review")
+        self.assertEqual(sum(1 for a in data["actions"] if a["action"] == "SELL"), 3)
+
+
+class PreheaderTests(unittest.TestCase):
+    def body(self, data):
+        html = brief_email.render_email(data)
+        return html[html.index("<body"):]
+
+    def test_the_first_body_element_is_hidden_and_holds_the_headline(self):
+        body = self.body(with_actions("SELL"))
+        first = body[body.index(">") + 1:].lstrip()
+        self.assertTrue(first.startswith("<div"), first[:40])
+        tag = first[:first.index(">")]
+        for part in ("display: none", "max-height: 0", "overflow: hidden", "mso-hide: all"):
+            self.assertIn(part, tag)
+        self.assertNotIn(brief.INK, tag)  # no visible text colour
+        self.assertIn(">Two stops are close.</div>", first[:first.index("</div>") + 6])
+
+    def test_the_text_is_escaped(self):
+        body = self.body(with_actions("SELL", headline='<b>"A" & B</b>'))
+        self.assertIn("&lt;b&gt;&quot;A&quot; &amp; B&lt;/b&gt;</div>", body)
+        self.assertNotIn("<b>\"A\"", body)
+
+    def test_an_empty_headline_uses_the_todo_line(self):
+        for headline in ("", None, "   "):
+            data = with_actions("SELL", "REVIEW")
+            data["headline"] = headline
+            body = self.body(data)
+            first = body[body.index(">") + 1:].lstrip()
+            self.assertIn(">To do today: 1 sell, 1 review</div>", first[:first.index("</div>") + 6])
+
+    def test_the_headline_is_in_the_summary_text_once(self):
+        data = copy.deepcopy(DATA)
+        data["summary"]["text"] = f'{data["headline"]} Two positions near their stops.'
+        html = brief_email.render_email(data)
+        summary = html[html.index("Summary"):]
+        self.assertEqual(summary.count(data["headline"]), 1)
+        self.assertEqual(html.count(data["headline"]), 2)  # preheader and summary
+
+
+class TodayBoxTests(unittest.TestCase):
+    def tearDown(self):
+        i18n.set_lang("en")
+
+    def test_the_box_is_above_the_market_band_and_matches_the_subject(self):
+        data = with_actions("SELL", "REVIEW", "REVIEW")
+        html = brief_email.render_email(data)
+        box = "To do today: 1 sell, 2 review"
+        self.assertIn(f">{box}</div>", html)
+        self.assertLess(html.index(box), html.index("Markets today"))
+        self.assertGreater(html.index(box), html.index("Friday, 4 December 2026"))  # under the title block
+        self.assertTrue(brief_email.subject(data, "2026-12-11").endswith(box.split(": ", 1)[1]))
+
+    def test_german_box(self):
+        i18n.set_lang("de")
+        html = brief_email.render_email(with_actions("SELL", "REVIEW", "REVIEW"))
+        self.assertIn(">Heute zu tun: 1 verkaufen, 2 prüfen</div>", html)
+
+    def test_no_actions_shows_the_nothing_sentence(self):
+        self.assertIn(">Nothing needs action today</div>", brief_email.render_email(with_actions("HOLD")))
+        i18n.set_lang("de")
+        self.assertIn(">Heute ist nichts zu tun</div>", brief_email.render_email(with_actions()))
+
+
+class WebButtonTests(unittest.TestCase):
+    def test_href_is_the_address_plus_daily_and_the_run_date(self):
+        for url in ("https://b.example.com", "https://b.example.com/", "https://b.example.com/app"):
+            html = brief_email.render_email(DATA, web_url=url, run_date="2026-12-11")
+            self.assertIn(f'<a href="{url.rstrip("/")}/daily/2026-12-11"', html, url)
+            self.assertIn("Open in browser", html)
+
+    def test_german_label(self):
+        i18n.set_lang("de")
+        self.addCleanup(i18n.set_lang, "en")
+        self.assertIn("Im Web öffnen", brief_email.render_email(DATA, web_url="https://b.example.com", run_date="2026-12-11"))
+
+    def test_no_button_and_no_other_difference_without_an_address(self):
+        plain = brief_email.render_email(DATA, run_date="2026-12-11")
+        for url in (None, "", "  "):
+            html = brief_email.render_email(DATA, web_url=url, run_date="2026-12-11")
+            self.assertEqual(html, plain)
+            self.assertNotIn("<a href", html)
+            self.assertNotIn("Open in browser", html)
+            self.assertNotIn("web-button", html)
+
+    def test_the_button_only_adds_its_own_table(self):
+        plain = brief_email.render_email(DATA, run_date="2026-12-11")
+        html = brief_email.render_email(DATA, web_url="https://b.example.com", run_date="2026-12-11")
+        start = html.index('<table role="presentation" class="web-button"')
+        end = html.index("</table>", start) + len("</table>")
+        self.assertEqual(html[:start] + html[end:], plain)
+
+    def test_quotes_and_angle_brackets_cannot_leave_the_attribute(self):
+        html = brief_email.render_email(DATA, web_url='https://x.example/"><script>alert(1)</script>', run_date="2026-12-11")
+        self.assertNotIn("<script", html)
+        self.assertIn("https://x.example/&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;/daily/2026-12-11", html)
+        html = brief_email.render_email(DATA, web_url='https://x.example/a"b<c', run_date="2026-12-11")
+        self.assertIn('href="https://x.example/a&quot;b&lt;c/daily/2026-12-11"', html)
+
+    def test_the_button_is_a_bulletproof_table_cell_at_least_44_px_high(self):
+        html = brief_email.render_email(DATA, web_url="https://b.example.com", run_date="2026-12-11")
+        table = html[html.index('<table role="presentation" class="web-button"'):]
+        table = table[:table.index("</table>") + 8]
+        self.assertRegex(table, r'<td align="center" bgcolor="#[0-9A-Fa-f]{6}" style="background: #[0-9A-Fa-f]{6}')
+        self.assertIn("color: #FFFFFF", table)
+        self.assertIn("font-weight: 700", table)
+        pad = int(re.search(r"padding: (\d+)px \d+px", table).group(1))
+        line = int(re.search(r"line-height: (\d+)px", table).group(1))
+        self.assertGreaterEqual(2 * pad + line, 44)
+        for banned in ("flex", "grid", "<svg", "<script"):
+            self.assertNotIn(banned, table)
+
+    def test_the_run_date_defaults_to_the_data(self):
+        data = dict(DATA, run_date="2026-12-09")
+        self.assertIn('href="https://b.example.com/daily/2026-12-09"', brief_email.render_email(data, web_url="https://b.example.com"))
+        self.assertNotIn("<a href", brief_email.render_email(DATA, web_url="https://b.example.com"))  # no date: no button

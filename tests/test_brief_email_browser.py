@@ -139,6 +139,35 @@ class BriefEmailTickInBrowserTests(unittest.TestCase):
                     self.assertLessEqual(tick["top"], band["bandTop"] - 3)     # reaches above the bar
                     self.assertGreaterEqual(tick["bottom"], band["bandBottom"] + 3)  # and below it
 
+    def test_the_todo_box_and_the_web_button_fit_at_phone_and_desktop_width(self):  # #198
+        data = copy.deepcopy(DATA)
+        data["actions"] = [dict(data["actions"][0], action=c) for c in ("SELL", "REDUCE", "REVIEW", "BUY", "ADD")]
+        for width in (390, 800):
+            with tempfile.TemporaryDirectory() as tmp:
+                page_file = Path(tmp) / "brief-email.html"
+                page_file.write_text(brief_email.render_email(data, web_url="https://b.example.com", run_date="2026-12-11"),
+                                     encoding="utf-8")
+                context = self.browser.new_context(viewport={"width": width, "height": 900})
+                try:
+                    page = context.new_page()
+                    page.goto(page_file.as_uri())
+                    got = page.evaluate("""() => {
+                        const b = document.querySelector('.web-button a').getBoundingClientRect();
+                        const box = document.querySelector('.todo').getBoundingClientRect();
+                        const column = document.querySelector('table.wrap').getBoundingClientRect();
+                        return {scroll: document.documentElement.scrollWidth, button: [b.left, b.right, b.height],
+                                box: [box.left, box.right], column: [column.left, column.right]};
+                    }""")
+                finally:
+                    context.close()
+            with self.subTest(width=width):
+                self.assertLessEqual(got["scroll"], width)
+                self.assertGreaterEqual(got["button"][2], 44)
+                for edge in (got["button"][0], got["box"][0]):
+                    self.assertGreaterEqual(edge, got["column"][0] - 0.5)
+                for edge in (got["button"][1], got["box"][1]):
+                    self.assertLessEqual(edge, got["column"][1] + 0.5)
+
 
 if __name__ == "__main__":
     unittest.main()

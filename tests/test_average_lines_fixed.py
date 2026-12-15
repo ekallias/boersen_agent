@@ -9,6 +9,7 @@ from unittest import mock
 
 from boersen_agent import brief, charts, pricechart
 from boersen_agent import rules as R
+from boersen_agent.web import api
 from tests.test_agent import AgentFixture, FakeAI
 
 SETTINGS = (39, 20, 52)  # the default, then two other values the Settings page can set
@@ -62,6 +63,37 @@ class DailyAveragesFixedTests(AgentFixture):
         # the stop line does follow the setting
         self.assertNotEqual([a["stops"] for a in actions[20]], [a["stops"] for a in actions[52]])
         self.assertNotEqual([a["stops"] for a in actions[39]], [a["stops"] for a in actions[20]])
+
+
+class IssueRunAveragesFixedTests(AgentFixture):
+    """The issue run's stored chart inputs (agent.py `_stock_series` and `_idea_series`) and the web view's read of
+    them (web/api.py `_averages`): the same 10 and 39-week averages for every setting, stop lines that follow it (#279 B1)."""
+
+    def stored(self, nine: int) -> dict:
+        self.tearDown()
+        self.setUp()
+        self.cfg.rules = {**self.cfg.rules, "nine_month_weeks": nine}
+        self.run_agent(FakeAI(), day=7)  # a Saturday: the run's own week is final and charted
+        items = self.store.chart_inputs("2026-11-07", "issue:2026-22")
+        return {(it["kind"], it["key"]): it["data"] for it in items if it["kind"] in ("stock_series", "idea_series")}
+
+    def test_issue_run_averages_are_fixed_and_stop_lines_change_with_the_setting(self):  # criteria 1 and 2
+        runs = {n: self.stored(n) for n in SETTINGS}
+        self.assertTrue(any(kind == "stock_series" for kind, _k in runs[39]), "the issue run should store stock charts")
+        for n in SETTINGS:
+            self.assertEqual(set(runs[n]), set(runs[39]))
+        self.assertTrue(any(d.get("closes") for d in runs[39].values()), "some item should be charted")
+        for ident, data39 in runs[39].items():
+            if not data39.get("closes"):  # an item with no market symbol has no chart and no averages
+                continue
+            avg39 = api._averages(data39, len(data39["closes"]))
+            self.assertIsNotNone(avg39, ident)  # the web view reads both averages, lined up with the closes
+            self.assertEqual(sorted(avg39), ["ma10", "ma39"])
+            for n in SETTINGS:
+                data = runs[n][ident]
+                self.assertEqual(api._averages(data, len(data["closes"])), avg39, (n, ident))
+        self.assertTrue(any(runs[20][i]["stops"] != runs[52][i]["stops"] for i in runs[39]))  # the stop line follows
+        self.assertTrue(any(runs[39][i]["stops"] != runs[20][i]["stops"] for i in runs[39]))
 
 
 class ChartAveragesFixedTests(unittest.TestCase):

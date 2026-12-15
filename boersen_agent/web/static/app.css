@@ -563,10 +563,18 @@ table.stocks td.c-isin { white-space: nowrap; }
   .rec a.name, .lead h3 a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 
-/* Header at tablet width (issue 284): the sixth navigation link would push the one-row header past 641 px, so the
-   gaps are tighter from 641 to 900 px. Phone width keeps its own two-row header above. */
-@media (min-width: 641px) and (max-width: 900px) {
+/* Header at tablet width (issue 284): the sixth navigation link must not make the one-row header taller, so from
+   641 px to 1000 px the gaps and letter spacing are tighter and nothing wraps. Phone width keeps its own two-row
+   header above. */
+@media (min-width: 641px) and (max-width: 1000px) {
   header { gap: 12px; padding-left: 16px; padding-right: 16px; }
-  header strong { margin-right: 0; }
-  header nav { gap: 12px; flex-wrap: wrap; }
+  header strong { margin-right: 0; white-space: nowrap; }
+  header nav { gap: 12px; flex-wrap: nowrap; }
+  header nav a { letter-spacing: .05em; }
+  header .signout, header .signout:hover { white-space: nowrap; letter-spacing: .05em; }
+}
+@media (min-width: 641px) and (max-width: 720px) {
+  header { gap: 8px; padding-left: 12px; padding-right: 12px; }
+  header nav { gap: 8px; }
+  header nav a, header .signout, header .signout:hover { letter-spacing: .02em; }
 }

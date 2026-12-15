@@ -522,6 +522,7 @@ issue, `issue` and `run_date` are `null`, both lists are `[]`; still `200`.
     newsletter_rec: "K" | null
     rs: number | null, global_rank: number | null, ht: string | null, kuv: number | null, kbv: number | null
     stop: number | null              // the live 9-month stop if stored, else the Dispo stop, else null
+    price: number | null, dist_to_stop_pct: number | null   // as stored with the call (detail.live); null when missing
     verification: "confirmed" | "contradicted" | "unverified" | null
     reasons: { text: string, marker: string, pts: number }[]
   }[]

@@ -105,7 +105,8 @@ def _agent_item(call: dict, entry: dict | None, ranks: dict) -> dict:
         stop = live["stop"]
     item.update(call_key=call["key"], action=call["action"], confidence=call["confidence"],
                 held=bool(detail.get("in_portfolio")), newsletter_rec=detail.get("newsletter_rec") or None, **nums,
-                stop=stop, verification=detail.get("verification") or None,
+                stop=stop, price=live.get("price"), dist_to_stop_pct=live.get("dist_to_stop_pct"),
+                verification=detail.get("verification") or None,
                 reasons=[{"text": r.get("text", ""), "marker": r.get("marker", ""), "pts": r.get("pts", 0)}
                          for r in detail.get("reasons") or []])
     item["_name"], item["_lists"] = call["name"], raw_lists

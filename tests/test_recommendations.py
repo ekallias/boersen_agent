@@ -47,7 +47,7 @@ def call(key, name, action, conf, **detail):
 
 CALLS = [
     call("DE0000000001", "Alpha AG", "ADD", 80, isin="DE0000000001", in_portfolio=True, newsletter_rec="K",
-         verification="confirmed", live={"price": 45.0, "stop": 41.5},
+         verification="confirmed", live={"price": 45.0, "stop": 41.5, "dist_to_stop_pct": 8.4},
          reasons=[{"text": "newsletter Dispo-Liste: Kaufen (K)", "marker": "V", "pts": 40}]),
     call("DE0000000002", "Beta AG", "BUY", 70, isin="DE0000000002", newsletter_rec="K"),
     call("name:crit ag", "Crit AG", "BUY", 70, verification="unverified"),
@@ -150,7 +150,7 @@ class AgentListTests(Base):
             "key": "DE0000000001", "call_key": "DE0000000001", "name": "Alpha AG", "isin": "DE0000000001",
             "sector": "Chemie", "lists": [DISPO_LIST, LIST_EU], "action": "ADD", "confidence": 80, "held": True,
             "newsletter_rec": "K", "rs": 240.0, "global_rank": 7, "ht": "H", "kuv": 1.0, "kbv": 1.5, "stop": 41.5,
-            "verification": "confirmed",
+            "price": 45.0, "dist_to_stop_pct": 8.4, "verification": "confirmed",
             "reasons": [{"text": "newsletter Dispo-Liste: Kaufen (K)", "marker": "V", "pts": 40}]})
 
     def test_stop_is_the_live_stop_else_the_dispo_stop_else_null(self):
@@ -175,6 +175,7 @@ class AgentListTests(Base):
 
     def test_a_dispo_stock_without_rs_row_has_empty_numbers(self):
         beta = next(i for i in self.payload()["agent"] if i["name"] == "Beta AG")
+        self.assertEqual((beta["price"], beta["dist_to_stop_pct"]), (None, None))
         self.assertEqual((beta["key"], beta["rs"], beta["global_rank"], beta["ht"], beta["kuv"], beta["kbv"],
                           beta["sector"]), ("DE0000000002", None, None, None, None, None, None))
 

@@ -7,7 +7,8 @@ from tests.test_recommendations import LIST_EU, NEW_DATE, NEW_KEY, seed
 
 DOC = (Path(__file__).resolve().parents[1] / "docs" / "api-contract.md").read_text(encoding="utf-8")
 AGENT_KEYS = {"key", "call_key", "name", "isin", "sector", "lists", "action", "confidence", "held", "newsletter_rec",
-              "rs", "global_rank", "ht", "kuv", "kbv", "stop", "verification", "reasons"}
+              "rs", "global_rank", "ht", "kuv", "kbv", "stop", "price", "dist_to_stop_pct", "verification",
+              "reasons"}
 SCREEN_KEYS = {"key", "name", "isin", "sector", "lists", "basis", "held", "rs", "global_rank", "ht", "kuv", "kbv",
                "stop"}
 TOP_KEYS = {"issue", "run_date", "basis", "q", "list", "source", "list_options", "counts", "agent", "screen"}

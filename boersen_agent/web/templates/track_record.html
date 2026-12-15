@@ -31,7 +31,7 @@
     <tr><th scope="col">{{ _("Result") }}</th>{% for h in tr.horizons %}<th scope="col">{{ h.label }}</th>{% endfor %}</tr>
   </thead>
   <tbody>
-  {% for key, name in [("ai_right", _("AI right")), ("rules_right", _("Rules right")), ("both_right", _("Both right")), ("neither_right", _("Neither right")), ("rules_no_call", _("Rules had no scored call")), ("open", _("Open"))] %}
+  {% for key, name in [("ai_right", _("Only the AI right")), ("rules_right", _("Only the rules right")), ("both_right", _("Both right")), ("neither_right", _("Neither right")), ("rules_no_call", _("Rules had no scored call")), ("open", _("Open"))] %}
     <tr>
       <th scope="row">{{ name }}</th>
       {% for h in tr.horizons %}<td>{{ h.deviation[key] }}</td>{% endfor %}

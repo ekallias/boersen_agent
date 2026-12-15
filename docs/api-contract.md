@@ -705,6 +705,8 @@ stored `live` numbers are the same as before. The dashed rolling-stop line in ch
 }
 ```
 
+- The deviation buckets are exclusive: `ai_right` means only the AI was right (the rules had a scored call that was wrong),
+  `rules_right` only the rules, `both_right` and `neither_right` as named, and `rules_no_call` means the rules had no scored call.
 - `ai` uses the analyst's action on days with an AI analysis only; `rules` uses the rule action on those days and the
   stored action on rules-only days. `deviation` covers counted AI calls whose AI action differs from the rule action.
 - No schema change and no write. Additive to the JSON API.

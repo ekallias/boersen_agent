@@ -63,9 +63,10 @@ def _view(result: dict) -> dict:
     """The page's view of the counts: the horizons with their labels, in the order of the spec."""
     labels = {28: i18n._("4 weeks"), 84: i18n._("12 weeks")}
     horizons = [dict(result["horizons"][str(h)], label=labels[h]) for h in trackrecord.HORIZONS]
-    scored_at_4 = horizons[0]["ai"]["scored"] + horizons[0]["rules"]["scored"]
+    # #312: the "not enough history" sentence only when no call is scored at either horizon, by either figure.
+    empty = all(h[figure]["scored"] == 0 for h in horizons for figure in ("ai", "rules"))
     return {"horizons": horizons, "first_run": result["first_run"], "last_run": result["last_run"],
-            "empty": scored_at_4 == 0}
+            "empty": empty}
 
 
 @router.get("/track-record", response_class=HTMLResponse)

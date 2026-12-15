@@ -845,7 +845,8 @@ DE_TRACK_RECORD = {
     "Not enough history yet: the first result comes after 4 weeks.":
         "Noch nicht genug Verlauf: die erste Auswertung nach 4 Wochen.",
     "Where AI and rules differ": "Wo KI und Regeln abweichen", "Result": "Ergebnis",
-    "AI right": "KI richtig", "Rules right": "Regeln richtig", "Both right": "Beide richtig",
+    "Only the AI right": "Nur die KI richtig", "Only the rules right": "Nur die Regeln richtig",
+    "Open": "Offen", "Both right": "Beide richtig",
     "Neither right": "Keiner richtig", "Rules had no scored call": "Regeln ohne bewertete Empfehlung",
     "Runs from": "Läufe vom", "to": "bis",
     "Price return in quote currency, without dividends. Hold, watch and review calls are not scored.":

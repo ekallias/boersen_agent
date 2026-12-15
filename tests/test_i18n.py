@@ -88,6 +88,14 @@ class GermanTests(unittest.TestCase):
         finally:
             i18n.set_lang("en")
 
+    def test_the_daily_email_strings_are_german(self):  # #198
+        i18n.set_lang("de")
+        try:
+            self.assertEqual(i18n._("To do today"), "Heute zu tun")
+            self.assertEqual(i18n._("Open in browser"), "Im Web öffnen")
+        finally:
+            i18n.set_lang("en")
+
     def test_english_is_untouched(self):
         self.assertEqual(i18n.reason(SAMPLES[0]), SAMPLES[0])
         self.assertEqual(i18n._("Daily brief"), "Daily brief")

@@ -1468,6 +1468,23 @@ class DailyBriefHtmlOnlyTests(AgentFixture):
         data = json.loads(out.getvalue())
         self.assertTrue(data["daily_brief"].endswith("2026-11-05_daily-brief.html"), data["daily_brief"])
 
+    def test_the_email_has_the_web_button_when_public_url_is_set(self):  # #198
+        self.cfg.email_enabled, self.cfg.web_public_url = True, "https://b.example.com"
+        sent = []
+        with mock.patch.object(agent_mod.mailer, "send_html", side_effect=lambda cfg, html, title: sent.append((html, title))), \
+             mock.patch.object(agent_mod.mailer, "send_report"):
+            self.run_agent(FakeAI())
+        self.assertEqual(len(sent), 1)
+        self.assertIn('<a href="https://b.example.com/daily/2026-11-05"', sent[0][0])
+
+    def test_the_email_has_no_web_button_without_public_url(self):  # #198
+        self.cfg.email_enabled = True
+        sent = []
+        with mock.patch.object(agent_mod.mailer, "send_html", side_effect=lambda cfg, html, title: sent.append((html, title))), \
+             mock.patch.object(agent_mod.mailer, "send_report"):
+            self.run_agent(FakeAI())
+        self.assertNotIn("<a href", sent[0][0])
+
     def _check_email_body_only(self, fmt):
         # One fixture per format: a second run in the same store has no new issue, so no newsletter e-mail.
         self.cfg.email_enabled, self.cfg.email_daily_format = True, fmt
@@ -1476,7 +1493,7 @@ class DailyBriefHtmlOnlyTests(AgentFixture):
              mock.patch.object(agent_mod.mailer, "send_report") as send_report:
             self.run_agent(FakeAI())
         email = self.reports() / "2026-11-05_daily-brief-email.html"
-        self.assertEqual(sent, [(email.read_text(encoding="utf-8"), "Börsen-Agent Tagesbrief 2026-11-05")])
+        self.assertEqual(sent, [(email.read_text(encoding="utf-8"), "Daily brief 2026-11-05: 1 add")])
         self.assertEqual(send_report.call_count, 1)  # the newsletter e-mail still goes out, once
         self.assertTrue(send_report.call_args.args[1].name.endswith("_newsletter-report.pdf"))  # weekly only
         self.assertFalse((self.reports() / "2026-11-05_daily-brief.pdf").exists())

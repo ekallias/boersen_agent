@@ -11,7 +11,9 @@ from . import badges, brief
 from .brief import (
     BODY, GREEN, INK, MUTED, NAVY, PAPER, RECOVERY_BG, RECOVERY_FG, RED, RULE, TRACK, esc, fmt_minus,
 )
-from .i18n import action
+from . import i18n
+from .i18n import _, action
+from .report import ACTION_ORDER
 
 AMBER = brief.AMBER
 MAX_W = 600
@@ -87,6 +89,57 @@ def _bar_with_tick(share, target, fill: str) -> str:
                          f'{band}</td>')
     return (f'<table role="presentation" class="bar" width="100%" cellpadding="0" cellspacing="0" border="0" '
             f'style="height:16px"><tr>{"".join(cells)}</tr></table>')
+
+
+TODO_CODES = ("SELL", "REDUCE", "REVIEW", "BUY", "ADD")  # HOLD and WATCH are not counted as "to do" (#198)
+BUTTON_BG = NAVY
+
+
+def _todo_counts(d: dict) -> str:
+    """"1 sell, 2 review": the counted actions the e-mail shows, in report order; "" when there are none."""
+    counts = {}
+    for a in d.get("actions", []):
+        if a["action"] in TODO_CODES:
+            counts[a["action"]] = counts.get(a["action"], 0) + 1
+    return ", ".join(f"{counts[c]} {action(c).lower()}" for c in sorted(counts, key=ACTION_ORDER.get))
+
+
+def subject(d: dict, day: str) -> str:
+    """The e-mail subject (#198): "Tagesbrief 11.12.: 1 verkaufen, 2 prüfen" or "Daily brief 2026-12-11: 1 sell"."""
+    counts = _todo_counts(d) or _("Nothing needs action today")
+    if i18n.is_de():
+        year, month, date = day.split("-")[:3]
+        return f"Tagesbrief {date}.{month}.: {counts}"
+    return f"Daily brief {day}: {counts}"
+
+
+def todo_line(d: dict) -> str:
+    """The "Heute zu tun" line: the label and the counts, or the nothing sentence."""
+    counts = _todo_counts(d)
+    return f"{_('To do today')}: {counts}" if counts else _("Nothing needs action today")
+
+
+def _preheader(d: dict) -> str:
+    """The hidden first line of the body that inbox lists show after the subject: the headline, else the todo line."""
+    text = str(d.get("headline") or "").strip() or todo_line(d)
+    return (f'<div style="display: none; max-height: 0; overflow: hidden; mso-hide: all; font-size: 1px; '
+            f'line-height: 1px; color: {PAPER}; opacity: 0">{esc(text)}</div>')
+
+
+def _todo_box(d: dict, web_url: str | None, run_date: str | None) -> str:
+    """One line under the title block, and the "open in browser" button when the web view has an address."""
+    button = ""
+    if web_url and web_url.strip() and run_date:
+        href = f"{web_url.strip().rstrip('/')}/daily/{run_date}"
+        button = (f'<table role="presentation" class="web-button" cellpadding="0" cellspacing="0" border="0" '
+                  f'style="margin-top: 10px"><tr>'
+                  f'<td align="center" bgcolor="{BUTTON_BG}" style="background: {BUTTON_BG}; border-radius: 4px">'
+                  f'<a href="{esc(href)}" style="display: inline-block; padding: 15px 22px; font-family: {SANS}; '
+                  f'font-size: 15px; line-height: 16px; font-weight: 700; color: #FFFFFF; text-decoration: none">'
+                  f'{esc(_("Open in browser"))}</a></td></tr></table>')
+    return (f'<tr><td class="pad" style="padding: 12px 20px 0">'
+            f'<div class="todo" style="padding: 10px 14px; background: {BAND}; font-size: 15px; font-weight: 700; '
+            f'color: {INK}">{esc(todo_line(d))}</div>{button}</td></tr>\n')
 
 
 def _h2(text: str, rule: bool = True) -> str:
@@ -202,8 +255,12 @@ body {{ margin: 0; padding: 0; background: {PAPER}; }}
 </style>"""
 
 
-def render_email(d: dict) -> str:
-    """The brief as an HTML e-mail document (inline styles plus a small responsive block)."""
+def render_email(d: dict, web_url: str | None = None, run_date: str | None = None) -> str:
+    """The brief as an HTML e-mail document (inline styles plus a small responsive block).
+
+    web_url: the web view's address ([web] public_url); with it the e-mail has an "Open in browser" button to
+    <web_url>/daily/<run_date>. run_date defaults to the data's own run date."""
+    run_date = run_date or d.get("run_date")
     m, labels = d["meta"], d["labels"]
     share = f"{100 / max(len(d['kpis']), 1):.2f}%"
     kpis = "".join(_kpi(k, share) for k in d["kpis"])
@@ -224,6 +281,7 @@ def render_email(d: dict) -> str:
 <title>{esc(m["eyebrow"])} · {esc(m["date"])}</title>{_STYLE}
 </head>
 <body style="margin: 0; padding: 0; background: {PAPER}">
+{_preheader(d)}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background: {PAPER}">
 <tr><td align="center" style="padding: 12px 8px">
 <table role="presentation" class="wrap" width="{MAX_W}" cellpadding="0" cellspacing="0" border="0"
@@ -238,7 +296,7 @@ def render_email(d: dict) -> str:
 </div>
 </td></tr>
 
-<tr><td class="pad" style="padding: 12px 20px 0">
+{_todo_box(d, web_url, run_date)}<tr><td class="pad" style="padding: 12px 20px 0">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{market}</table>
 </td></tr>
 

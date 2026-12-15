@@ -42,6 +42,38 @@ class ConfigKeyTests(unittest.TestCase):
         self.assertEqual(c.email_daily_format, "html")
 
 
+class WebPublicUrlTests(unittest.TestCase):
+    """#198: [web] public_url is optional; it is the address of the e-mail's "Open in browser" button."""
+
+    def test_not_set_is_none(self):
+        self.assertIsNone(_load_text(MINIMAL).web_public_url)
+        self.assertIsNone(_load_text(MINIMAL + "[web]\n").web_public_url)
+        self.assertIsNone(_load_text(MINIMAL + '[web]\npublic_url = ""\n').web_public_url)
+
+    def test_it_loads_and_loses_its_trailing_slash(self):
+        self.assertEqual(_load_text(MINIMAL + '[web]\npublic_url = "https://b.example.com/"\n').web_public_url,
+                         "https://b.example.com")
+        self.assertEqual(_load_text(MINIMAL + '[web]\npublic_url = "http://192.168.1.5:8080/app//"\n').web_public_url,
+                         "http://192.168.1.5:8080/app")
+
+    def test_another_scheme_or_a_bare_host_fails_and_names_the_key(self):
+        for value in ("ftp://x", "boersen.example.com", "https://", "//x"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, r"web\.public_url"):
+                _load_text(MINIMAL + f'[web]\npublic_url = "{value}"\n')
+        with self.assertRaisesRegex(ValueError, r"web\.public_url"):
+            _load_text(MINIMAL + "[web]\npublic_url = 5\n")
+
+    def test_an_unknown_web_key_fails(self):
+        with self.assertRaisesRegex(ValueError, r"unknown keys in \[web\].*puplic_url"):
+            _load_text(MINIMAL + '[web]\npuplic_url = "https://b.example.com"\n')
+
+    def test_the_example_shows_it_commented_out(self):
+        path = Path(__file__).resolve().parent.parent / "config.example.toml"
+        text = path.read_text(encoding="utf-8")
+        self.assertIn('# public_url = "https://', text)
+        self.assertIsNone(config.load(str(path)).web_public_url)
+
+
 class DailyFormatKeyTests(unittest.TestCase):
     """#264: the daily brief is always HTML. The key stays accepted so old files load; it has no effect."""
 

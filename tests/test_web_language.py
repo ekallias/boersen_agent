@@ -20,8 +20,8 @@ from tests.test_web_settings import valid_form
 
 DAILY_PATH = f"/daily/{ws.DAILY_DATE}"
 PAGES = ["/", DAILY_PATH, f"/issues/{ws.ISSUE_KEY}", "/positions", "/recommendations", "/stocks", "/archive", "/settings"]
-NAV_EN = ["Overview", "Positions", "Recommendations", "Stocks", "Archive", "Settings"]
-NAV_DE = ["Übersicht", "Positionen", "Empfehlungen", "Aktien", "Archiv", "Einstellungen"]
+NAV_EN = ["Overview", "Positions", "Recommendations", "Stocks", "Trades", "Archive", "Settings"]
+NAV_DE = ["Übersicht", "Positionen", "Empfehlungen", "Aktien", "Transaktionen", "Archiv", "Einstellungen"]
 ENGLISH_NOTE = "The web view stays in English."
 
 

@@ -186,7 +186,7 @@ input:focus, select:focus, .input:focus { border-color: var(--link); }
 .notice.stale { border-left-color: var(--amber); color: var(--amber-ink); }
 .notice.error { border-left-color: var(--red); color: var(--red); }
 .notice.ok { border-left-color: var(--green); color: var(--green); }
-.notice.rules-only { border-left-color: var(--rule); color: var(--body); }
+.notice.rules-only { border-left-color: var(--link); color: var(--body); }
 
 /* Price-data flag (issue 155): an amber warning icon beside a stock whose price history is unreliable. The icon is a
    details block (a tap shows the reason without JavaScript); the static form is for a row that is itself a link.
@@ -571,12 +571,12 @@ table.stocks td.c-isin { white-space: nowrap; }
 @media (min-width: 641px) and (max-width: 1000px) {
   header { gap: 12px; padding-left: 16px; padding-right: 16px; }
   header strong { margin-right: 0; white-space: nowrap; }
-  header nav { gap: 12px; flex-wrap: nowrap; }
-  header nav a { letter-spacing: .05em; }
+  header nav { gap: 10px; flex-wrap: nowrap; overflow-x: auto; }
+  header nav a { letter-spacing: 0; }
   header .signout, header .signout:hover { white-space: nowrap; letter-spacing: .05em; }
 }
 @media (min-width: 641px) and (max-width: 720px) {
   header { gap: 8px; padding-left: 12px; padding-right: 12px; }
   header nav { gap: 8px; }
-  header nav a, header .signout, header .signout:hover { letter-spacing: .02em; }
+  header nav a, header .signout, header .signout:hover { letter-spacing: 0; }
 }

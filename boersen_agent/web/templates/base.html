@@ -21,6 +21,7 @@
     <a href="/positions"{% if path == "/positions" %} aria-current="page"{% endif %}>{{ _("Positions") }}</a>
     <a href="/recommendations"{% if path == "/recommendations" %} aria-current="page"{% endif %}>{{ _("Recommendations") }}</a>
     <a href="/stocks"{% if path == "/stocks" or path.startswith("/stocks/") %} aria-current="page"{% endif %}>{{ _("Stocks") }}</a>
+    <a href="/trades"{% if path == "/trades" or path.startswith("/trades/") %} aria-current="page"{% endif %}>{{ _("Trades") }}</a>
     <a href="/archive"{% if path == "/archive" %} aria-current="page"{% endif %}>{{ _("Archive") }}</a>
     <a href="/settings"{% if path == "/settings" %} aria-current="page"{% endif %}>{{ _("Settings") }}</a>
   </nav>

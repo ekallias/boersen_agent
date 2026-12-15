@@ -568,7 +568,7 @@ table.stocks td.c-isin { white-space: nowrap; }
 /* Header at tablet width (issue 284): the sixth navigation link must not make the one-row header taller, so from
    641 px to 1000 px the gaps and letter spacing are tighter and nothing wraps. Phone width keeps its own two-row
    header above. */
-@media (min-width: 641px) and (max-width: 1000px) {
+@media (min-width: 641px) and (max-width: 1100px) {
   header { gap: 12px; padding-left: 16px; padding-right: 16px; }
   header strong { margin-right: 0; white-space: nowrap; }
   header nav { gap: 10px; flex-wrap: nowrap; overflow-x: auto; }

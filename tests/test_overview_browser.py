@@ -189,9 +189,9 @@ class RulesOnlyNoticeBrowserTests(BrowserTestCase):
         self.assertEqual(notice.first.evaluate("e => getComputedStyle(e).color"),
                          page.evaluate(BORDER_PROBE_JS % "var(--body)"))
         stale = page.locator(".notice.stale")
-        if stale.count():  # the seeded data is older than today, so the stale notice normally shows
-            self.assertEqual(stale.first.evaluate("e => getComputedStyle(e).borderLeftColor"),
-                             page.evaluate(BORDER_PROBE_JS % "var(--amber)"))
+        self.assertEqual(stale.count(), 1, "the seeded run is older than today, so the stale notice must show")
+        self.assertEqual(stale.first.evaluate("e => getComputedStyle(e).borderLeftColor"),
+                         page.evaluate(BORDER_PROBE_JS % "var(--amber)"))
         self.assertEqual(seen["errors"], [])
         page.close()
 

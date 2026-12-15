@@ -10,7 +10,7 @@ from unittest import mock
 from weasyprint import HTML
 from weasyprint.formatting_structure import boxes
 
-from boersen_agent import brief, i18n
+from boersen_agent import brief, changes_text, i18n
 from tests.test_agent import AgentFixture, FakeAI
 
 EPS = 1.0  # px of rounding in the layout
@@ -181,6 +181,22 @@ class BriefPages(AgentFixture):
                 doc = self.render(self.busy("en", [TWO["en"]] * 4, **kw))
                 self.assertEqual(len(doc.pages), 1)
                 self.assert_no_overlap(doc)
+
+    def test_a_full_changes_line_keeps_the_busy_brief_on_one_page(self):  # #204, criterion 12
+        items = [{"kind": "sell_new", "key": "A", "name": "Testwerk Langname Aktiengesellschaft", "from": "HOLD",
+                  "to": "SELL"},
+                 {"kind": "action", "key": "B", "name": "Beispiel Holding International", "from": "REVIEW",
+                  "to": "REDUCE"},
+                 {"kind": "confidence", "key": "C", "name": "Dritter Wert", "confidence_from": 50, "confidence_to": 61}]
+        items += [dict(items[0], key=f"X{i}", name=f"Weiterer Wert {i}") for i in range(5)]
+        short = [{"kind": "sell_new", "key": "A", "name": "Alpha", "from": "HOLD", "to": "SELL"}]
+        for lang in ("en", "de"):
+            for count, chosen in (("one", short), ("three", items[:3]), ("eight", items)):
+                with self.subTest(lang=lang, items=count):
+                    d = self.busy(lang, [TWO[lang]] * 4)  # the worst case: MAX_DAILY_ACTIONS rows
+                    d["changes"] = chosen
+                    self.assertIn(changes_text.brief_line(chosen), brief.render(d))
+                    self.fits_one_page(d, f"changes-{lang}-{count}.pdf")
 
     # --- criteria 4 and 6 -----------------------------------------------------------------------------------------
     def test_very_long_rationales_continue_on_a_second_page_and_nothing_is_cut(self):

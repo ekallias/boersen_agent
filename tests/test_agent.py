@@ -281,6 +281,46 @@ class AgentEndToEnd(AgentFixture):
         self.assertNotIn("Distance to the 9-month stop", markdown)
         self.assertIn("## Market context", markdown)
 
+    def test_the_second_day_brief_has_the_since_the_last_brief_line_and_the_first_has_none(self):  # #204, 7 and 13
+        with mock.patch.dict("os.environ", {}, clear=True):
+            self.run_agent(ai=None, day=4)               # rules only: the AI is off
+        first = (self.cfg.reports_dir / "2026-11-04_daily-brief.html").read_text(encoding="utf-8")
+        self.assertNotIn("Since the last brief", first)
+        self.run_agent(FakeAI(), day=5)                  # the AI call differs from the rules value of the same security
+        second = (self.cfg.reports_dir / "2026-11-05_daily-brief.html").read_text(encoding="utf-8")
+        self.assertIn("Since the last brief: Beispiel Corp: SELL → HOLD", second)
+        self.assertEqual(second.count("Since the last brief"), 1)
+        # the Overview computes the same items from the stored runs
+        from boersen_agent.web import api
+        from boersen_agent.web.store_ro import ReadOnlyStore
+        ro = ReadOnlyStore.open(self.cfg.db_path)
+        self.addCleanup(ro.close)
+        since, items = api.changes_since_last_brief(ro, "2026-11-05")
+        self.assertEqual(since, "2026-11-04")
+        self.assertIn({"kind": "sell_cleared", "key": items[0]["key"], "name": "Beispiel Corp", "from": "SELL",
+                       "to": "HOLD"}, items)
+        self.assertEqual(items[0]["kind"], "sell_cleared")
+
+    def test_the_brief_cuts_the_changes_at_the_overview_size_before_counting_more(self):  # #204, review N1
+        many = [{"kind": "sell_new", "key": f"K{i}", "name": f"Wert {i:02d}", "from": "HOLD", "to": "SELL"}
+                for i in range(12)]
+        with mock.patch.dict("os.environ", {}, clear=True):
+            self.run_agent(ai=None, day=4)
+        with mock.patch("boersen_agent.brief.changes.compute", return_value=many):
+            self.run_agent(FakeAI(), day=5)
+        second = (self.cfg.reports_dir / "2026-11-05_daily-brief.html").read_text(encoding="utf-8")
+        self.assertIn("; + 5 more", second)          # eight at most, three shown, five more (not nine)
+
+    def test_the_since_the_last_brief_line_changes_no_table(self):  # #204, criterion 13
+        import re
+        from boersen_agent import store as store_mod
+        with mock.patch.dict("os.environ", {}, clear=True):
+            self.run_agent(ai=None, day=4)
+        self.run_agent(FakeAI(), day=5)
+        declared = set(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", store_mod.SCHEMA))
+        found = {r[0] for r in self.store.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertEqual(found - {"sqlite_sequence"}, declared)
+
     def test_second_run_same_day_does_not_reingest(self):
         self.run_agent(FakeAI())
         paths = self.run_agent(FakeAI(), hour=19)

@@ -7,7 +7,7 @@ included; the numbers and the stop-distance bars are.
 """
 from __future__ import annotations
 
-from . import badges, brief
+from . import badges, brief, changes_text
 from .brief import (
     BODY, GREEN, INK, MUTED, NAVY, PAPER, RECOVERY_BG, RECOVERY_FG, RED, RULE, TRACK, esc, fmt_minus,
 )
@@ -137,9 +137,12 @@ def _todo_box(d: dict, web_url: str | None, run_date: str | None) -> str:
                   f'<a href="{esc(href)}" style="display: inline-block; padding: 15px 22px; font-family: {SANS}; '
                   f'font-size: 15px; line-height: 16px; font-weight: 700; color: #FFFFFF; text-decoration: none">'
                   f'{esc(_("Open in browser"))}</a></td></tr></table>')
+    since = changes_text.brief_line(d.get("changes") or [])
+    since_html = (f'<div class="changes" style="margin-top: 8px; font-size: 13px; color: {BODY}">{esc(since)}</div>'
+                  if since else "")
     return (f'<tr><td class="pad" style="padding: 12px 20px 0">'
             f'<div class="todo" style="padding: 10px 14px; background: {BAND}; font-size: 15px; font-weight: 700; '
-            f'color: {INK}">{esc(todo_line(d))}</div>{button}</td></tr>\n')
+            f'color: {INK}">{esc(todo_line(d))}</div>{since_html}{button}</td></tr>\n')
 
 
 def _h2(text: str, rule: bool = True) -> str:

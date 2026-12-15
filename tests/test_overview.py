@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from boersen_agent import i18n, marketdata
 from boersen_agent.web import formats as f
 from boersen_agent.web import pages
+from tests import changes_support as cs
 from tests import overview_support
 from tests import web_support as ws
 from tests.overview_support import (CALLS, DAY1, DAY2, DAY3, live, regime_row)
@@ -540,3 +541,111 @@ class HistoryChartScaleTests(unittest.TestCase):
         self.assertIn(f'x="{pages._CHART_L}" y="{pages._CHART_H - 8}" text-anchor="start">1 Jan 2026</text>', svg)
         self.assertIn(f'x="{pages._CHART_W - pages._CHART_R}" y="{pages._CHART_H - 8}" text-anchor="end">'
                       "7 Jan 2026</text>", svg)
+
+
+class OverviewChangesTests(OverviewDataCase):
+    """"Since the last brief" (#204): the payload keys, the block on the page, and no block without a reference run."""
+
+    def page(self):
+        client = TestClient(ws.make_app(self.root))
+        client.post("/api/login", json={"password": ws.PASSWORD})
+        r = client.get("/")
+        self.assertEqual(r.status_code, 200)
+        return r.text
+
+    def test_the_payload_has_one_item_per_change_in_the_agreed_order(self):  # criteria 1, 2, 3, 4, 5, 6, 8
+        cs.seed_changes(self.root)
+        body = self.api()
+        self.assertEqual(body["changes_since"], cs.DAY1)
+        got = [(i["kind"], i["key"]) for i in body["changes"]]
+        self.assertEqual(got, [("sell_new", "A"), ("sell_cleared", "B"), ("action", "C"), ("confidence", "D"),
+                               ("safety", "r1"), ("value", "C"), ("value", "A"), ("value", "B")])
+        sell = body["changes"][0]
+        self.assertEqual(sell, {"kind": "sell_new", "key": "A", "name": "Alpha", "from": "HOLD", "to": "SELL"})
+        self.assertEqual(body["changes"][4], {"kind": "safety", "key": "r1", "name": "Gesamtsystem", "from": 1,
+                                              "to": -1})
+        self.assertEqual([i["delta_eur"] for i in body["changes"][5:]], [200.0, 100.0, -100.0])  # a tie in size: by name
+        # Epsilon moved 9 points, Neu is new, Gone is gone, Kandidat is not held, r3 was unknown: no items
+        self.assertFalse({"E", "N", "G", "K", "r3"} & {i["key"] for i in body["changes"]})
+
+    def test_the_shown_action_is_the_ai_call_when_the_run_has_one(self):  # criterion 2
+        cs.seed_changes(self.root, run1=[("A", "Alpha", "HOLD", 60)], run2=[("A", "Alpha", "HOLD", 60)],
+                        ai1=None, ai2={"A": ("REDUCE", 77)})
+        item = self.api()["changes"][0]
+        self.assertEqual((item["kind"], item["from"], item["to"]), ("action", "HOLD", "REDUCE"))
+        # and the reverse: the earlier run had the AI call, the later one has only the rules value
+        for p in (self.root / "data").glob("agent.db*"):
+            p.unlink()
+        cs.seed_changes(self.root, run1=[("A", "Alpha", "HOLD", 60)], run2=[("A", "Alpha", "SELL", 60)],
+                        ai1={"A": ("SELL", 60)}, ai2=None)
+        got = [i for i in self.api()["changes"] if i["kind"] in ("sell_new", "sell_cleared", "action", "confidence")]
+        self.assertEqual(got, [])  # SELL (AI) then SELL (rules): the pages show no change
+
+    def test_existing_keys_keep_their_values(self):  # criterion 11
+        cs.seed_changes(self.root)
+        body = self.api()
+        self.assertEqual(body["latest_run"]["run_date"], cs.DAY2)
+        self.assertEqual(body["total_eur"], 3040.0)
+        self.assertEqual(body["change"], {"since": cs.DAY1, "amount_eur": 240.0, "pct": 8.57})
+        self.assertEqual(body["needs_action"]["count"], 3)  # Alpha SELL, Gamma REDUCE, Neu SELL
+
+    def test_without_an_earlier_run_there_are_no_changes_and_no_block(self):  # criterion 7
+        cs.save_run(self.root, cs.DAY2, cs.RUN2, regime=cs.REGIME2)
+        body = self.api()
+        self.assertEqual((body["changes"], body["changes_since"]), ([], None))
+        self.assertNotIn("Since the last brief", self.page())
+
+    def test_an_earlier_run_without_suggestions_gives_no_changes(self):  # criterion 7
+        cs.save_run(self.root, cs.DAY1, [], ai={"A": ("SELL", 60)})  # an analysis only
+        cs.save_run(self.root, "2026-10-30", cs.RUN1)  # older, with suggestions: not used
+        cs.save_run(self.root, cs.DAY2, cs.RUN2)
+        body = self.api()
+        self.assertEqual((body["changes"], body["changes_since"]), ([], None))
+        self.assertNotIn("Since the last brief", self.page())
+
+    def test_an_empty_database_has_empty_keys(self):
+        body = self.api()
+        self.assertEqual((body["changes"], body["changes_since"]), ([], None))
+
+    def test_runs_without_a_difference_have_a_date_but_no_block(self):
+        cs.save_run(self.root, cs.DAY1, cs.RUN2)
+        cs.save_run(self.root, cs.DAY2, cs.RUN2)
+        body = self.api()
+        self.assertEqual((body["changes"], body["changes_since"]), ([], cs.DAY1))
+        self.assertNotIn("Since the last brief", self.page())
+
+    def test_the_block_sits_above_the_attention_list_with_links(self):  # criteria 1, 9
+        cs.seed_changes(self.root)
+        html = self.page()
+        self.assertIn(">Since the last brief</h2>", html)
+        self.assertLess(html.index("Since the last brief"), html.index(">Needs attention</h2>"))
+        block = html[html.index('class="changes"'):html.index(">Needs attention</h2>")]
+        self.assertEqual(block.count('<li class="change'), 8)
+        self.assertIn('<a href="/securities/A">Alpha</a>: HOLD → SELL', block)
+        self.assertIn('<a href="/securities/B">Beta</a>: SELL → HOLD', block)
+        self.assertIn("Confidence 50 → 61", block)
+        self.assertIn('<span class="change-name">Gesamtsystem</span>: Positive → Negative', block)
+        self.assertIn('<a href="/securities/C">Gamma</a>: +200 EUR', block)
+        self.assertIn('<a href="/securities/B">Beta</a>: −100 EUR', block)  # the true minus of the page formats
+
+    def test_the_page_shows_at_most_eight_lines(self):  # criterion 8
+        held1 = [(f"K{i}", f"Name {i:02d}", "HOLD", 50) for i in range(12)]
+        held2 = [(f"K{i}", f"Name {i:02d}", "SELL", 50) for i in range(12)]
+        cs.save_run(self.root, cs.DAY1, held1)
+        cs.save_run(self.root, cs.DAY2, held2)
+        body = self.api()
+        self.assertEqual(len(body["changes"]), 8)
+        self.assertEqual(self.page().count('<li class="change change-'), 8)
+
+    def test_a_snapshot_with_an_unknown_total_gives_no_value_items(self):  # criterion 5
+        cs.seed_changes(self.root)
+        cs.save_snapshot(self.root, cs.DAY2, None, cs.POS2)
+        self.assertEqual([i for i in self.api()["changes"] if i["kind"] == "value"], [])
+
+    def test_the_page_makes_no_change_to_the_database(self):  # criterion 13
+        cs.seed_changes(self.root)
+        db = self.root / "data" / "agent.db"
+        before = db.read_bytes()
+        self.page()
+        self.api()
+        self.assertEqual(db.read_bytes(), before)

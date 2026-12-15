@@ -197,6 +197,13 @@ class ReadOnlyStore:
             return []
         return self._rows("SELECT isin, name FROM symbols WHERE name IS NOT NULL ORDER BY isin")
 
+    def previous_daily_run(self, before: str) -> str | None:
+        """The latest daily run date before `before`: a date with suggestions or an analysis (#204)."""
+        r = self._one("SELECT MAX(d) AS d FROM (SELECT run_date AS d FROM suggestions WHERE scope='daily' "
+                      "AND run_date < ? UNION SELECT run_date FROM analyses WHERE scope='daily' AND run_date < ?)",
+                      (before, before))
+        return r["d"] if r else None
+
     def suggestion_refs(self) -> list[dict]:
         """Every stored call (any run) with its key, name and ISIN, for linking a stock page to /securities."""
         out = []

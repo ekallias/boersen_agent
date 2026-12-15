@@ -6,7 +6,7 @@ overview-390.png); without it the screenshot test is skipped.
 import os
 from pathlib import Path
 
-from tests import overview_support, rules_only_support
+from tests import changes_support, overview_support, rules_only_support
 from tests.test_browser import DESKTOP_HEIGHT, DESKTOP_WIDTH, PHONE_HEIGHT, PHONE_WIDTH, BrowserTestCase
 
 RED = "rgb(179, 38, 30)"       # --red
@@ -310,3 +310,31 @@ class OverviewValueHistoryBrowserTests(BrowserTestCase):
         sizes = page.evaluate("Array.from(document.querySelectorAll('.history .tick')).map(t => getComputedStyle(t).fontSize)")
         self.assertTrue(sizes and all(size == "11px" for size in sizes), sizes)
 
+
+
+class OverviewChangesBrowserTests(BrowserTestCase):
+    """#204: the "Since the last brief" block sits above the attention list and does not widen the phone page."""
+
+    @classmethod
+    def seed(cls, root):
+        changes_support.seed_changes(root)
+
+    def test_the_block_is_above_the_attention_list_and_fits_390_px(self):
+        for width, height in [(DESKTOP_WIDTH, DESKTOP_HEIGHT), (PHONE_WIDTH, PHONE_HEIGHT)]:
+            with self.subTest(width=width):
+                context, seen = self.open_context(width, height)
+                page = context.new_page()
+                self.watch(page, seen)
+                self.sign_in(page)
+                page.goto(self.server.url + "/")
+                page.wait_for_load_state("networkidle")
+                block = page.locator("section.changes")
+                self.assertEqual(block.count(), 1)
+                self.assertGreaterEqual(block.locator("li").count(), 3)
+                self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+                box = block.bounding_box()
+                self.assertGreaterEqual(box["x"] + box["width"], 1)
+                self.assertLessEqual(box["x"] + box["width"], width)
+                self.assertLess(box["y"], page.locator("ul.attention").bounding_box()["y"])
+                self.assertEqual(seen["errors"], [])
+                self.assertEqual(seen["external"], [])

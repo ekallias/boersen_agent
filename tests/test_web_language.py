@@ -290,6 +290,31 @@ def add_holdings_and_runs(root, ai_run: str = AI_RUN, rules_run: str = RULES_RUN
     store.close()
 
 
+class SinceTheLastBriefGermanTests(LanguageWebBase):
+    """The "since the last brief" block in German (#204): own two runs, no other data."""
+
+    def setUp(self):
+        super().setUp()
+        from tests import changes_support as cs
+        cs.seed_changes(self.root, days=("2026-11-06", "2026-11-07"))  # after the base seed's run
+        self.set_language("de")
+
+    def german(self, path: str) -> str:
+        r = self.client.get(path)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('<html lang="de"', r.text)
+        return visible_text(r.text)
+
+    def test_since_the_last_brief_block_german(self):  # #204, criterion 9
+        text = self.german("/")
+        block = re.sub(r"\s+:", ":", re.sub(r"\s+", " ", text[text.index("Seit dem letzten Brief"):text.index("Beachten")]))
+        for want in ("Alpha: HALTEN → VERKAUFEN", "Beta: VERKAUFEN → HALTEN", "Konfidenz 50 → 61",
+                     "Gesamtsystem: Positiv → Negativ", "Gamma: +200 EUR"):
+            self.assertIn(want, block)
+        for word in LEFT_OVER_WORDS + ["Since", "Confidence", "Positive", "Negative", "SELL", "HOLD", "REDUCE"]:
+            self.assertIsNone(re.search(r"(?<![\w-])" + re.escape(word), block), word)
+
+
 class GermanWholePagesTests(LanguageWebBase):
     """Every page in German with generated data: no English leftovers, and the German wording where it belongs."""
 

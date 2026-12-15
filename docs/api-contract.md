@@ -293,10 +293,24 @@ checked and shown for review, and only the review's Save writes, once.
     change: { from: date, to: date, amount_eur: number, pct: number | null } | null
                                        // first to last known total; null with fewer than two known totals
   } | null                             // null without snapshots
+
+  // Added for "Since the last brief" (#204); existing keys above are unchanged.
+  changes: Change[]                 // what changed against the earlier daily run, held securities only; [] when nothing did
+  changes_since: date | null        // the earlier daily run it was compared with; null without one (or without suggestions in it)
 }
+Change = { kind: "sell_new" | "sell_cleared" | "action" | "confidence" | "safety" | "value",
+           key: string, name: string,
+           from?: string | number, to?: string | number,   // sell_new, sell_cleared, action: actions; safety: states 1, 0, -1
+           confidence_from?: number, confidence_to?: number,   // confidence: the same action, 10 points or more
+           delta_eur?: number }                                // value: change in EUR between the two latest snapshots
 ```
+`changes` is ordered sell_new, sell_cleared, action, confidence, safety, value (by name inside a kind; value by
+absolute change) and holds at most 8 items (the Overview page's lines). The action and confidence are the shown
+ones (the AI call of that run, else the rules value, see below). A security that is new or gone between the two
+runs is not a change; a regime row with an unknown state on either side is not a flip; at most three value items,
+only for positions with a known EUR value in both snapshots. Nothing is stored: the items are computed on request.
 Empty database: all objects `null`, all arrays `[]`; still `200`. `incomplete` is `false`, `needs_action`
-has `count` 0 and four zero counts, `regime_summary` has zeros, and `value_history_summary` is `null`.
+has `count` 0 and four zero counts, `regime_summary` has zeros, `value_history_summary` is `null`, `changes` is `[]` and `changes_since` is `null`.
 
 ### `GET /api/runs?scope=daily|issue&limit=`
 Newest first. Without `scope`, both. The order is by `run_date`, then by time; `limit` cuts the list after sorting (#101).

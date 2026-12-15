@@ -78,6 +78,17 @@
 </section>
 {% endif %}
 
+{% if o.changes_view %}
+<section class="changes" aria-labelledby="changes-title">
+  <h2 id="changes-title">{{ _("Since the last brief") }}</h2>
+  <ul>
+    {% for c in o.changes_view %}
+    <li class="change change-{{ c.kind }}">{% if c.key %}<a href="/securities/{{ c.key }}">{{ c.name }}</a>{% else %}<span class="change-name">{{ c.name }}</span>{% endif %}: {{ c.rest }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 <h2>{{ _("Needs attention") }}</h2>
 {% if o.attention %}
 <ul class="attention">

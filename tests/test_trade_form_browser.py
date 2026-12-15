@@ -69,7 +69,7 @@ class TradeFormEchoTests(TradeFormBrowserBase):
     def test_every_value_shows_its_reading_under_its_own_field_only(self):
         for field in FIELDS:
             page, seen = self.open_form()
-            self.wait_echo(page, "fee", "✓ read as 0")   # the prefilled fee is read on load
+            self.assertEqual(self.echo(page, "fee"), "")   # #311: the prefilled fee stays quiet on load
             others = [f for f in FIELDS if f != field]
             before = {f: self.echo(page, f) for f in others}
             for typed, english, _ in READINGS:
@@ -133,11 +133,44 @@ class TradeFormEchoTests(TradeFormBrowserBase):
         self.wait_echo(page, "fee", "✓ read as 1.125")
         self.assertEqual(seen["errors"], [])
 
-    def test_the_record_form_reads_the_prefilled_fee_and_leaves_empty_fields_blank(self):
+    def test_the_record_form_stays_quiet_on_load(self):
+        """#311: the prefilled Fee 0 shows no reading and sends no read request until the person types."""
+        context, seen = self.open_context()
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        reads = []
+        page.route("**/trades/read-number**", lambda route: (reads.append(route.request.url), route.continue_()))
+        page.goto(self.server.url + "/trades/record")
+        page.wait_for_load_state("networkidle")
+        self.assertEqual([self.echo(page, f) for f in FIELDS], ["", "", ""])
+        self.assertEqual(page.locator("#fee").get_attribute("value"), "0")
+        self.assertEqual(reads, [])
+        self.assertEqual(seen["errors"], [])
+
+    def test_the_fee_reads_after_typing(self):
         page, _ = self.open_form()
+        self.assertEqual(self.echo(page, "fee"), "")
+        self.type_into(page, "fee", "1.5")
+        self.wait_echo(page, "fee", "✓ read as 1.5")
+        self.type_into(page, "fee", "abc")
+        self.wait_echo(page, "fee", "✗ Not a number")
+        page.fill("#fee", "")
+        self.wait_echo(page, "fee", "")
+        self.type_into(page, "fee", "0")
         self.wait_echo(page, "fee", "✓ read as 0")
-        self.assertEqual(self.echo(page, "quantity"), "")
-        self.assertEqual(self.echo(page, "price"), "")
+
+    def test_a_refused_record_form_reads_its_fee_on_load(self):
+        page, _ = self.open_form()
+        page.fill("#isin", "DE0000000009")
+        page.fill("#name", "Neuwert")
+        page.fill("#quantity", "1,000")   # ambiguous: the form refuses and shows itself again
+        page.fill("#price", "10")
+        page.fill("#fee", "2")
+        page.click("button.btn-primary")
+        page.wait_for_load_state("networkidle")
+        self.assertIn("is ambiguous", page.content())
+        self.wait_echo(page, "fee", "✓ read as 2")
 
     def test_the_echo_is_polite_and_tied_to_its_field(self):
         page, _ = self.open_form()

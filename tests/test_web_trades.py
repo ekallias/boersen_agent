@@ -316,6 +316,12 @@ class EditFlowTests(TradeWebBase):
         self.assertIn("changed or was removed", r.text)
         self.assertEqual(self.rows()[0]["quantity"], 7)
 
+    def test_only_the_untouched_new_form_fee_is_quiet_until_typed(self):  # #311
+        fee = lambda html: re.search(r'<input[^>]*id="fee"[^>]*>', html).group(0)
+        self.assertIn("data-quiet-until-typed", fee(self.client.get("/trades/record").text))
+        form = self.client.get(f"/trades/edit/{self.buy_id()}").text
+        self.assertNotIn("data-quiet-until-typed", fee(form))
+
 
 class DatabaseStateTests(TradeWebBase):
     def test_missing_database_is_not_created_by_pages_or_saves(self):

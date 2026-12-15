@@ -36,6 +36,7 @@
       if (!input.value.trim()) { show("", ""); return; }
       timer = window.setTimeout(read, DELAY_MS);
     });
-    read();
+    // #311: the New-trade form's untouched Fee default stays quiet until the person types in it.
+    if (!input.hasAttribute("data-quiet-until-typed")) { read(); }
   });
 }());

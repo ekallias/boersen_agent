@@ -500,6 +500,51 @@ are `null` and `items` is `[]`; still `200`.
 }
 ```
 
+### `GET /api/recommendations?q=&list=&source=`
+Buy recommendations of the latest ingested issue (#285), read-only: stored calls and newsletter rows only, no price,
+no provider call. Needs a session (`401` without one). `q` filters by part of the name or the ISIN (case ignored, as
+`/api/stocks`); `list` by a newsletter list (a value from `list_options`; an unknown list gives empty lists, not an
+error); `source` is `all` (default), `agent` or `screen`; any other value is `400` (`bad_request`). With no ingested
+issue, `issue` and `run_date` are `null`, both lists are `[]`; still `200`.
+```
+{
+  issue: { key: string, date: string, age_days: number } | null    // age_days: issue date to today (Berlin date)
+  run_date: string | null            // date of the latest issue run's stored calls; null without one
+  basis: "newsletter_only"           // what the screen list rests on: newsletter rows, no live price, no stop check
+  q: string, list: string | null, source: "all" | "agent" | "screen"      // echo of the filters
+  list_options: { value: string, label: string }[]     // every list in the issue, as GET /api/stocks
+  counts: { agent: number, screen: number }            // items in each list after filtering
+  agent: {
+    key: string | null               // the stock key of GET /api/stocks/{key}; null when the stock is not in the issue's stock view
+    call_key: string                 // the stored call's key, for /securities/{call_key}
+    name, isin: string | null, sector: string | null, lists: string[]
+    action: "BUY" | "ADD", confidence: number, held: boolean   // held: the call's stored in_portfolio
+    newsletter_rec: "K" | null
+    rs: number | null, global_rank: number | null, ht: string | null, kuv: number | null, kbv: number | null
+    stop: number | null              // the live 9-month stop if stored, else the Dispo stop, else null
+    price: number | null, dist_to_stop_pct: number | null   // as stored with the call (detail.live); null when missing
+    verification: "confirmed" | "contradicted" | "unverified" | null
+    reasons: { text: string, marker: string, pts: number }[]
+  }[]
+  screen: {
+    key, name, isin: string | null, sector: string | null, lists: string[]
+    basis: "newsletter_k" | "criteria"
+    held: boolean                    // a stored call of the latest daily run with in_portfolio true (key, else name)
+    rs, global_rank, ht, kuv, kbv, stop     // as in agent; stop is the Dispo stop or null
+  }[]
+}
+```
+`agent`: the BUY and ADD calls of the latest issue run (scope `issue:<key>`) only; other actions, older runs and other
+issues' calls are left out. Order: `confidence` high to low, then `name` (case folded), then `call_key`.
+
+`screen`: every stock of the issue's stock view that has no call in `agent` and either has Dispo `rec` `K`
+(`basis` `newsletter_k`), or has an RS row with a value whose global RS rank (all lists together, RS descending) is
+within the rule `candidate_top_n`, with `ht` `H` and `kuv` at or below `kuv_normal_max` (or, without a KUV, `kbv` at or
+below `kbv_fair_max`) (`basis` `criteria`): the criteria of the pipeline's new candidates, without the
+`max_new_candidates` cap. The three rules are the effective settings (Settings page included). A stock is in `agent` or
+in `screen`, never both. Order: `newsletter_k` first, then `global_rank` ascending (no rank last), then name. A screen
+item has no `confidence` and no `action`: it is not a call of the agent.
+
 ### `GET /api/stocks/{key}`
 `key` is the stock's `items[].key`: the ISIN for a Dispo stock, `rs-<hash>` for an RS-only stock.
 `404 not_found` if the key is not in the latest issue.

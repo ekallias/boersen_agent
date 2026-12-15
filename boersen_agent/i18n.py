@@ -65,6 +65,8 @@ DE = {
     "Season": "Saison",
     "winter": "Winter",
     "summer": "Sommer",
+    "positive (Nov–Apr)": "positiv (Nov–Apr)",
+    "negative (May–Oct)": "negativ (Mai–Okt)",
     "Nov–Apr: positive": "Nov–Apr: positiv",
     "May–Oct: caution": "Mai–Okt: Vorsicht",
     "Model portfolio": "Musterdepot",

@@ -6,6 +6,7 @@ at the text under them, at 1280 and 390 px.
 import dataclasses
 from datetime import date
 
+from boersen_agent import i18n
 from boersen_agent.portfolio import record_trade
 from boersen_agent.store import Store
 from boersen_agent.web import auth
@@ -196,6 +197,11 @@ class TradeFormGermanBrowserTests(TradeFormBrowserBase):
         cfg = dataclasses.replace(ws.make_cfg(root), report_language="de")
         return create_app(cfg, password_hash=auth.hash_password(ws.PASSWORD, n=2 ** 10), secret=ws.TEST_SECRET,
                           cookie_secure=False)
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        i18n.set_lang("en")   # the server thread set the process-wide language to German
 
     def test_the_german_readings(self):
         page, seen = self.open_form()

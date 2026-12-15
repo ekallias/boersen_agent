@@ -383,14 +383,39 @@ class WeeklyCaptionTests(AgentFixture):
         self.assertEqual(items[self.OK_KEY]["caption"],
                          f"Price {live_stored['price']:,.2f} · stop {live_stored['stop']:,.2f}")
 
+    def test_weekly_caption_is_empty_without_a_live_price(self):
+        """A charted security with no live quote (no price, no stop): the stored caption is empty and its price card
+        prints no caption line (#220)."""
+        real_live = agent_mod.Agent._live
+
+        def no_live_quote(agent, symbol):
+            return None if symbol == "TW.SW" else real_live(agent, symbol)  # Testwerk's symbol in the fixture
+
+        with mock.patch.object(agent_mod.Agent, "_live", autospec=True, side_effect=no_live_quote):
+            items, html = self.weekly()
+        self.assertIn(self.OK_KEY, items)  # precondition: still charted, with its closes
+        self.assertEqual(items[self.OK_KEY]["caption"], "")
+        cards = [c for c in html.split("<div class='pcard'>")[1:] if "Testwerk" in c]
+        self.assertEqual(len(cards), 1)
+        self.assertIn("<div class='pc'></div>", cards[0])
+
     def test_weekly_caption_is_german_and_has_no_english_caption_words(self):
         items, html = self.weekly("de")
         live_stored = self.stored_live(self.BROKEN_KEY)
         caption = f"Kurs {i18n.num(live_stored['price'], 2)} · Tief gebrochen bei {i18n.num(live_stored['breach_level'], 2)}"
         self.assertEqual(items[self.BROKEN_KEY]["caption"], caption)
-        self.assertIsNotNone(self.price_card(html, caption))
+        card = self.price_card(html, caption)
+        self.assertIsNotNone(card)
+        # the printed card, not only the stored string, has no English caption words
+        self.assertNotIn("low broken at", card.group(0))
+        self.assertNotIn("Price", card.group(0))
         self.assertNotIn("low broken at", items[self.BROKEN_KEY]["caption"])
         self.assertNotIn("Price", items[self.BROKEN_KEY]["caption"])
+        # a security that is not broken shows "Kurs … · Stopp …" in the German card
+        ok = self.stored_live(self.OK_KEY)
+        ok_caption = f"Kurs {i18n.num(ok['price'], 2)} · Stopp {i18n.num(ok['stop'], 2)}"
+        self.assertEqual(items[self.OK_KEY]["caption"], ok_caption)
+        self.assertIsNotNone(self.price_card(html, ok_caption))
 
     def test_weekly_run_builds_the_caption_with_the_shared_builder(self):
         real = agent_mod.stop_caption

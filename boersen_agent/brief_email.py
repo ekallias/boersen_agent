@@ -7,7 +7,7 @@ included; the numbers and the stop-distance bars are.
 """
 from __future__ import annotations
 
-from . import brief
+from . import badges, brief
 from .brief import (
     BODY, GREEN, INK, MUTED, NAVY, PAPER, RECOVERY_BG, RECOVERY_FG, RED, RULE, TRACK, esc, fmt_minus,
 )
@@ -20,18 +20,35 @@ SANS = "Arial, Helvetica, sans-serif"
 BAND = "#ECE8DB"
 
 
-def _bar(pct: float, fill: str) -> str:
-    """Horizontal bar of `pct` percent (0-100) built from two table cells."""
-    pct = max(0.0, min(pct, 100.0))
-    parts = []
-    if pct > 0:
-        parts.append(f'<td width="{pct:.1f}%" bgcolor="{fill}" style="height:8px; font-size:0; line-height:0; '
-                     f'background:{fill}">&nbsp;</td>')
-    if pct < 100:
-        parts.append(f'<td bgcolor="{TRACK}" style="height:8px; font-size:0; line-height:0; background:{TRACK}">'
-                     f"&nbsp;</td>")
-    return (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">'
-            f'<tr>{"".join(parts)}</tr></table>')
+def _pill(text: str, bg: str, fg: str) -> str:
+    return (f'<div style="margin: 0 0 10px"><span style="display: inline-block; {brief.PILL_STYLE}; '
+            f'background: {bg}; color: {fg}">{esc(text)}</span></div>')
+
+
+def _zero_bar(plan: dict) -> str:
+    """The action row's bar (#196) from table cells: an 8 px track, a 2 px dark zero mark (12 px high) at 60% and the
+    fill on the side of the sign. Cells and widths only: no flex, grid, positioning or shadow."""
+    zero, start, length = brief.ZERO_AT, plan["start"], plan["length"]
+    if length <= 0:
+        segments = [("track", zero), ("tick", None), ("track", 100 - zero)]
+    elif start < zero:  # a distance below the level: the fill ends at the mark
+        segments = [("track", start), ("fill", length), ("tick", None), ("track", 100 - zero)]
+    else:
+        segments = [("track", zero), ("tick", None), ("fill", length), ("track", 100 - zero - length)]
+    cells = []
+    for kind, pct in segments:
+        if kind == "tick":
+            cells.append(f'<td valign="middle" style="width:2px; height:12px; background:{INK}; '
+                         f'font-size:0; line-height:0">&nbsp;</td>')
+            continue
+        if pct <= 0:
+            continue
+        colour = plan["colour"] if kind == "fill" else TRACK
+        band = f'<div style="height:8px; font-size:0; line-height:0; background:{colour}">&nbsp;</div>'
+        cells.append(f'<td width="{pct:g}%" valign="middle" style="width:{pct:g}%; height:12px; font-size:0; '
+                     f'line-height:0">{band}</td>')
+    return (f'<table role="presentation" class="zero-bar" width="100%" cellpadding="0" cellspacing="0" border="0" '
+            f'style="height:12px"><tr>{"".join(cells)}</tr></table>')
 
 
 def _bar_with_tick(share, target, fill: str) -> str:
@@ -119,45 +136,30 @@ def _chip(c: dict) -> str:
 
 
 def _action(a: dict, labels: dict) -> str:
-    is_sell = a["action"].upper() == "SELL"
-    broken = bool(a.get("stop_broken"))  # a broken 9-month low (#173): red distance, unfilled bar
+    broken = bool(a.get("stop_broken"))  # a broken 9-month low (#173)
     pct, shown = brief.stop_distance(a.get("above_stop_pct"))
-    if is_sell:
-        fill, tone = RED, RED
-        badge_bg, badge_fg = RED, "#FFFFFF"
-    elif pct is not None and pct < 15 and not broken:
-        fill, tone = AMBER, "#8A5700"
-        badge_bg, badge_fg = "#F1DFB8", "#5E3C00"
-    else:
-        fill, tone = NAVY, INK
-        badge_bg, badge_fg = "#F1DFB8", "#5E3C00"
-    if broken:
-        tone, bar_pct = RED, 0.0
-    elif pct is None:
-        tone, bar_pct = MUTED, 0.0
-    else:
-        bar_pct = max(2.0, min(pct / 40 * 100, 100))
+    plan = brief.bar_plan(a)
+    tone = plan["tone"]
     override = (f'<div style="color: {RED}; font-size: 12px; font-weight: 700; margin-top: 2px">'
                 f'⚠ {esc(a["override"])}</div>' if a.get("override") else "")
     return (
         f'<tr><td style="padding: 14px 0; border-bottom: 1px solid {RULE}">'
         f'<div style="margin-bottom: 6px">'
-        f'<span style="display: inline-block; padding: 3px 10px; background: {badge_bg}; color: {badge_fg}; '
-        f'font-size: 12px; font-weight: 700; letter-spacing: 0.08em">{esc(action(a["action"]).upper())}</span>'
+        f'<span style="display: inline-block; {badges.inline_style(a["action"])}; '
+        f'font-size: 12px; font-weight: 600; letter-spacing: 0.1em">{esc(action(a["action"]).upper())}</span>'
         f'<span style="font-size: 12px; color: {MUTED}; margin-left: 8px">{esc(labels["confidence"])} '
         f'<b style="color: {INK}">{esc(a["confidence"])}</b></span></div>'
         f'<div style="font-size: 16px; font-weight: 700">{esc(a["name"])}</div>'
         f'<div style="font-size: 12px; color: {MUTED}">{esc(fmt_minus(a["sub"]))}</div>'
         f"{override}"
         f'<div style="color: {BODY}; margin: 6px 0 10px">{esc(a["text"])}</div>'
-        + (f'<div style="margin: 0 0 10px"><span style="padding: 3px 10px; background: {RECOVERY_BG}; '
-           f'color: {RECOVERY_FG}; font-size: 12px; font-weight: 600">{esc(a["recovery_text"])}</span></div>'
-           if a.get("recovery_text") else "")
+        + (_pill(a["recovery_text"], RECOVERY_BG, RECOVERY_FG) if a.get("recovery_text") else "")
+        + (_pill(brief.breach_text(a), brief.BREACH_BG, brief.BREACH_FG) if brief.breach_text(a) else "")
         + f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
         f'<td style="font-size: 12px; color: {MUTED}">{esc(labels["from_broken_low"] if broken else labels["above_stop"])}</td>'
         f'<td align="right" style="font-size: 12px; font-weight: 700; color: {tone}">{shown}</td>'
         f"</tr></table>"
-        f'<div style="margin: 4px 0 4px">{_bar(bar_pct, fill)}</div>'
+        f'<div style="margin: 4px 0 4px">{_zero_bar(plan)}</div>'
         f'<div style="font-size: 12px; color: {MUTED}">{esc(a["caption"])}</div>'
         f"</td></tr>")
 

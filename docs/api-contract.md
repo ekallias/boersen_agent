@@ -677,3 +677,34 @@ stored `live` numbers are the same as before. The dashed rolling-stop line in ch
   missing, read-only or locked: `409` with "The database could not be written. Nothing was saved.", no path shown.
 - The database is opened for writing only in these two handlers (`Store.open_existing`). A new symbol is first used by
   the next daily run; the old price series stays unchanged. No provider call is made.
+
+## Track record (#207): `GET /api/track-record`, page `/track-record`
+
+- Signed in only (`401` otherwise, like the other endpoints). Read-only: stored daily calls, analyses, closes and splits.
+  The page `/track-record` shows the same figures in a table; it redirects to sign-in when signed out.
+- Counts only daily runs. A call counts when its action differs from the previous daily action of that security in the
+  same figure. BUY and ADD are right when the price is higher 28 or 84 days later, SELL and REDUCE when lower; an equal
+  price is a miss. HOLD, WATCH and REVIEW are not scored. A missing start or end price, or a start older than 4 days or
+  an end more than 4 days late, is `open`. A recorded split inside the window is `excluded`. Price return only, in the
+  quote currency, without dividends.
+- `small_sample` is `true` below 10 scored calls. `rate` is `null` with no scored call.
+- Shape:
+
+```
+{
+  "horizons": {
+    "28": {"horizon_days": 28,
+           "ai":    {"hits": int, "scored": int, "rate": float|null, "small_sample": bool, "open": int, "excluded": int},
+           "rules": {same keys},
+           "deviation": {"scored": int, "ai_right": int, "rules_right": int, "both_right": int,
+                         "neither_right": int, "rules_no_call": int, "open": int, "excluded": int}},
+    "84": {same}
+  },
+  "first_run": "YYYY-MM-DD" | null, "last_run": "YYYY-MM-DD" | null,
+  "calls": int   // counted rule-figure calls
+}
+```
+
+- `ai` uses the analyst's action on days with an AI analysis only; `rules` uses the rule action on those days and the
+  stored action on rules-only days. `deviation` covers counted AI calls whose AI action differs from the rule action.
+- No schema change and no write. Additive to the JSON API.

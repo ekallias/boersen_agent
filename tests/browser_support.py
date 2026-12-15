@@ -29,6 +29,7 @@ SIGNED_IN_PAGES = [
     ("daily", f"/daily/{ws.DAILY_DATE}"),
     ("issue", f"/issues/{ws.ISSUE_KEY}"),
     ("archive", "/archive"),
+    ("track-record", "/track-record"),
     ("positions", "/positions"),
     ("positions-whatif", WHATIF_PATH),
     ("security", f"/securities/{STOCK_ISIN}"),

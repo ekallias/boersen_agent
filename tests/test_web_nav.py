@@ -20,8 +20,8 @@ TODAY = date(2026, 11, 12)
 NEW_BUY = {"kind": "buy", "security": "new", "isin": "DE0000000009", "symbol": "NEU.DE", "name": "Neuwert",
            "quantity": "3", "price": "10", "currency": "EUR", "fee": "1", "date": "2026-10-02"}
 CSS = Path(__file__).resolve().parent.parent / "boersen_agent" / "web" / "static" / "app.css"
-ITEMS = ["Overview", "Positions", "Recommendations", "Stocks", "Trades", "Archive", "Settings"]
-PAGES_WITH_NAV = ["/", "/positions", "/recommendations", "/stocks", "/trades", "/archive", "/settings"]
+ITEMS = ["Overview", "Positions", "Recommendations", "Stocks", "Trades", "Archive", "Track record", "Settings"]
+PAGES_WITH_NAV = ["/", "/positions", "/recommendations", "/stocks", "/trades", "/archive", "/track-record", "/settings"]
 
 
 def nav_links(html: str) -> list[tuple[str, str, str]]:

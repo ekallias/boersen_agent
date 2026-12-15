@@ -54,7 +54,7 @@
   <p><label for="currency">{{ _("Currency") }}</label><br>
   <input class="input" id="currency" name="currency" type="text" maxlength="3" value="{{ fields.get("currency", "EUR") }}"></p>
   <p><label for="fee">{{ _("Fee") }}</label><br>
-  <input class="input" id="fee" name="fee" type="text" inputmode="decimal" aria-describedby="fee-echo" value="{{ fields.get("fee", "0") }}"><span class="number-echo" id="fee-echo" aria-live="polite"></span></p>
+  <input class="input" id="fee" name="fee" type="text" inputmode="decimal" aria-describedby="fee-echo"{% if quiet_fee %} data-quiet-until-typed{% endif %} value="{{ fields.get("fee", "0") }}"><span class="number-echo" id="fee-echo" aria-live="polite"></span></p>
   <p><label for="date">{{ _("Date") }}</label><br>
   <input class="input" id="date" name="date" type="date" max="{{ today }}" value="{{ fields.get("date", today) }}"></p>
 

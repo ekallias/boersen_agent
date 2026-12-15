@@ -154,7 +154,7 @@ def _busy(error: Exception) -> bool:
 
 def _form_page(request: Request, *, mode: str, fields: dict, errors: list[str], status: int = 200,
                edit_id: int | None = None, version: str = "", rows: list[dict] | None = None,
-               splits: list[dict] | None = None):
+               splits: list[dict] | None = None, quiet_fee: bool = False):
     try:
         if rows is None:
             rows = _read_rows(request)
@@ -170,7 +170,8 @@ def _form_page(request: Request, *, mode: str, fields: dict, errors: list[str], 
     split_note = _split_note(row, splits) if row is not None else None
     return pages._page(request, "trade_form.html", title, status_code=status, mode=mode, fields=fields,
                        errors=[i18n._(e) for e in errors], options=options, action=action, edit_id=edit_id,
-                       version=version, csrf=_csrf_token(request), today=_today().isoformat(), split_note=split_note)
+                       version=version, csrf=_csrf_token(request), today=_today().isoformat(), split_note=split_note,
+                       quiet_fee=quiet_fee)
 
 
 def _review_page(request: Request, *, data: dict, token: str, errors: list[str] | None = None, status: int = 200):
@@ -229,7 +230,8 @@ def record_form(request: Request):
     if not pages._authed(request):
         return RedirectResponse("/login", status_code=303)
     fields = {"kind": "buy", "security": "new", "currency": "EUR", "fee": "0", "date": _today().isoformat()}
-    return _form_page(request, mode="record", fields=fields, errors=[])
+    # #311: the untouched default Fee of a fresh New-trade form stays quiet until typed; a refused form does not.
+    return _form_page(request, mode="record", fields=fields, errors=[], quiet_fee=True)
 
 
 READ_NUMBER_MAX = 40   # longer text is answered as "not a number" without reading it

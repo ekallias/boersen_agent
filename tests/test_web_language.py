@@ -316,6 +316,25 @@ class GermanWholePagesTests(LanguageWebBase):
             for word in LEFT_OVER_WORDS:
                 self.assertIsNone(re.search(r"(?<![\w-])" + re.escape(word), text), (path, word))
 
+    def test_value_history_chart_note_and_tooltip_german(self):  # #200
+        store = Store(self.root / "data" / "agent.db")
+        store.save_snapshot("2026-11-17", 1200.0, {"rows": []})  # a second known total: the chart is drawn
+        store.close()
+        html = self.client.get("/").text
+        text = visible_text(html)
+        self.assertIn("Schattiert: Wochenenden. Gestrichelt: Tage ohne Stand.", text)
+        self.assertIn("05.11.2026 · 1.000,00 EUR", text)  # the tooltip text, in the chart
+        self.assertNotIn("10.11.2026 · 1", text)  # the unknown total on 10 Nov has no tooltip
+        self.assertIn("17.11.2026 · 1.200,00 EUR", text)
+        self.assertNotIn("Shaded", text)
+        self.assertNotIn("Dashed", text)
+        self.assertNotIn("Nov 2026", text)  # no English date format in the chart
+        self.set_language("en")
+        text = visible_text(self.client.get("/").text)
+        self.assertIn("Shaded: weekends. Dashed: days without a snapshot.", text)
+        self.assertIn("5 Nov 2026 · 1,000.00 EUR", text)
+        self.assertNotIn("Schattiert", text)
+
     def test_market_view_and_confidence_german(self):
         text = self.german("/")
         self.assertIn("Defensiv · Konfidenz 35", text)

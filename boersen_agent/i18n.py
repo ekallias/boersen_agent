@@ -456,6 +456,7 @@ DE_WEB = {
     "Share against target": "Anteil gegenüber Ziel",
     "Show all positions": "Alle Positionen anzeigen",
     "Show all {n} values": "Alle {n} Werte anzeigen",
+    "Shaded: weekends. Dashed: days without a snapshot.": "Schattiert: Wochenenden. Gestrichelt: Tage ohne Stand.",
     "Showing results from": "Ergebnisse von",
     "Sign in": "Anmelden",
     "Sign out": "Abmelden",

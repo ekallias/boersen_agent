@@ -209,37 +209,101 @@ def _history_svg(points: list[dict]) -> Markup | None:
     def y(v: float) -> float:
         return _CHART_T + (hi - v) / (hi - lo) * plot_h
 
-    segments: list[str] = []
+    def x_day(day: float) -> float:
+        return _CHART_L + (day - first_day) * plot_w / day_span
+
+    right = _CHART_W - _CHART_R
+
+    # Solid pieces and dashed bridges (#200). Two neighbouring known totals with a Monday-to-Friday date between
+    # them that has no snapshot are joined by a dashed bridge; a weekend-only gap stays solid. An unknown total
+    # still breaks the line: it is never bridged.
+    pieces: list[tuple[list[str], bool]] = []   # (path commands, touches a bridge)
+    bridges: list[str] = []
     current: list[str] = []
-    dots: list[str] = []
+    touches = False
+    hover: list[str] = []
+    prev = None   # index of the previous point when its total is known
     for i, p in enumerate(points):
         v = p["total_eur"]
         if v is None:
             if current:
-                segments.append(" ".join(current))
-            current = []
+                pieces.append((current, touches))
+            current, touches, prev = [], False, None
             continue
+        if prev is not None and any(date.fromordinal(d).weekday() < 5 for d in range(days[prev] + 1, days[i])):
+            pieces.append((current, True))
+            bridges.append(f'<path class="line bridge" d="M{x(prev):.1f} {y(points[prev]["total_eur"]):.1f} '
+                           f'L{x(i):.1f} {y(v):.1f}"/>')
+            current, touches = [], True
         current.append(f"{'M' if not current else 'L'}{x(i):.1f} {y(v):.1f}")
-        dots.append(f'<circle cx="{x(i):.1f}" cy="{y(v):.1f}" r="3"/>')
+        prev = i
     if current:
-        segments.append(" ".join(current))
+        pieces.append((current, touches))
+    segments = [" ".join(c) for c, bridged in pieces if len(c) > 1 or not bridged]
+
+    # Hover and focus (#200): every known point owns the strip of the plot nearest to it (halfway to the next known
+    # point on each side), a crosshair and a tooltip. Plain SVG and CSS: :hover and :focus show them. The strips do
+    # not overlap, so one tooltip shows at a time; a point with an unknown total has none.
+    known_idx = [i for i, p in enumerate(points) if p["total_eur"] is not None]
+    plot_top, plot_bottom = _CHART_T, _CHART_H - _CHART_B
+    for k, i in enumerate(known_idx):
+        px, v = x(i), points[i]["total_eur"]
+        left = _CHART_L if k == 0 else (x(known_idx[k - 1]) + px) / 2
+        edge = right if k == len(known_idx) - 1 else (px + x(known_idx[k + 1])) / 2
+        text = f"{formats.date_short(points[i]['date'])} · {formats.money(v)}"
+        tip_w = len(text) * 6.8 + 16
+        tip_x = min(max(px - tip_w / 2, _CHART_L), right - tip_w)
+        tip_y = plot_top + 2 if y(v) > plot_top + plot_h / 2 else plot_bottom - 26
+        hover.append(
+            f'<g class="pt" tabindex="0"><rect class="hit" x="{left:.1f}" y="{plot_top}" width="{edge - left:.1f}" '
+            f'height="{plot_h}"/><line class="cross" x1="{px:.1f}" y1="{plot_top}" x2="{px:.1f}" y2="{plot_bottom}"/>'
+            f'<circle cx="{px:.1f}" cy="{y(v):.1f}" r="3"/><g class="tip">'
+            f'<rect x="{tip_x:.1f}" y="{tip_y}" width="{tip_w:.1f}" height="24" rx="3"/>'
+            f'<text x="{tip_x + 8:.1f}" y="{tip_y + 16}">{escape(text)}</text></g></g>')
+
+    # Date labels (#200): up to five, both ends included, evenly spaced on whole days.
+    count = min(5, day_span + 1) if max(days) > min(days) else 2
+    offsets = sorted({int(j * day_span / (count - 1) + 0.5) for j in range(count)})
+    labels = []
+    for off in offsets:
+        anchor = "start" if off == 0 else ("end" if off == day_span else "middle")
+        lx = _CHART_L if off == 0 else (right if off == day_span else f"{x_day(first_day + off):.1f}")
+        labels.append(f'<text class="tick" x="{lx}" y="{_CHART_H - 8}" text-anchor="{anchor}">'
+                      f'{escape(formats.date_short(date.fromordinal(first_day + off).isoformat()))}</text>')
+
+    # Shaded weekends (#200): each Saturday and Sunday in the axis, half a day either side, cut at the plot edges;
+    # left out when one day is narrower than 1.5 viewBox units (an axis longer than 360 days).
+    bands: list[str] = []
+    if plot_w / day_span >= 1.5:
+        d = first_day
+        while d <= first_day + day_span:
+            if date.fromordinal(d).weekday() >= 5:
+                end = d
+                while end + 1 <= first_day + day_span and date.fromordinal(end + 1).weekday() >= 5:
+                    end += 1
+                x0, x1 = max(x_day(d - 0.5), _CHART_L), min(x_day(end + 0.5), right)
+                bands.append(f'<rect class="weekend" x="{x0:.1f}" y="{plot_top}" width="{x1 - x0:.1f}" '
+                             f'height="{plot_h}" aria-hidden="true"/>')
+                d = end + 1
+            else:
+                d += 1
     first, last = points[0]["date"], points[-1]["date"]
     parts = [
         f'<svg class="history" viewBox="0 0 {_CHART_W} {_CHART_H}" role="img" aria-label="'
         + escape(i18n._("Line chart of the stored portfolio values, {from} to {to}").format(
             **{"from": formats.date_short(first), "to": formats.date_short(last)})) + '">',
-        f'<line class="axis" x1="{_CHART_L}" y1="{y(hi_v):.1f}" x2="{_CHART_W - _CHART_R}" y2="{y(hi_v):.1f}"/>',
-        f'<line class="axis" x1="{_CHART_L}" y1="{y(lo_v):.1f}" x2="{_CHART_W - _CHART_R}" y2="{y(lo_v):.1f}"/>',
+        *bands,
+        f'<line class="axis" x1="{_CHART_L}" y1="{y(hi_v):.1f}" x2="{right}" y2="{y(hi_v):.1f}"/>',
+        f'<line class="axis" x1="{_CHART_L}" y1="{y(lo_v):.1f}" x2="{right}" y2="{y(lo_v):.1f}"/>',
         f'<text class="tick" x="{_CHART_L - 8}" y="{y(hi_v) + 4:.1f}" text-anchor="end">'
         f'{escape(formats.money_rounded(hi_v))}</text>',
         f'<text class="tick" x="{_CHART_L - 8}" y="{y(lo_v) + 4:.1f}" text-anchor="end">'
         f'{escape(formats.money_rounded(lo_v))}</text>',
-        f'<text class="tick" x="{_CHART_L}" y="{_CHART_H - 8}" text-anchor="start">{escape(formats.date_short(first))}</text>',
-        f'<text class="tick" x="{_CHART_W - _CHART_R}" y="{_CHART_H - 8}" text-anchor="end">'
-        f'{escape(formats.date_short(last))}</text>',
+        *labels,
     ]
     parts += [f'<path class="line" d="{d}"/>' for d in segments]
-    parts += dots
+    parts += bridges
+    parts += hover
     parts.append("</svg>")
     return Markup("".join(parts))
 

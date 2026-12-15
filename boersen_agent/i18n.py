@@ -571,6 +571,81 @@ DE_WEB = {
     "must be a whole number, not {value}": "muss eine ganze Zahl sein, nicht {value}",
     "must be a number, not {value}": "muss eine Zahl sein, nicht {value}",
 }
+# The Recommendations page (#284). "Confidence" is the word the Overview already uses in German (Konfidenz).
+DE_WEB.update({
+    "Recommendations": "Empfehlungen",
+    "Recommendations could not be loaded. Try again later; the rest of the web view still works.":
+        "Die Empfehlungen konnten nicht geladen werden. Bitte später erneut versuchen; der Rest der Web-Ansicht funktioniert weiter.",
+    "No list to show": "Keine Liste anzuzeigen",
+    "Back to the overview": "Zurück zur Übersicht",
+    "Recommendations appear after the first daily run.": "Empfehlungen erscheinen nach dem ersten Tageslauf.",
+    "The latest issue run has no AI analysis, so there are no written reasons.":
+        "Der letzte Ausgabenlauf hat keine KI-Analyse, daher gibt es keine geschriebenen Begründungen.",
+    "Buy recommendations from all {n} stocks in the latest issue, not only your holdings.":
+        "Kaufempfehlungen aus allen {n} Aktien der letzten Ausgabe, nicht nur aus Ihren Beständen.",
+    "Run of {when}.": "Lauf vom {when}.",
+    "Issue of {date}.": "Ausgabe vom {date}.",
+    "This issue has no stored run, so only criteria rows are shown. Agent calls and confidence are missing.":
+        "Zu dieser Ausgabe gibt es keinen gespeicherten Lauf, daher erscheinen nur Kriterien-Zeilen. Einschätzungen des Agenten und Konfidenz fehlen.",
+    "Buy ideas": "Kaufideen",
+    "Strong": "Stark",
+    "Moderate": "Mittel",
+    "Low": "Niedrig",
+    "confidence {n} or more": "Konfidenz {n} oder mehr",
+    "from {n} stocks": "aus {n} Aktien",
+    "since {date}": "seit {date}",
+    "Already held": "Bereits im Depot",
+    "shown as Add": "als Aufstocken gezeigt",
+    "No buy recommendations today": "Heute keine Kaufempfehlungen",
+    "None of the {n} stocks in the latest issue meets the buy rules. That is a valid result, not an error.":
+        "Keine der {n} Aktien der letzten Ausgabe erfüllt die Kaufregeln. Das ist ein gültiges Ergebnis, kein Fehler.",
+    "Browse all stocks": "Alle Aktien ansehen",
+    "Show": "Anzeigen",
+    "Not held": "Nicht im Depot",
+    "Sort by": "Sortieren nach",
+    "RS rank": "RS-Rang",
+    "All sectors": "Alle Sektoren",
+    "Apply": "Anwenden",
+    "Sorted by confidence, highest first. Criteria rows follow, by RS rank.":
+        "Sortiert nach Konfidenz, höchste zuerst. Kriterien-Zeilen folgen, nach RS-Rang.",
+    "Sorted by RS rank, best first. Rows without a rank come last.":
+        "Sortiert nach RS-Rang, beste zuerst. Zeilen ohne Rang stehen am Ende.",
+    "Sorted by name, A to Z.": "Sortiert nach Name, A bis Z.",
+    "Nothing matches these filters": "Keine Treffer für diese Filter",
+    "No recommendation matches the filters you chose.": "Keine Empfehlung passt zu den gewählten Filtern.",
+    "Clear filters": "Filter zurücksetzen",
+    "Top of the list": "Spitze der Liste",
+    "No.": "Nr.",
+    "ISIN not in data": "ISIN nicht in den Daten",
+    "4 weeks": "4 Wochen",
+    "All recommendations": "Alle Empfehlungen",
+    "Stock and reason": "Aktie und Begründung",
+    "Signal": "Signal",
+    "Pages of recommendations": "Seiten der Empfehlungen",
+    "In portfolio": "Im Depot",
+    "Rules only": "Nur Regeln",
+    "Criteria only": "Nur Kriterien",
+    "Newsletter buy": "Newsletter-Kauf",
+    "Rules only today: no written reason.": "Heute nur Regeln: keine geschriebene Begründung.",
+    "The newsletter rates it Kaufen.": "Der Newsletter bewertet sie mit Kaufen.",
+    "RS rank {n}.": "RS-Rang {n}.",
+    "RS rank {n}": "RS-Rang {n}",
+    "trend H": "Trend H",
+    "KUV {value}, under the limit of {limit}": "KUV {value}, unter der Grenze von {limit}",
+    "KBV {value}, under the limit of {limit}": "KBV {value}, unter der Grenze von {limit}",
+    "Meets the candidate rules: {facts}.": "Erfüllt die Kandidatenregeln: {facts}.",
+    "Confidence {n} of 100, {word}": "Konfidenz {n} von 100, {word}",
+    "No confidence: not a call of the agent": "Keine Konfidenz: keine Einschätzung des Agenten",
+    "4-week change: no value": "Veränderung über 4 Wochen: kein Wert",
+    "4-week change plus {value} percent": "Veränderung über 4 Wochen plus {value} Prozent",
+    "4-week change minus {value} percent": "Veränderung über 4 Wochen minus {value} Prozent",
+    "4-week change {value} percent": "Veränderung über 4 Wochen {value} Prozent",
+    "Distance to stop: no value": "Abstand zum Stopp: kein Wert",
+    "{value} percent to stop": "{value} Prozent bis zum Stopp",
+    "Confidence is the agent's own rating of its call, from 5 to 95. Strong is {strong} or more, Moderate {moderate} to {strong_less}, Low under {moderate}. Rows tagged Criteria only or Newsletter buy are not a call of the agent: they pass the candidate rules, with no live price or stop check. A recommendation is a signal to look closer, not an order.":
+        "Die Konfidenz ist die eigene Bewertung des Agenten für seine Einschätzung, von 5 bis 95. Stark heißt {strong} oder mehr, Mittel {moderate} bis {strong_less}, Niedrig unter {moderate}. Zeilen mit „Nur Kriterien“ oder „Newsletter-Kauf“ sind keine Einschätzung des Agenten: Sie erfüllen die Kandidatenregeln, ohne Live-Kurs und ohne Stopp-Prüfung. Eine Empfehlung ist ein Anlass, genauer hinzusehen, kein Auftrag.",
+})
+
 DE.update(DE_WEB)
 
 # Strings the web view, the Settings page and the report code use that had no German entry yet. Same rules as DE_WEB:

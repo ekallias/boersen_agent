@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import sqlite3
 from datetime import date, datetime
 from functools import lru_cache
 from html import escape
@@ -17,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
 from .. import i18n, pricechart, trading_days
-from . import api, auth, formats, market_strip, stocks, strategy_bars
+from . import api, auth, formats, market_strip, recommendations, stocks, strategy_bars
 from .store_ro import PriceFlags, ReadOnlyStore
 
 router = APIRouter()
@@ -434,6 +435,24 @@ def stocks_page(request: Request, q: str | None = None, list_name: str | None = 
     shown = data["items"][paging["start"]:paging["end"]]
     return _page(request, "stocks.html", i18n._("Stocks"), s=data, shown=shown, paging=paging,
                  prices=_prices(request, store))
+
+
+@router.get("/recommendations", response_class=HTMLResponse)
+def recommendations_page(request: Request, show: str | None = None, sort: str | None = None,
+                         sector: str | None = None, page: str | None = None,
+                         store: ReadOnlyStore = Depends(_store)):
+    """Buy recommendations across the whole stock list (#284). Read-only; nothing is written or fetched."""
+    if not _authed(request):
+        return RedirectResponse("/login", status_code=303)
+    ctx = {"strong_min": recommendations.STRONG_MIN, "moderate_min": recommendations.MODERATE_MIN}
+    try:
+        today = _today()
+        view = recommendations.recommendations_view(store, request.app.state.cfg, show, sort, sector, page, today)
+        extra = {"stale": _stale_notice(store, today), "failed": _failed_run_notice(store),
+                 "prices": _prices(request, store)}
+    except sqlite3.Error:  # the data cannot be read: say so on the page, no traceback (the page stays 200)
+        return _page(request, "recommendations.html", i18n._("Recommendations"), r=None, unreadable=True, **ctx)
+    return _page(request, "recommendations.html", i18n._("Recommendations"), r=view, unreadable=False, **ctx, **extra)
 
 
 @router.get("/stocks/{key}", response_class=HTMLResponse)

@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% from "_badges.html" import badge %}
+{% from "_flag.html" import price_flag %}
+{% from "_rec_parts.html" import tags, confidence, reason, change, stop %}
+{% block eyebrow %}{% if r and r.issue %}{{ (r.run_date or r.issue.date) | date_long }} · {{ _("Issue") }} {{ r.issue.key }}{% else %}Börsen Agent{% endif %}{% endblock %}
+{% block content %}
+<h1>{{ _("Recommendations") }}</h1>
+{% if unreadable %}
+<p class="notice error">{{ _("Recommendations could not be loaded. Try again later; the rest of the web view still works.") }}</p>
+<div class="empty"><p class="title">{{ _("No list to show") }}</p><p><a href="/">{{ _("Back to the overview") }}</a></p></div>
+{% elif r.state == "no_issue" %}
+<div class="empty"><p class="title">{{ _("No run yet") }}</p><p>{{ _("Recommendations appear after the first daily run.") }}</p></div>
+{% else %}
+{% include "_stale.html" %}
+{% include "_failed_run.html" %}
+{% if r.has_run and not r.analysis %}<p class="notice rules-only"><strong>{{ _("Rules only today.") }}</strong> {{ _("The latest issue run has no AI analysis, so there are no written reasons.") }}</p>{% endif %}
+<p class="muted">{{ _("Buy recommendations from all {n} stocks in the latest issue, not only your holdings.").format(n=r.stocks_total) }} {% if r.has_run %}{{ _("Run of {when}.").format(when=r.run_at | date_time) }}{% else %}{{ _("Issue of {date}.").format(date=r.issue.date | date_short) }}{% endif %}</p>
+{% if not r.has_run %}<p class="muted">{{ _("This issue has no stored run, so only criteria rows are shown. Agent calls and confidence are missing.") }}</p>{% endif %}
+{% set f = r.figures %}
+<div class="figures">
+  <div class="fig"><div class="label">{{ _("Buy ideas") }}</div><div class="value">{{ f.ideas }}</div><div class="sub muted">{{ _("from {n} stocks").format(n=r.stocks_total) }}</div></div>
+  <div class="fig"><div class="label">{{ _("Strong") }}</div><div class="value">{{ f.strong }}</div><div class="sub muted">{{ _("confidence {n} or more").format(n=strong_min) }}</div></div>
+  <div class="fig"><div class="label">{{ _("New") }}</div><div class="value">{% if f.new is none %}–{% else %}{{ f.new }}{% endif %}</div><div class="sub muted">{% if f.since %}{{ _("since {date}").format(date=f.since | date_short) }}{% else %}–{% endif %}</div></div>
+  <div class="fig"><div class="label">{{ _("Already held") }}</div><div class="value">{{ f.held }}</div><div class="sub muted">{{ _("shown as Add") }}</div></div>
+</div>
+{% if r.empty %}
+<div class="empty"><p class="title">{{ _("No buy recommendations today") }}</p><p>{{ _("None of the {n} stocks in the latest issue meets the buy rules. That is a valid result, not an error.").format(n=r.stocks_total) }}</p><p><a href="/stocks">{{ _("Browse all stocks") }}</a></p></div>
+{% else %}
+<nav class="segment" aria-label="{{ _("Show") }}">
+  {% for s in r.segments %}<a href="{{ s.href }}"{% if s.selected %} class="selected" aria-current="page"{% elif s.count == 0 %} class="zero"{% endif %}>{{ _(s.label) }} <span class="count{% if s.count == 0 %} zero{% endif %}">{{ s.count }}</span></a>
+  {% endfor %}
+</nav>
+<form method="get" action="/recommendations" class="stock-search">
+  {% if r.show != "all" %}<input type="hidden" name="show" value="{{ r.show }}">{% endif %}
+  <div class="field">
+    <label for="rec-sort">{{ _("Sort by") }}</label>
+    <select id="rec-sort" name="sort">
+      <option value="confidence"{% if r.sort == "confidence" %} selected{% endif %}>{{ _("Confidence") }}</option>
+      <option value="rs"{% if r.sort == "rs" %} selected{% endif %}>{{ _("RS rank") }}</option>
+      <option value="name"{% if r.sort == "name" %} selected{% endif %}>{{ _("Name") }}</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="rec-sector">{{ _("Sector") }}</label>
+    <select id="rec-sector" name="sector">
+      <option value="">{{ _("All sectors") }}</option>
+      {% for s in r.sector_options %}<option value="{{ s }}"{% if s == r.sector %} selected{% endif %}>{{ s }}</option>{% endfor %}
+      {% if r.sector and r.sector not in r.sector_options %}<option value="{{ r.sector }}" selected>{{ r.sector }}</option>{% endif %}
+    </select>
+  </div>
+  <button type="submit">{{ _("Apply") }}</button>
+</form>
+<p class="muted">{% if r.sort == "confidence" %}{{ _("Sorted by confidence, highest first. Criteria rows follow, by RS rank.") }}{% elif r.sort == "rs" %}{{ _("Sorted by RS rank, best first. Rows without a rank come last.") }}{% else %}{{ _("Sorted by name, A to Z.") }}{% endif %}</p>
+{% if r.filtered_empty %}
+<div class="empty"><p class="title">{{ _("Nothing matches these filters") }}</p><p>{{ _("No recommendation matches the filters you chose.") }}</p><p><a href="{{ r.clear_href }}">{{ _("Clear filters") }}</a></p></div>
+{% else %}
+{% if r.lead %}
+<section aria-labelledby="rec-top">
+<h2 id="rec-top">{{ _("Top of the list") }}</h2>
+<div class="lead">
+  {% for x in r.lead %}
+  <article>
+    <div class="rank">{{ _("No.") }} {{ x.rank }}</div>
+    <h3>{% if x.href %}<a href="{{ x.href }}">{{ x.name }}</a>{% else %}{{ x.name }}{% endif %}</h3>
+    <p class="meta">{% if x.isin %}{{ x.isin }}{% else %}{{ _("ISIN not in data") }}{% endif %} · {{ x.sector | plain }}</p>
+    <div class="tags">{{ badge(x.action) }}{{ tags(x) }}</div>
+    {{ confidence(x, true) }}
+    {{ reason(x) }}
+    <div class="facts"><span><span class="k">{{ _("Price") }}</span>{{ x.price | number }}</span><span><span class="k">{{ _("4 weeks") }}</span>{{ change(x) }}</span><span><span class="k">{{ _("To stop") }}</span>{{ stop(x) }}</span></div>
+  </article>
+  {% endfor %}
+</div>
+</section>
+{% endif %}
+{% if r.list_rows %}
+<section aria-labelledby="rec-all">
+<h2 id="rec-all">{{ _("All recommendations") }}</h2>
+<div class="rec cols" aria-hidden="true"><span>#</span><span>{{ _("Stock and reason") }}</span><span>{{ _("Signal") }}</span><span>{{ _("Confidence") }}</span><span class="num">{{ _("4 weeks") }}</span><span class="num">{{ _("To stop") }}</span><span></span></div>
+<ol class="rec" start="{{ r.list_rows[0].rank }}">
+  {% for x in r.list_rows %}
+  <li>
+    <span class="rk" aria-hidden="true">{{ x.rank }}</span>
+    <div class="who">{% if x.href %}<a class="name" href="{{ x.href }}">{{ x.name }}</a>{% else %}<span class="name">{{ x.name }}</span>{% endif %}{{ price_flag(prices.reason(x.name, x.key or x.isin)) }}
+      <div class="meta"><span class="isin">{% if x.isin %}{{ x.isin }}{% else %}{{ _("ISIN not in data") }}{% endif %} · </span>{{ x.sector | plain }}</div>
+      {{ reason(x) }}</div>
+    <div class="sig">{{ badge(x.action) }}{{ tags(x) }}</div>
+    <div class="sc">{{ confidence(x) }}</div>
+    <div class="reason-cell">{{ reason(x, "reason") }}</div>
+    <span class="chg"><span class="cell-label" aria-hidden="true">{{ _("4 weeks") }} </span>{{ change(x) }}</span>
+    <span class="stop"><span class="cell-label" aria-hidden="true">{{ _("To stop") }} </span>{{ stop(x) }}</span>
+    <span class="chev" aria-hidden="true">{% if x.href %}›{% endif %}</span>
+  </li>
+  {% endfor %}
+</ol>
+</section>
+{% endif %}
+{% set paging = r.paging %}
+<nav class="pager" aria-label="{{ _("Pages of recommendations") }}">
+  <span class="pager-range">{{ paging.start + 1 }}–{{ paging.end }} {{ _("of") }} {{ paging.total }}</span>
+  {% if paging.prev %}<a href="{{ paging.prev }}">{{ _("Previous") }}</a>{% else %}<span class="muted">{{ _("Previous") }}</span>{% endif %}
+  {% for w in paging.window %}{% if w is none %}<span class="pager-gap" aria-hidden="true">…</span>{% elif w.current %}<span class="pager-current" aria-current="page">{{ w.number }}</span>{% else %}<a href="{{ w.href }}">{{ w.number }}</a>{% endif %}{% endfor %}
+  {% if paging.next %}<a href="{{ paging.next }}">{{ _("Next") }}</a>{% else %}<span class="muted">{{ _("Next") }}</span>{% endif %}
+</nav>
+{% endif %}
+{% endif %}
+<p class="muted">{{ _("Confidence is the agent's own rating of its call, from 5 to 95. Strong is {strong} or more, Moderate {moderate} to {strong_less}, Low under {moderate}. Rows tagged Criteria only or Newsletter buy are not a call of the agent: they pass the candidate rules, with no live price or stop check. A recommendation is a signal to look closer, not an order.").format(strong=strong_min, moderate=moderate_min, strong_less=strong_min - 1) }}</p>
+{% endif %}
+{% endblock %}

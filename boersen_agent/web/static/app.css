@@ -594,3 +594,10 @@ table.stocks td.c-isin { white-space: nowrap; }
   header nav { gap: 8px; }
   header nav a, header .signout, header .signout:hover { letter-spacing: 0; }
 }
+
+/* Live number reading under the trade form's number fields (issue 202). Glyph and words carry the meaning; the colour
+   only supports them and uses the existing text, attention and error colours. */
+.number-echo { display: block; margin-top: 2px; font-size: 14px; color: var(--body); }
+.number-echo:empty { display: none; }
+.number-echo[data-state="ambiguous"] { color: var(--amber-ink); }
+.number-echo[data-state="error"] { color: var(--red); }

@@ -335,6 +335,22 @@ class GermanWholePagesTests(LanguageWebBase):
         self.assertIn("5 Nov 2026 · 1,000.00 EUR", text)
         self.assertNotIn("Schattiert", text)
 
+    def test_trade_form_number_echo_german(self):  # #202
+        text = self.german("/trades/record")
+        for word in ("read as", "Ambiguous", "Not a number"):
+            self.assertNotIn(word, text)
+        self.assertIn("Menge", text)  # the field labels are unchanged
+        for typed, expected in (("1.234,56", "✓ gelesen als 1.234,56"), ("1,234", "? Mehrdeutig: 1,234 oder 1.234?"),
+                                ("abc", "✗ Keine Zahl")):
+            r = self.client.get("/trades/read-number", params={"value": typed})
+            self.assertEqual(r.json()["text"], expected)
+            for word in ("read as", "Ambiguous", "Not a number", " or "):
+                self.assertNotIn(word, r.json()["text"])
+        self.set_language("en")
+        r = self.client.get("/trades/read-number", params={"value": "1,234"})
+        self.assertEqual(r.json()["text"], "? Ambiguous: 1.234 or 1,234?")
+        self.assertNotIn("oder", r.text)
+
     def test_market_view_and_confidence_german(self):
         text = self.german("/")
         self.assertIn("Defensiv · Konfidenz 35", text)

@@ -348,7 +348,7 @@ def _plotly_js() -> bytes:
 
 
 STATIC_TYPES = {"plotly.min.js": "application/javascript", "charts.js": "application/javascript",
-                "app.css": "text/css"}
+                "app.css": "text/css", "trade_form.js": "application/javascript"}
 
 
 def app_css_version() -> str:

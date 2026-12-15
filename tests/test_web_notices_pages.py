@@ -170,6 +170,58 @@ class AcknowledgeTests(NoticePagesBase):
         self.assertEqual(len(ids(r.text)), 2)
 
 
+NEXT = re.compile(r'name="next" value="([^"]*)"')
+
+
+class NextFieldTests(NoticePagesBase):
+    """#302: the hidden `next` of "Got it" is the page's own address for a GET, "/" for a POST answer."""
+
+    def nexts(self, html):
+        values = NEXT.findall(html)
+        self.assertTrue(values, "no Got it form on the page")
+        return set(values)
+
+    def test_a_get_page_keeps_its_own_path_and_query(self):
+        self.assertEqual(self.nexts(self.page(path="/stocks?x=1")), {"/stocks?x=1"})
+        self.assertEqual(self.nexts(self.page(path="/positions")), {"/positions"})
+
+    def test_the_review_page_after_a_valid_post_sends_next_to_the_root(self):
+        r = self.client.post("/trades/record/review", data=dict(NEW_BUY, csrf=self.csrf(self.page())))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.nexts(r.text), {"/"})
+
+    def test_the_error_page_after_an_invalid_post_sends_next_to_the_root(self):
+        r = self.client.post("/trades/record/review", data=dict(NEW_BUY, quantity="x", csrf=self.csrf(self.page())))
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.nexts(r.text), {"/"})
+
+    def test_a_settings_post_answer_sends_next_to_the_root(self):
+        r = self.client.post("/settings/reset", data={"setting": "nope", "csrf": self.csrf(self.page())})
+        self.assertEqual(r.status_code, 400)  # an unknown setting: the Settings page answers the POST itself
+        self.assertEqual(self.nexts(r.text), {"/"})
+
+    def test_a_successful_settings_reset_redirects_to_the_settings_page_which_sends_its_own_path(self):
+        r = self.client.post("/settings/reset", data={"setting": "report.language", "csrf": self.csrf(self.page())})
+        self.assertEqual((r.status_code, r.headers["location"]), (303, "/settings?notice=reset"))
+        self.assertEqual(self.nexts(self.page(path="/settings?notice=reset")), {"/settings?notice=reset"})
+
+    def test_got_it_without_script_after_a_post_answer_lands_on_the_overview_and_hides_the_notice(self):
+        r = self.client.post("/trades/record/review", data=dict(NEW_BUY, csrf=self.csrf(self.page())))
+        html = r.text
+        first = ids(html)[0]
+        ack = self.ack(first, html, next_=NEXT.search(html).group(1))
+        self.assertEqual((ack.status_code, ack.headers["location"]), (303, "/"))
+        self.assertEqual(self.stored(), {first})
+        landed = self.client.get(ack.headers["location"])
+        self.assertEqual(landed.status_code, 200)
+        self.assertIn("Overview", landed.text)
+        self.assertNotIn(first, ids(landed.text))
+
+
+NEW_BUY = {"kind": "buy", "security": "new", "isin": "DE0000000009", "symbol": "NEU.DE", "name": "Neuwert",
+           "quantity": "3", "price": "10", "currency": "EUR", "fee": "1", "date": "2026-10-02"}
+
+
 class ReadOnlyFolderTests(NoticePagesBase):
     def test_the_notice_stays_and_a_short_message_shows_without_the_path(self):
         html = self.page()

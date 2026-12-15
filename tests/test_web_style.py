@@ -326,7 +326,7 @@ class RecommendationsStyleTests(StyleTestCase):
 
     def test_phone_and_touch_name_links_are_44_px(self):
         css = self.css()
-        self.assertIn("@media (max-width: 640px), (pointer: coarse) {", css)
+        self.assertIn("@media (max-width: 900px), (pointer: coarse) {", css)
         self.assertRegex(css, r"\.rec a\.name, \.lead h3 a \{[^}]*min-height: 44px")
 
 

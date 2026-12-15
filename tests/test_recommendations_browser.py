@@ -5,7 +5,7 @@ from tests.test_browser import (DESKTOP_HEIGHT, DESKTOP_WIDTH, PHONE_HEIGHT, PHO
 from tests.test_recommendations import call, seed
 
 TABLET_WIDTH, TABLET_HEIGHT = 768, 1024
-SIZES = [(PHONE_WIDTH, PHONE_HEIGHT), (TABLET_WIDTH, TABLET_HEIGHT), (DESKTOP_WIDTH, DESKTOP_HEIGHT)]
+SIZES = [(PHONE_WIDTH, PHONE_HEIGHT), (641, 900), (TABLET_WIDTH, TABLET_HEIGHT), (DESKTOP_WIDTH, DESKTOP_HEIGHT)]
 PATHS = ["/recommendations", "/recommendations?show=strong", "/recommendations?sort=rs",
          "/recommendations?sector=Nope"]
 

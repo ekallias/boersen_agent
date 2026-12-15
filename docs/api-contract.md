@@ -10,6 +10,7 @@ Decisions behind it: LAN only, one owner account, English UI, desktop first, Pha
 - Base path `/api`. JSON, UTF-8. All endpoints are `GET` except `POST /api/login` and `POST /api/logout`, and the
   Settings forms (`POST /settings`, `POST /settings/reset`, `POST /settings/models`, `POST /settings/split`, `POST /settings/rules`, see "Settings" below; the one
   exception to read-only, #68, #99),
+  the notice acknowledgement (`POST /notices/acknowledge`, see "Notices" below; #269),
   and the signed-in trade forms (`/trades/...` POST routes, see "Trades" below; the only writes to the portfolio, #69).
   The web app never writes to config.toml or rules; the portfolio is written only by the two trade save paths.
 - Auth: session cookie `ba_session` (HttpOnly, SameSite=Lax). Every endpoint except `/healthz`,
@@ -190,6 +191,28 @@ characters; it need not be in the list (a model that a later `config.toml` no lo
 - The web view follows the report language (`report.language`): its pages, Settings page, charts and number and date
   formats are in German when it is `de`, and in English otherwise. The language is read on each request, so a saved
   change applies without a restart. The JSON API keys, codes and error messages stay in English whatever the language.
+
+## Notices (#267, #268, #269): pop-ups until acknowledged
+
+Every signed-in HTML page shows the current notices (failed run, stale data, and the four stop states of held
+securities; see `web/notices.py`) as one region named "Notices" ("Hinweise" in German), at most eight at a time, each with
+its own "Got it" button, and a line "N more notices" for the rest. A page with no notice has no region. The sign-in
+page has none. The inline failed-run and stale-data notices stay as they are.
+
+This is a page form, not part of the JSON API; it has no `/api` route.
+
+- The one write: the acknowledged ids are kept in the file `acknowledged-notices.json` in the data folder (never in
+  `agent.db`), shared by all of the owner's browsers and sessions, and they survive a restart. A stop notice is
+  acknowledged for the rest of its ISO week; the next week's notice has a new id and is shown.
+- `POST /notices/acknowledge`: form fields `id` (a current notice), `csrf` (the session's token, as in Settings) and
+  `next` (a path on this site: one leading `/`, not `//`, no backslash or scheme; anything else is read as `/`).
+  Acknowledges that one notice only and answers `303` to `next`. A wrong or missing `csrf` gives `400` and the
+  Settings form's message, and acknowledges nothing. Signed out: `303` to `/login`, nothing acknowledged. An id that is
+  not a current notice is ignored. When the file cannot be written: `500`, the page with the message "Could not
+  save this. Try again." and the notice still listed; no path or error text is shown.
+- With JavaScript (`static/notices.js`, written into the page) the form is sent with the header `X-Notice-Fetch: 1`:
+  the answer is `200` with the new region as HTML (so a notice beyond the limit can appear), `400` or `500` without
+  text, and the script removes only that notice, or shows the same short message in place.
 
 ## Trades (#69): the only writes to the portfolio
 

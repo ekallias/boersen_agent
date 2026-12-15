@@ -1,0 +1,17 @@
+{# The notice region (#269): one list, each notice with its own "Got it" form. Text from the data is escaped. #}
+<section class="notices" id="notices" aria-label="{{ _("Notices") }}" data-error="{{ _("Could not save this. Try again.") }}">
+  <ul>
+  {% for n in notice_region.shown %}
+    <li class="popup popup-{{ n.tone }}" data-id="{{ n.id }}">
+      <span class="popup-text">{{ n.text }}</span>
+      <form method="post" action="/notices/acknowledge">
+        <input type="hidden" name="id" value="{{ n.id }}">
+        <input type="hidden" name="csrf" value="{{ notice_region.csrf }}">
+        <input type="hidden" name="next" value="{{ notice_next }}">
+        <button type="submit">{{ _("Got it") }}</button>
+      </form>
+    </li>
+  {% endfor %}
+  </ul>
+  {% if notice_region.more %}<p class="notices-more">{{ notice_region.more_text }}</p>{% endif %}
+</section>

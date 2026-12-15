@@ -29,6 +29,8 @@
   <form method="post" action="/logout" class="logout-form"><button type="submit" class="signout">{{ _("Sign out") }}</button></form>
   {% endif %}
 </header>
+{% if notice_region %}{% include "_notices.html" %}
+<script>{{ notices_js() | safe }}</script>{% endif %}
 <main>
 <p class="eyebrow">{% block eyebrow %}Börsen Agent{% endblock %}</p>
 {% block content %}{% endblock %}

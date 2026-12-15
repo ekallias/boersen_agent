@@ -315,6 +315,21 @@ class ComponentTests(StyleTestCase):
                 self.assertIn("outline-offset: 2px", rule)
 
 
+class RecommendationsStyleTests(StyleTestCase):
+    """The Recommendations block (#284): its marker, the focus ring around a row and the phone tap height."""
+
+    def test_block_marker_and_row_focus_ring(self):
+        css = self.css()
+        self.assertIn("/* Recommendations (issue 284)", css)
+        self.assertIn("outline: 2px solid var(--link)", rules_for(css, ".rec > li:has(a:focus-visible)"))
+        self.assertIn("outline: none", rules_for(css, ".rec a.name:focus-visible"))  # the ring is the row's, once
+
+    def test_phone_and_touch_name_links_are_44_px(self):
+        css = self.css()
+        self.assertIn("@media (max-width: 640px), (pointer: coarse) {", css)
+        self.assertRegex(css, r"\.rec a\.name, \.lead h3 a \{[^}]*min-height: 44px")
+
+
 class FontFileTests(StyleTestCase):
     def test_font_files_are_served_as_woff2(self):
         for name in ["fraunces-500-600.woff2", "inter-400-600.woff2"]:

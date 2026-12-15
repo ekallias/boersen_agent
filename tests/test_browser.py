@@ -329,7 +329,7 @@ CURRENT_ITEM_JS = ("Array.from(document.querySelectorAll('header nav a[aria-curr
                    ".map(a => a.textContent.trim())")
 # #73: the item of the current page is marked; daily, issue and security pages mark none (by design).
 CURRENT_ITEM = {
-    "overview": ["Overview"], "positions": ["Positions"], "positions-whatif": ["Positions"],
+    "overview": ["Overview"], "positions": ["Positions"], "positions-whatif": ["Positions"], "recommendations": ["Recommendations"],
     "stocks": ["Stocks"], "stock": ["Stocks"], "stock-long-name": ["Stocks"], "archive": ["Archive"],
     "settings": ["Settings"], "daily": [], "issue": [], "security": [],
 }
@@ -359,7 +359,7 @@ class HeaderNavigationBrowserTests(BrowserTestCase):
         page.goto(f"{self.server.url}/positions")
         page.wait_for_load_state("networkidle")
         nav = page.locator("header nav").bounding_box()
-        for label in ["Overview", "Positions", "Stocks", "Archive", "Sign out"]:
+        for label in ["Overview", "Positions", "Recommendations", "Stocks", "Archive", "Sign out"]:
             with self.subTest(item=label):
                 selector = "header .signout" if label == "Sign out" else f"header nav a:text-is('{label}')"
                 box = page.locator(selector).bounding_box()

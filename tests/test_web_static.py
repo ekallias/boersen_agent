@@ -25,7 +25,7 @@ class StaticContentTests(unittest.TestCase):
         self.client = TestClient(ws.make_app(self.root))
         self.client.post("/login", data={"password": ws.PASSWORD})
         a = pfs.CASES[0]["isin"]
-        self.paths = ["/", "/stocks", f"/stocks/{a}", "/positions", f"/securities/{a}",
+        self.paths = ["/", "/stocks", "/recommendations", f"/stocks/{a}", "/positions", f"/securities/{a}",
                       f"/daily/{ws.DAILY_DATE}", f"/issues/{ws.ISSUE_KEY}", "/trades", "/archive", "/login"]
 
     def pages(self):

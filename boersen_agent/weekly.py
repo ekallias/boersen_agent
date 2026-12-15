@@ -9,7 +9,7 @@ from __future__ import annotations
 import html
 from pathlib import Path
 
-from . import pricechart, svgcharts
+from . import badges, pricechart, svgcharts
 from .brief import news_line_filled, sparkline, write_pdf
 from .i18n import _, action, date_long, date_short, num, reason
 from .names import nice_name
@@ -21,12 +21,8 @@ SERIF = "Georgia, 'Fraunces', serif"
 SANS = "'Inter', system-ui, sans-serif"
 CARD_WIDTH = 330  # the small price cards of the stock section; the section note uses the same width (#105)
 
-# tag colours per action: (background, text)
-TAG = {
-    "SELL": ("#F4DAD7", "#8C1A13"), "REDUCE": ("#F8E3CF", "#8A4B00"), "REVIEW": ("#F1E7C6", "#5E4A00"),
-    "WATCH": ("#DDE7F5", "#1F3A5F"), "BUY": ("#DCEBE2", "#14502F"), "ADD": ("#DCEBE2", "#14502F"),
-    "HOLD": ("#E8E4DA", "#4A4F57"),
-}
+# tag colours per action: (background, text) from the one badge palette (#196); an outlined tag also has an edge
+TAG = {code: (b.bg, b.fg) for code, b in badges.PALETTE.items()}
 VERDICT_COLOUR = {"confirmed": GREEN, "questionable": AMBER, "contradicted": RED}
 REC_TAG = {"K": ("BUY", GREEN), "V": ("SELL", RED), "H": ("HOLD", MUTED)}  # code -> (action code, colour)
 SIGN = {1: ("+", GREEN), -1: ("–", RED), 0: ("·", MUTED), None: ("?", MUTED)}
@@ -40,9 +36,10 @@ def esc(v) -> str:
 def _tag(code: str | None, conf: int | None = None) -> str:
     if not code:
         return "–"
-    bg, fg = TAG.get(code.upper(), ("#E8E4DA", INK))
+    b = badges.badge_for(code)
+    edge = f";border:{badges.EDGE_WIDTH:g}px solid {b.edge};padding:{2 - badges.EDGE_WIDTH:g}px {6 - badges.EDGE_WIDTH:g}px" if b.edge else ""
     suffix = f" <span class='conf'>{conf}</span>" if conf is not None else ""
-    return f"<span class='tag' style='background:{bg};color:{fg}'>{esc(action(code).upper())}</span>{suffix}"
+    return f"<span class='tag' style='background:{b.bg};color:{b.fg}{edge}'>{esc(action(code).upper())}</span>{suffix}"
 
 
 def _pct(v, nd=1) -> str:

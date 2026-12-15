@@ -836,6 +836,7 @@ class ArchiveOrderTests(ApiTestCase):
         self.assertEqual(r.status_code, 200)
         # No analysis is stored for these days, so they are plain text (#224); each still has its file button.
         self.assertEqual(r.text.count('href="/api/reports/'), 520)
+        self.assertEqual(r.text.count("no AI analysis"), 520)  # each of the 520 days has no page, so each shows the note
         self.assertIn('href="/api/reports/2024-01-01_daily-brief.md"', r.text)
 
     # ---- a daily item links to a page only when a daily analysis is stored (#224)
@@ -884,6 +885,12 @@ class ArchiveOrderTests(ApiTestCase):
         self.assertIn('href="/daily/2026-02-20"', r.text)
         self.assertNotIn('href="/daily/2026-02-27"', r.text)
         self.assertEqual(r.text.count("no AI analysis"), 1)
+        note = '<span class="muted">no AI analysis</span>'
+        self.assertEqual(r.text.count(note), 1)  # the note is muted (#224)
+        for title, has_note in (("Daily brief 27 Feb 2026", True), ("Daily brief 20 Feb 2026", False)):
+            start = r.text.index(title)  # the title and the note are in the same table cell
+            cell = r.text[start:r.text.index("</td>", start)]
+            self.assertEqual(note in cell, has_note, title)
         self.assertIn('href="/api/reports/2026-02-27_daily-brief.md"', r.text)  # the file buttons stay
         self.assertIn('href="/api/reports/2026-02-20_daily-brief.md"', r.text)
         self.assertEqual(self.client.get("/api/reports/2026-02-27_daily-brief.md").status_code, 200)

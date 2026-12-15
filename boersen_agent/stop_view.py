@@ -8,6 +8,7 @@ pages and reports show the broken level as the stop and the distance from it. Pu
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import date, datetime, timedelta
 
 from .i18n import _, num
 
@@ -87,3 +88,24 @@ def stop_event(live: Mapping | None, near_stop_pct: float) -> str | None:
     if dist is not None and dist < near_stop_pct:
         return "near-stop"
     return None
+
+
+MEMORY_WEEKS = 4  # the 4-week memory of the breach rule
+
+
+def breach_weeks(run: date | datetime | str, weeks_ago: int) -> tuple[int, int]:
+    """The ISO weeks of a breach (#196): (week of the weekly close that broke the low, week its signal runs until).
+
+    `run` is the run date (an ISO string, a date or a datetime); `weeks_ago` counts from the last completed week
+    (0 = that week). A week is completed once it is over: any later week, the weekend, or Friday from 23:00 (the
+    rule of rules.week_complete). The second week is the first plus MEMORY_WEEKS, also across a year change."""
+    if isinstance(run, str):
+        run = datetime.fromisoformat(run)
+    day = run.date() if isinstance(run, datetime) else run
+    hour = run.hour if isinstance(run, datetime) else 0
+    complete = day.weekday() >= 5 or (day.weekday() == 4 and hour >= 23)
+    monday = day - timedelta(days=day.weekday())
+    if not complete:
+        monday -= timedelta(days=7)
+    first = monday - timedelta(days=7 * int(weeks_ago))
+    return first.isocalendar()[1], (first + timedelta(days=7 * MEMORY_WEEKS)).isocalendar()[1]

@@ -66,8 +66,12 @@ def _failed_run_notice(store: ReadOnlyStore) -> dict | None:
 
 
 def _page(request: Request, name: str, title: str, status_code: int = 200, **ctx) -> HTMLResponse:
-    return templates.TemplateResponse(request, name, {"title": title, "authenticated": True, **ctx},
-                                      status_code=status_code)
+    from . import notice_pages  # the pop-up notices (#269) of every signed-in page; imported here to avoid a cycle
+    query = request.url.query
+    return templates.TemplateResponse(
+        request, name, {"title": title, "authenticated": True, "notice_region": notice_pages.region(request),
+                        "notice_next": request.url.path + (f"?{query}" if query else ""), **ctx},
+        status_code=status_code)
 
 
 def _store(request: Request):
@@ -372,6 +376,15 @@ def app_css_version() -> str:
 
 
 templates.env.globals["app_css_version"] = app_css_version
+
+
+def notices_js() -> str:
+    """static/notices.js, written into the page of a signed-in user who has notices (#269): the script is small, and
+    a page with no notices carries no script at all."""
+    return (STATIC_DIR / "notices.js").read_text(encoding="utf-8")
+
+
+templates.env.globals["notices_js"] = notices_js
 
 
 @router.get("/static/{name}")

@@ -606,3 +606,18 @@ table.stocks td.c-isin { white-space: nowrap; }
 .number-echo:empty { display: none; }
 .number-echo[data-state="ambiguous"] { color: var(--amber-ink); }
 .number-echo[data-state="error"] { color: var(--red); }
+
+/* Notice pop-ups: a stack of small notices above the page content. It is at most 40 % of the window high
+   and scrolls inside itself, so the page below stays reachable. */
+.notices { max-width: 1100px; margin: 0 auto; padding: 12px 24px 0; box-sizing: border-box; max-height: 40vh;
+  overflow-y: auto; }
+.notices ul { list-style: none; margin: 0; padding: 0; }
+.notices .notice.popup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 8px;
+  border: 1px solid var(--rule); border-left: 3px solid var(--amber); color: var(--amber-ink);
+  overflow-wrap: anywhere; }
+.notices .notice.popup.error { border-left-color: var(--red); color: var(--red); }
+.notices .notice-text { flex: 1 1 14em; min-width: 0; }
+.notices form { margin: 0; }
+.notices .notice-error { flex: 1 1 100%; margin: 0; color: var(--red); }
+.notices-more { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
+@media (max-width: 600px) { .notices { padding: 12px 16px 0; } }

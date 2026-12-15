@@ -41,6 +41,17 @@ def shown_stop(live: Mapping | None) -> dict:
     return {"stop": level, "dist_to_stop_pct": dist, "stop_broken": True}
 
 
+def breach_age(live: Mapping | None) -> int | None:
+    """How many completed weeks ago the 9-month low was broken (#197): 0 is the last completed week.
+    None unless the security is broken (`stop_broken`) and the stored `breach_weeks_ago` is a whole number >= 0."""
+    if not stop_broken(live):
+        return None
+    weeks = live.get("breach_weeks_ago")
+    if isinstance(weeks, bool) or not isinstance(weeks, int) or weeks < 0:
+        return None
+    return weeks
+
+
 def stop_caption(live: Mapping | None) -> str:
     """The chart caption of a security: `Price <price> · <stop word> <stop>` as a new run writes it (#173, #219).
 

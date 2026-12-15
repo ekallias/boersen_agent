@@ -93,7 +93,12 @@
       {% endif %}
       <span class="attn-conf"><span class="conf-num">{{ a.confidence | number(0) }}</span><progress class="conf-bar" max="100" value="{{ a.confidence or 0 }}" aria-hidden="true"></progress></span>
       {% if a.stop_broken %}
-      <span class="attn-dist">{{ a.dist_to_stop_pct | signed_pct }} {{ _("from broken low") }}</span>
+      {% set state = a.dist_to_stop_pct | breach_state %}
+      {% if state %}
+      <span class="attn-dist breach {{ 'breach-below' if state == 'below' else 'breach-above' }}"><span aria-hidden="true">✕</span> {% if state == "below" %}{{ a.dist_to_stop_pct | abs | pct }} {{ _("below the broken low") }}{% elif state == "above" %}{{ a.dist_to_stop_pct | abs | pct }} {{ _("above the broken low") }}{% else %}{{ _("at the broken low") }}{% endif %}{% if a.breach_weeks_ago is not none %} ({% if a.breach_weeks_ago == 0 %}{{ _("since last week") }}{% else %}{{ _("since {n} wks").format(n=a.breach_weeks_ago) }}{% endif %}){% endif %}</span>
+      {% else %}
+      <span class="attn-dist">{{ a.dist_to_stop_pct | pct }}</span>
+      {% endif %}
       {% else %}
       {% set zone = a.dist_to_stop_pct | stop_zone %}
       <span class="attn-dist{% if zone %} stop-{{ zone }}{% endif %}">{% if zone == "near" %}{{ _("Near") }} · {% elif zone == "caution" %}{{ _("Caution") }} · {% endif %}{{ a.dist_to_stop_pct | pct }}{% if a.dist_to_stop_pct is not none %} {{ _("to stop") }}{% endif %}</span>

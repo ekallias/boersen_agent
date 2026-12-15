@@ -129,6 +129,9 @@ progress.conf-bar::-webkit-progress-value { background: var(--ink); }
 progress.conf-bar::-moz-progress-bar { background: var(--ink); }
 .attn-dist.stop-near { color: var(--red); font-weight: 600; }
 .attn-dist.stop-caution { color: var(--amber-ink); }
+/* Breach text (issue 197): a broken low in the attention row. Red and semibold below the low, green at or above it. */
+.attn-dist.breach-below { color: var(--red); font-weight: 600; }
+.attn-dist.breach-above { color: var(--green); }
 /* Value history: an inline SVG with ink line; the unknown totals leave a gap in the line. */
 .history { display: block; width: 100%; height: auto; margin: 6px 0 10px; }
 .history .axis { stroke: var(--rule); stroke-width: 1; }

@@ -157,7 +157,7 @@ class WebBrokenStopTests(unittest.TestCase):
 
         page = self.client().get("/").text
         self.assertIn("Low broken at 100.00", page)
-        self.assertRegex(page, r"−3\.4\u2009% from broken low")
+        self.assertRegex(page, r"3\.4\u2009% below the broken low \(since 1 wks\)")  # #197
 
     def test_positions_row_and_nearest_stop_skip_the_broken_low(self):
         ps.seed_positions(self.root, calls=[(ps.ALPHA, "Alpha", "SELL", 70, BROKEN),
@@ -200,7 +200,7 @@ class WebSignedBrokenDistanceTests(unittest.TestCase):
         row = {r["key"]: r for r in client.get("/api/overview").json()["attention"]}[ps.ALPHA]
         self.assertTrue(row["stop_broken"])
         self.assertAlmostEqual(row["dist_to_stop_pct"], 1.0, places=6)
-        self.assertRegex(client.get("/").text, r"\+1\.0\u2009% from broken low")
+        self.assertRegex(client.get("/").text, r"1\.0\u2009% above the broken low \(since 1 wks\)")  # #197
 
         prow = {r["key"]: r for r in client.get("/api/positions").json()["rows"]}[ps.ALPHA]
         self.assertTrue(prow["stop_broken"])

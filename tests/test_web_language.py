@@ -15,6 +15,7 @@ from boersen_agent import i18n, marketdata
 from boersen_agent.web import formats, pages
 from boersen_agent.store import Store
 from boersen_agent.web import settings as web_settings
+from tests import overview_support
 from tests import web_support as ws
 from tests.test_web_settings import valid_form
 
@@ -600,3 +601,42 @@ class GermanEdgeCaseTests(LanguageWebBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PerformanceBlockLanguageTests(LanguageWebBase):
+    """#206: the performance block reads in the report language, numbers in German format, the API stays English."""
+
+    def seed_perf(self):
+        overview_support.save_snapshots(self.root, [("2026-11-01", 1000.0, False), ("2026-11-09", 1042.0, False)])
+        overview_support.save_prices(self.root, "test:^GSPC", [("2026-11-01", 4000.0), ("2026-11-09", 4124.0)])
+
+    def test_english_block(self):
+        self.seed_perf()
+        html = self.client.get("/").text.replace("\u2009", " ")
+        self.assertIn("<h2>Performance against benchmark</h2>", html)
+        self.assertIn("Portfolio +4.2 % · S&amp;P 500 +3.1 % · Difference +1.1 points", html)
+        self.assertIn("100 = 1 Nov 2026", html)
+        self.assertIn("Time-weighted: deposits and withdrawals do not count.", html)
+        self.assertIn("Portfolio 104.2", html)
+
+    def test_german_block_with_comma_decimals(self):
+        self.seed_perf()
+        self.set_language("de")
+        html = self.client.get("/").text
+        self.assertIn("<h2>Entwicklung gegen Vergleichsindex</h2>", html)
+        self.assertIn("Depot +4,2 % · S&amp;P 500 +3,1 % · Differenz +1,1 Punkte", html)
+        self.assertIn("100 = 01.11.2026", html)
+        self.assertIn("Zeitgewichtet: Ein- und Auszahlungen zählen nicht.", html)
+        self.assertIn("Kursindex in US-Dollar, ohne Dividenden", html)
+        self.assertIn("Depot 104,2", html)
+        self.assertIn("Indexwerte anzeigen", html)
+        self.assertNotIn("Difference +", html)
+
+    def test_german_sentence_with_one_known_value_and_the_api_stays_english(self):
+        self.set_language("de")
+        html = self.client.get("/").text
+        self.assertIn("Weniger als zwei bekannte Werte, daher gibt es noch keinen Vergleich", html)
+        self.seed_perf()
+        body = self.client.get("/api/overview").json()
+        self.assertEqual(body["performance"]["benchmark_label"], "S&P 500")
+        self.assertEqual(body["performance"]["difference_pp"], 1.1)

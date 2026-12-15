@@ -338,3 +338,78 @@ class OverviewChangesBrowserTests(BrowserTestCase):
                 self.assertLess(box["y"], page.locator("ul.attention").bounding_box()["y"])
                 self.assertEqual(seen["errors"], [])
                 self.assertEqual(seen["external"], [])
+
+
+class OverviewPerformanceBrowserTests(BrowserTestCase):
+    """#206: the performance block draws two differently styled lines with end labels, a baseline label and an
+    opening table; it fits 390 px."""
+
+    @classmethod
+    def seed(cls, root):
+        overview_support.seed_overview(root)
+        overview_support.save_prices(root, "test:^GSPC", [(overview_support.DAY1, 4000.0),
+                                                          (overview_support.DAY2, 4100.0),
+                                                          (overview_support.DAY3, 4200.0)])
+
+    def open_overview(self, width, height):
+        context, seen = self.open_context(width, height)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(self.server.url + "/")
+        page.wait_for_load_state("networkidle")
+        return page, seen
+
+    def test_two_lines_with_different_styles_labels_and_baseline(self):
+        page, seen = self.open_overview(DESKTOP_WIDTH, DESKTOP_HEIGHT)
+        svg = page.locator("svg.perf")
+        svg.scroll_into_view_if_needed()
+        self.assertEqual(svg.locator("path.line").count(), 2)
+        mine = page.evaluate("getComputedStyle(document.querySelector('.perf .line.mine')).strokeDasharray")
+        bench = page.evaluate("getComputedStyle(document.querySelector('.perf .line.bench')).strokeDasharray")
+        self.assertEqual(mine, "none")
+        self.assertNotEqual(bench, "none")
+        colours = page.evaluate("['mine', 'bench'].map(c => getComputedStyle(document.querySelector('.perf .line.' + c)).stroke)")
+        self.assertNotEqual(colours[0], colours[1])
+        self.assertEqual(svg.locator(".endlabel").all_text_contents(), ["Portfolio 115.0", "S&P 500 105.0"])
+        self.assertEqual(svg.locator(".base-label").text_content(), "100 = 1 Nov 2026")
+        self.assertIn("Portfolio +15.0", svg.get_attribute("aria-label").replace("\u2009", " "))
+        self.assertIn("S&P 500 +5.0", svg.get_attribute("aria-label").replace("\u2009", " "))
+        self.assertEqual(seen["errors"], [])
+
+    def test_the_table_fallback_opens_with_the_index_values(self):
+        page, _ = self.open_overview(DESKTOP_WIDTH, DESKTOP_HEIGHT)
+        details = page.locator("details.perf-values")
+        details.scroll_into_view_if_needed()
+        self.assertFalse(details.locator("table").is_visible())
+        details.locator("summary").click()
+        self.assertTrue(details.locator("table").is_visible())
+        self.assertEqual(details.locator("tr.perf-row").count(), 3)
+        self.assertEqual(details.locator("tr.perf-row").nth(2).locator("td").all_text_contents(),
+                         ["9 Nov 2026", "115.0", "105.0"])
+
+    def test_the_phone_page_has_no_sideways_scroll(self):
+        page, seen = self.open_overview(PHONE_WIDTH, PHONE_HEIGHT)
+        page.locator("details.perf-values summary").click()
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), PHONE_WIDTH)
+        self.assertEqual(seen["errors"], [])
+
+
+class OverviewPerformanceOneSnapshotBrowserTests(BrowserTestCase):
+    """#206: with one snapshot the block is one short sentence, no chart and no error."""
+
+    @classmethod
+    def seed(cls, root):
+        overview_support.save_snapshots(root, [(overview_support.DAY1, 1000.0, False)])
+
+    def test_one_sentence_instead_of_the_chart(self):
+        context, seen = self.open_context(DESKTOP_WIDTH, DESKTOP_HEIGHT)
+        page = context.new_page()
+        self.watch(page, seen)
+        self.sign_in(page)
+        page.goto(self.server.url + "/")
+        page.wait_for_load_state("networkidle")
+        self.assertEqual(page.locator("svg.perf").count(), 0)
+        self.assertEqual(page.locator(".perf-none").text_content(),
+                         "Fewer than two known values, so there is no comparison with the benchmark yet.")
+        self.assertEqual(seen["errors"], [])

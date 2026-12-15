@@ -57,7 +57,7 @@ class ContractTests(ApiTestCase):
         self.assertEqual(keys(body), {"as_of", "latest_run", "daily", "issue", "total_eur", "value_history", "regime",
                                       "attention", "questions_for_user", "incomplete", "previous_total", "change",
                                       "needs_action", "regime_summary", "value_history_summary",
-                                      "changes", "changes_since"})
+                                      "changes", "changes_since", "performance"})
         self.assertEqual(keys(body["needs_action"]), {"count", "by_action"})
         self.assertEqual(keys(body["regime_summary"]), {"positive", "total", "differing"})
         self.assertEqual(keys(body["daily"]), {"run_date", "headline", "summary", "market_view"})

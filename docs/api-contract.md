@@ -320,6 +320,24 @@ checked and shown for review, and only the review's Save writes, once.
   // Added for "Since the last brief" (#204); existing keys above are unchanged.
   changes: Change[]                 // what changed against the earlier daily run, held securities only; [] when nothing did
   changes_since: date | null        // the earlier daily run it was compared with; null without one (or without suggestions in it)
+
+  // Added for the performance block (#206); existing keys above are unchanged.
+  performance: {
+    start_date: date                // the first snapshot with a known total: index 100 for both lines
+    benchmark_label: string         // "S&P 500" (the symbol is cfg.symbols["sp500"], stored price series "<provider>:<symbol>")
+    points: { date, portfolio: number | null, benchmark: number | null }[]
+                                    // one per known snapshot, oldest first, 2 decimals, both indexed to 100 on start_date.
+                                    // portfolio is the time-weighted index (deposits and withdrawals do not count);
+                                    // benchmark is close / start close * 100, null when no stored close is within 4 days
+                                    // on or before the date (a null breaks the line, nothing is interpolated). Without a
+                                    // benchmark value on start_date every benchmark value is null.
+    portfolio_return_pct: number    // last portfolio point - 100, one decimal
+    benchmark_return_pct: number | null   // last benchmark point - 100, one decimal; null without a benchmark line
+    difference_pp: number | null    // portfolio_return_pct - benchmark_return_pct, in points, one decimal; null without a benchmark line
+    note: null | { kind: "missing_rate", currency: string, date: date }   // a flow in that currency has no stored EUR rate
+                                    //   (EUR{cur}=X) on or before its date; the line ends before the interval it falls in
+         | { kind: "no_base", date: date }                              // the portfolio value on date is zero; the line ends there
+  } | null                          // null with fewer than two snapshots of a known total (and with no snapshots)
 }
 Change = { kind: "sell_new" | "sell_cleared" | "action" | "confidence" | "safety" | "value",
            key: string, name: string,
@@ -332,6 +350,11 @@ absolute change) and holds at most 8 items (the Overview page's lines). The acti
 ones (the AI call of that run, else the rules value, see below). A security that is new or gone between the two
 runs is not a change; a regime row with an unknown state on either side is not a flip; at most three value items,
 only for positions with a known EUR value in both snapshots. Nothing is stored: the items are computed on request.
+`performance` is computed on request from stored snapshots, transactions and stored closes (read-only; nothing is
+fetched or stored). Interval return: `(V1 - F) / V0 - 1` between two known snapshots, F the net outside flow in EUR
+dated after the earlier snapshot up to and including the later one (cash rows by their signed quantity; a buy or sell
+in a currency with no earlier cash row in it counts as a deposit or withdrawal; stored rate of the flow's date, else
+the nearest earlier one). The index is the running product of the interval returns times 100.
 Empty database: all objects `null`, all arrays `[]`; still `200`. `incomplete` is `false`, `needs_action`
 has `count` 0 and four zero counts, `regime_summary` has zeros, `value_history_summary` is `null`, `changes` is `[]` and `changes_since` is `null`.
 

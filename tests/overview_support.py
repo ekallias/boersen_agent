@@ -61,3 +61,19 @@ def seed_overview(root) -> None:
                regime=[regime_row("r1", 1, newsletter=1), regime_row("r2", -1, newsletter=1, diverges=True),
                        regime_row("r3", 0), regime_row("r4", 1)],
                questions=["Testfrage eins?"])
+
+
+def save_prices(root, series: str, closes) -> None:
+    """Stored closes of one series, e.g. 'test:^GSPC' or 'test:EURUSD=X' (#206). closes: [(date, close)]."""
+    store = Store(root / "data" / "agent.db")
+    store.save_prices(series, list(closes), "2026-11-09")
+    store.close()
+
+
+def save_transactions(root, rows) -> None:
+    """rows: dicts with kind, date and the fields Store.add_transaction takes (#206)."""
+    store = Store(root / "data" / "agent.db")
+    for row in rows:
+        store.add_transaction(**{"isin": None, "symbol": None, "name": None, "quantity": None, "price": 0.0,
+                                 "currency": "EUR", "fee": 0.0, "note": None, "asset": "stock", **row})
+    store.close()

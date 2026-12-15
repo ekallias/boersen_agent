@@ -291,6 +291,11 @@ class ReadOnlyStore:
                 self._rows("SELECT date, close FROM prices WHERE series=? AND close IS NOT NULL ORDER BY date",
                            (series,))]
 
+    def prices(self, series: str) -> list[tuple[str, float]]:
+        """The stored closes of one series as (date, close), oldest first (#206). A SELECT on the read-only
+        connection: nothing is fetched or written. [] when the table is missing (an older agent.db)."""
+        return self.price_closes(series)
+
     def split_records(self) -> list[dict]:
         """Recorded stock splits (#168). [] when the table is missing (an older agent.db)."""
         return self._rows("SELECT * FROM splits ORDER BY date, id") if self.has_table("splits") else []

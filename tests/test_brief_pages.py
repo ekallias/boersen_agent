@@ -91,7 +91,7 @@ class BriefPages(AgentFixture):
         return box.position_y + box.margin_height()
 
     # The box path `page._page_box.children[0].children[0].children[0]` below is WeasyPrint's internal layout. It was
-    # checked against WeasyPrint 70.0 (requirements.txt pins weasyprint>=68). Check it again after a WeasyPrint upgrade.
+    # checked against WeasyPrint 70.0 only; 68 and 69 (requirements.txt pins weasyprint>=68) were not checked. Check it again after an upgrade.
     def assert_no_overlap(self, doc):
         """On every page: each section and each action row starts at or below the end of the one before, its content
         ends within it, and no text goes past the page bottom."""

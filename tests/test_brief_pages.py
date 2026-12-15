@@ -44,22 +44,25 @@ def news(n=4):
 
 class BriefPages(AgentFixture):
     """Real brief data from one agent run, per language, then rows changed to the case under test."""
+    _runs: dict = {}  # language -> brief data of its one agent run (criterion 4: built once, reused with a copy)
 
     def setUp(self):
         super().setUp()
         self.addCleanup(i18n.set_lang, "en")
 
     def data(self, lang):
-        self.cfg.report_language = lang
-        got = {}
-        real = brief.daily_data
+        if lang not in BriefPages._runs:
+            self.cfg.report_language = lang
+            got = {}
+            real = brief.daily_data
 
-        def capture(*a, **k):
-            got["d"] = real(*a, **k)
-            return got["d"]
-        with mock.patch.object(brief, "daily_data", side_effect=capture):
-            self.run_agent(FakeAI())
-        return copy.deepcopy(got["d"])
+            def capture(*a, **k):
+                got["d"] = real(*a, **k)
+                return got["d"]
+            with mock.patch.object(brief, "daily_data", side_effect=capture):
+                self.run_agent(FakeAI())
+            BriefPages._runs[lang] = copy.deepcopy(got["d"])
+        return copy.deepcopy(BriefPages._runs[lang])
 
     def busy(self, lang, texts, *, override=True, pill=True):
         """Four action rows with a one-line name, the pill and an override line (up to 80 characters), the market
@@ -85,6 +88,8 @@ class BriefPages(AgentFixture):
     def bottom(box):
         return box.position_y + box.margin_height()
 
+    # The box path `page._page_box.children[0].children[0].children[0]` below is WeasyPrint's internal layout. It was
+    # checked against WeasyPrint 70.0 (requirements.txt pins weasyprint>=68). Check it again after a WeasyPrint upgrade.
     def assert_no_overlap(self, doc):
         """On every page: each section and each action row starts at or below the end of the one before, its content
         ends within it, and no text goes past the page bottom."""

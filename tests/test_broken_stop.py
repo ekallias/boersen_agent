@@ -91,7 +91,7 @@ class StopViewTests(unittest.TestCase):
 
 
 class ReportCellsTests(unittest.TestCase):
-    def test_brief_row_reads_from_broken_low_in_red_with_an_unfilled_bar(self):
+    def test_brief_row_reads_from_broken_low_in_red_with_a_fill_left_of_the_zero_mark(self):
         labels = brief._labels()
         card = {"action": "HOLD", "confidence": "61", "name": "Alpha", "sub": "", "text": "", "override": None,
                 "above_stop_pct": -3.4, "stop_broken": True, "caption": "Price 96.60 · low broken at 100.00",
@@ -103,8 +103,28 @@ class ReportCellsTests(unittest.TestCase):
                 self.assertNotIn("Above stop", html)
                 self.assertRegex(html, rf'color: {brief.RED}">[^<]*−3\.4%<')
                 self.assertIn("Price 96.60 · low broken at 100.00", html)
-                self.assertNotIn("height: 8px; background: " + brief.NAVY, html)  # no filled bar (brief)
-                self.assertNotIn(f'bgcolor="{brief.NAVY}"', html)  # no filled bar (e-mail: no navy cell)
+                self.assertNotIn(brief.NAVY, html.replace(brief.INK, ""))  # no navy fill
+        plan = brief.bar_plan(card)  # 3.4 points x 2% = 6.8% of the track, left of the mark at 60%
+        self.assertEqual((plan["colour"], round(plan["start"], 2), round(plan["length"], 2)), (brief.RED, 53.2, 6.8))
+        self.assertIn(f"left: 53.20%; width: 6.80%; top: 0; height: 8px; background: {brief.RED}", brief.action_row(card, labels))
+        self.assertIn(f'<td width="6.8%" valign="middle" style="width:6.8%; height:12px; font-size:0; line-height:0">'
+                      f'<div style="height:8px; font-size:0; line-height:0; background:{brief.RED}">',
+                      brief_email._action(card, labels))
+
+    def test_a_broken_row_back_at_or_above_its_level_shows_value_and_fill_in_green(self):
+        labels = brief._labels()
+        for pct, text in ((1.4, "+1.4%"), (0.0, "+0%")):
+            card = {"action": "SELL", "confidence": "70", "name": "Beta", "sub": "", "text": "", "override": None,
+                    "above_stop_pct": pct, "stop_broken": True, "caption": "Price 101.40 · low broken at 100.00",
+                    "closes": None, "stops": None}
+            for name, render in (("brief", brief.action_row), ("e-mail", brief_email._action)):
+                with self.subTest(renderer=name, pct=pct):
+                    html = render(card, labels)
+                    self.assertIn("From broken low", html)
+                    self.assertRegex(html, rf'color: {brief.GREEN}">{re.escape(text)}<')
+                    self.assertIn("Price 101.40 · low broken at 100.00", html)
+                    self.assertEqual(brief.RED in html.replace(f"background: {brief.RED}; color: #FFFFFF", ""), False)
+                    self.assertEqual(f"background: {brief.GREEN}" in html or f"background:{brief.GREEN}" in html, pct > 0)
 
     def test_markdown_cell_shows_the_broken_low_and_distance(self):
         stop, dist = report._live_cell(SimpleNamespace(live=BROKEN))[1:]

@@ -80,6 +80,14 @@ class GermanTests(unittest.TestCase):
                 self.assertNotEqual(german, english)
                 self.assertEqual(fields(german), fields(english))
 
+    def test_the_breach_pill_text_is_german_with_the_week_numbers(self):  # issue 196
+        key = "✕ 9-month low {level} broken · week {w1} · signal until week {w2}"
+        i18n.set_lang("de")
+        try:
+            self.assertEqual(i18n._(key).format(level="24,68", w1=50, w2=2), "✕ 9-Monats-Tief 24,68 gebrochen · KW 50 · Signal bis KW 2")
+        finally:
+            i18n.set_lang("en")
+
     def test_english_is_untouched(self):
         self.assertEqual(i18n.reason(SAMPLES[0]), SAMPLES[0])
         self.assertEqual(i18n._("Daily brief"), "Daily brief")

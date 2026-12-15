@@ -91,9 +91,9 @@ class AcknowledgeBrowserTests(NoticeBrowserBase):
         before = self.shown(page)
         with mock.patch("boersen_agent.web.notice_pages.notices.acknowledge", side_effect=RuntimeError("x")):
             page.locator("#notices li").first.get_by_role("button", name="Got it").click()
-            page.wait_for_selector("#notices .notice-error")
+            page.wait_for_selector("#notices .popup-fail")
         self.assertEqual(self.shown(page), before)
-        self.assertEqual(page.locator("#notices .notice-error").first.inner_text(), "Could not save this. Try again.")
+        self.assertEqual(page.locator("#notices .popup-fail").first.inner_text(), "Could not save this. Try again.")
         self.assertTrue(page.get_by_role("button", name="Got it").first.is_enabled())
 
 

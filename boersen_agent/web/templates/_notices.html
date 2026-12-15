@@ -2,8 +2,8 @@
 <section class="notices" id="notices" aria-label="{{ _("Notices") }}" data-error="{{ _("Could not save this. Try again.") }}">
   <ul>
   {% for n in notice_region.shown %}
-    <li class="notice popup {{ n.tone }}" data-id="{{ n.id }}">
-      <span class="notice-text">{{ n.text }}</span>
+    <li class="popup popup-{{ n.tone }}" data-id="{{ n.id }}">
+      <span class="popup-text">{{ n.text }}</span>
       <form method="post" action="/notices/acknowledge">
         <input type="hidden" name="id" value="{{ n.id }}">
         <input type="hidden" name="csrf" value="{{ notice_region.csrf }}">

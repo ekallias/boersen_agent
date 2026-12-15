@@ -16,9 +16,9 @@
 
   function showError(item, button) {
     button.disabled = false;
-    if (item.querySelector(".notice-error")) { return; }
+    if (item.querySelector(".popup-fail")) { return; }
     var p = document.createElement("p");
-    p.className = "notice-error";
+    p.className = "popup-fail";
     p.setAttribute("role", "alert");
     p.textContent = region.getAttribute("data-error") || "";
     item.appendChild(p);

@@ -11,7 +11,7 @@ from boersen_agent.web import notices
 from tests import notices_support as ns
 from tests import web_support as ws
 
-IDS = re.compile(r'<li class="notice popup[^"]*" data-id="([^"]*)"')
+IDS = re.compile(r'<li class="popup[^"]*" data-id="([^"]*)"')
 ENGLISH = ("Notices", "Got it", "more notices", "Near the stop", "Stop broken", "Latest run failed.",
            "Data is out of date", "Could not save this")
 
@@ -71,7 +71,7 @@ class RegionTests(NoticePagesBase):
     def test_the_limit_the_order_and_the_more_line(self):
         html = self.page()
         self.assertEqual(len(ids(html)), 8)
-        names = re.findall(r'<span class="notice-text">([^<]*)</span>', html)
+        names = re.findall(r'<span class="popup-text">([^<]*)</span>', html)
         self.assertEqual(names, [f"Wert {n:02d}: Near the stop" for n in (1, 2, 3, 4, 5, 6, 7, 8)])
         self.assertIn("2 more notices", html)
 

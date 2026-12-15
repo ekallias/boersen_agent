@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from boersen_agent import brief
+from boersen_agent import badges, brief
 from tests import web_support as ws
 from tests.test_api import ApiTestCase
 
@@ -18,7 +18,8 @@ OLD_COLOURS = ["#f6f6f3", "#1d1d1b", "#e2e2de", "#666", "#a11d1d", "#8a5a00", "#
 AMBER_INK = "#5E3C00"  # amber text (the web view's amber ink, WCAG AA on paper)
 ALLOWED_COLOURS = {c.lower() for c in [brief.PAPER, brief.INK, brief.MUTED, brief.RULE, brief.TRACK,
                                        brief.BODY, brief.NAVY, brief.RED, brief.AMBER, brief.GREEN,
-                                       brief.STOP_GREY, AMBER_INK, "#FFFFFF"]}
+                                       brief.STOP_GREY, AMBER_INK, "#FFFFFF",
+                                       *(c for b in badges.PALETTE.values() for c in (b.bg, b.fg, b.edge) if c)]}
 BADGED_ACTIONS = ["REDUCE", "REVIEW", "WATCH", "BUY", "ADD"]
 
 
@@ -134,42 +135,51 @@ class ColourTests(StyleTestCase):
 
 
 class BadgeTests(StyleTestCase):
-    def test_sell_badge_is_the_only_solid_one_red_with_white_text(self):
+    def badge_rule(self, action):
         css = self.css()
-        rule = rules_for(css, ".badge.SELL")
-        self.assertIn("background: var(--red)", rule)
-        self.assertIn("color: #FFFFFF", rule)
-        for action in BADGED_ACTIONS + ["HOLD"]:
-            with self.subTest(action=action):
-                self.assertIn("background: transparent", rules_for(css, f".badge.{action}"))
+        return rules_for(css, f".badge.{action}")
 
-    def test_badge_colours_follow_the_plan(self):
-        css = self.css()
-        for action in ["REDUCE", "REVIEW", "WATCH"]:
-            with self.subTest(action=action):
-                rule = rules_for(css, f".badge.{action}")
-                self.assertIn("border-color: var(--amber)", rule)
-                self.assertIn("color: var(--amber-ink)", rule)
-        for action in ["BUY", "ADD"]:
-            with self.subTest(action=action):
-                rule = rules_for(css, f".badge.{action}")
-                self.assertIn("border-color: var(--green)", rule)
-                # The text colour only: a bare "color:" declaration, not the "border-color:" above.
-                self.assertRegex(rule, r"(?<![\w-])color:\s*var\(--green\)")
+    @staticmethod
+    def declared(rule, prop):
+        found = re.findall(rf"(?<![\w-]){prop}:\s*([^;]+)", rule)
+        return found[-1].strip() if found else None
 
-    def test_add_has_a_dashed_green_outline_and_buy_a_solid_one(self):
-        # Issue 138: ADD and BUY differ by outline style as well as by word; SELL stays the only filled badge.
+    def test_every_badge_in_the_css_has_the_shared_palette(self):
+        # #196: the four places that show an action badge cannot drift: this is the web view's one.
+        for action, badge in badges.PALETTE.items():
+            with self.subTest(action=action):
+                rule = self.badge_rule(action)
+                self.assertEqual(self.declared(rule, "background").lower(), badge.bg.lower())
+                self.assertEqual(self.declared(rule, "color").lower(), badge.fg.lower())
+                edge = badge.edge or badge.bg  # no edge: the border takes the background colour
+                if action == "ADD":
+                    edge = badge.fg  # ADD keeps its dashed border (issue 138), in the BUY text colour
+                self.assertEqual(self.declared(rule, "border-color").lower(), edge.lower())
+
+    def test_sell_is_the_only_solid_red_badge_with_white_text(self):
+        self.assertEqual(self.declared(self.badge_rule("SELL"), "color"), "#FFFFFF")
+        for action, badge in badges.PALETTE.items():
+            if action != "SELL":
+                self.assertNotEqual(badge.bg.lower(), badges.PALETTE["SELL"].bg.lower())
+
+    def test_watch_is_amber_like_review_add_green_like_buy_and_hold_a_grey_outline(self):
+        self.assertEqual(badges.PALETTE["WATCH"], badges.PALETTE["REVIEW"])
+        self.assertEqual(badges.PALETTE["ADD"], badges.PALETTE["BUY"])
+        self.assertEqual(badges.PALETTE["HOLD"].bg, "#FFFFFF")
+        self.assertEqual(badges.PALETTE["HOLD"].edge, "#CFCABB")
+
+    def test_add_has_a_dashed_outline_and_buy_a_solid_one(self):
         css = self.css()
         self.assertIn("border-style: dashed", rules_for(css, ".badge.ADD"))
         self.assertNotIn("dashed", rules_for(css, ".badge.BUY"))
         self.assertNotIn("dashed", rules_for(css, ".badge"))
         self.assertNotIn("solid", rules_for(css, ".badge.ADD"))
-        for action in ["BUY", "ADD"]:
+
+    def test_every_web_badge_has_a_contrast_of_at_least_4_5(self):
+        for action in badges.PALETTE:
             with self.subTest(action=action):
-                self.assertIn("background: transparent", rules_for(css, f".badge.{action}"))
-        hold = rules_for(css, ".badge.HOLD")
-        self.assertIn("border-color: var(--rule)", hold)
-        self.assertIn("color: var(--muted)", hold)
+                rule = self.badge_rule(action)
+                self.assertGreaterEqual(badges.contrast(self.declared(rule, "color"), self.declared(rule, "background")), 4.5)
 
     def test_badges_are_centred_at_least_72_px_wide_11_px_uppercase_semibold(self):
         rule = rules_for(self.css(), ".badge")
@@ -193,7 +203,7 @@ class LayoutTests(StyleTestCase):
         css = self.css()
         self.assertNotIn(f"background: {brief.NAVY}", rules_for(css, "header"))
         self.assertNotIn("background", rules_for(css, ".card"))
-        lowered = css.lower()
+        lowered = re.sub(r"\.badge[^{]*\{[^}]*\}", "", css.lower())  # the white REDUCE and HOLD badges are no cards
         self.assertNotIn("background: #fff", lowered)
         self.assertNotIn("background: white", lowered)
 

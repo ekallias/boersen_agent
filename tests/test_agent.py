@@ -995,7 +995,9 @@ class HandoffChecks(AgentFixture):
         line = self._weekly_ai_line()
         self.assertTrue(line.startswith("AI: claude-code-session · guardrail notes: "), line)
         self.assertIn("INVENTED-KEY", line)
-        for bad in ("tokens", "cached", "out", "None"):
+        # the token-count parts ("tokens in N", " / out N") and the old "None" and "cached" words are not in the line;
+        # a bare "out" would also match a guardrail note with a word like "without", so it is not checked alone
+        for bad in ("tokens in", " / out ", "None", "cached"):
             self.assertNotIn(bad, line)
 
     def test_finish_ai_line_without_guardrail_notes_is_just_model(self):

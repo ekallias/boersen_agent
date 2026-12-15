@@ -65,6 +65,8 @@ DE = {
     "Season": "Saison",
     "winter": "Winter",
     "summer": "Sommer",
+    "positive (Nov–Apr)": "positiv (Nov–Apr)",
+    "negative (May–Oct)": "negativ (Mai–Okt)",
     "Nov–Apr: positive": "Nov–Apr: positiv",
     "May–Oct: caution": "Mai–Okt: Vorsicht",
     "Model portfolio": "Musterdepot",
@@ -100,6 +102,8 @@ DE = {
     "↺ Back at or above {level} (provisional) · signal ends on a weekly close at or above {level}":
         "↺ Wieder ab {level} (vorläufig) · Signal endet bei Wochenschluss ab {level}",
     "low broken at": "Tief gebrochen bei",
+    "✕ 9-month low {level} broken · week {w1} · signal until week {w2}":
+        "✕ 9-Monats-Tief {level} gebrochen · KW {w1} · Signal bis KW {w2}",
     "Market picture": "Marktbild",
     "Rule results only": "Nur Regelergebnisse",
     "No market news in this run": "Keine Marktnachrichten in diesem Lauf",
@@ -731,8 +735,6 @@ DE_MORE.update({
         "Das Formular ist veraltet oder wurde nicht von dieser Seite gesendet. Laden Sie die Seite neu und versuchen Sie es erneut.",
     "Model for the daily brief": "Modell für den Tagesbrief",
     "Model for the weekly report": "Modell für den Wochenbericht",
-    "PDF attachment": "PDF-Anhang",
-    "HTML in the e-mail body": "HTML im E-Mail-Text",
     "That password did not work. Try again.": "Das Passwort hat nicht funktioniert. Versuchen Sie es erneut.",
     "Enter numbers for all three.": "Geben Sie Zahlen für alle drei ein.",
     "Targets cannot be negative.": "Ziele dürfen nicht negativ sein.",

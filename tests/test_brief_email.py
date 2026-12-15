@@ -77,7 +77,7 @@ class BriefEmailTests(unittest.TestCase):
 
     def test_sell_and_hold_badges_use_brief_colours(self):
         self.assertRegex(self.html, r"background: #B3261E; color: #FFFFFF[^>]*>SELL<")
-        self.assertIn(">HOLD<", self.html)
+        self.assertRegex(self.html, r"background: #FFFFFF; color: #4A4F57; border: 1.5px solid #CFCABB[^>]*>HOLD<")
 
     def test_document_is_well_formed_enough(self):
         self.assertTrue(self.html.startswith("<!doctype html>"))
@@ -90,9 +90,10 @@ class StopDistanceTests(unittest.TestCase):
 
     # (renderer, filled bar with its width and colour, value cell with its colour and text)
     RENDERERS = (
-        ("brief", brief.action_row, r"width: ([\d.]+)%; height: 8px; background: (#\w+)",
+        ("brief", brief.action_row, r"width: ([\d.]+)%; top: 0; height: 8px; background: (#\w+)",
          r'Above stop</span><span style="font-weight: 600; color: (#\w+)">([^<]*)<'),
-        ("e-mail", brief_email._action, r'<td width="([\d.]+)%" bgcolor="(#\w+)"',
+        ("e-mail", brief_email._action,
+         r'<td width="([\d.]+)%" valign="middle" style="[^"]*"><div style="height:8px; [^"]*background:(?!#E4E0D5)(#\w+)"',
          r'<td align="right" style="[^"]*color: (#\w+)">([^<]*)</td>'),
     )
 
@@ -112,19 +113,26 @@ class StopDistanceTests(unittest.TestCase):
                         self.assertNotIn(amber, html)
                     if action == "SELL":
                         self.assertIn(f"background: {brief.RED}; color: #FFFFFF", html)
+                    self.assertIn(f"{brief.INK}", html)  # the zero mark is there, at 60%
 
     def test_known_distances_keep_their_text_colour_and_bar(self):
         amber, navy, red = (brief.AMBER, "#8A5700"), (brief.NAVY, brief.INK), (brief.RED, brief.RED)
-        cases = (("HOLD", 0.0, "+0%", "2", amber), ("HOLD", -2.5, "−2.5%", "2", amber),
-                 ("HOLD", 12.0, "+12%", "30", amber), ("HOLD", 20.0, "+20%", "50", navy),
-                 ("SELL", 0.0, "+0%", "2", red), ("SELL", -2.5, "−2.5%", "2", red))
+        # the fill is abs(distance) x 2% of the track, to the right of the zero mark for a distance above the level,
+        # to the left for one below; no fill at exactly 0; at most 40% on the right and 60% on the left (#196)
+        cases = (("HOLD", 0.0, "+0%", None, amber), ("HOLD", -2.5, "−2.5%", "5", amber),
+                 ("HOLD", 12.0, "+12%", "24", amber), ("HOLD", 20.0, "+20%", "40", navy),
+                 ("SELL", 0.0, "+0%", None, red), ("SELL", -2.5, "−2.5%", "5", red))
         for name, render, bar, value in self.RENDERERS:
             for action, pct, text, width, (fill, tone) in cases:
                 with self.subTest(renderer=name, action=action, pct=pct):
                     html = render(self.card(action, pct), DATA["labels"])
                     self.assertEqual(re.findall(value, html), [(tone, text)])
-                    [(got_width, got_fill)] = re.findall(bar, html)
-                    self.assertEqual((float(got_width), got_fill), (float(width), fill))
+                    found = re.findall(bar, html)
+                    if width is None:
+                        self.assertEqual(found, [])
+                    else:
+                        [(got_width, got_fill)] = found
+                        self.assertEqual((float(got_width), got_fill), (float(width), fill))
 
 
 class UnknownAllocationShareTests(unittest.TestCase):
@@ -269,7 +277,7 @@ class TargetTickAndCaptionTests(unittest.TestCase):
 
 class EmptyNewsLineTests(unittest.TestCase):
     """A market-news item drops its explanation and watch-for line when they are empty or spaces only (#192).
-    Each case runs through the PDF brief (brief.watch_item) and the e-mail (brief_email._watch)."""
+    Each case runs through the daily brief (brief.watch_item) and the e-mail (brief_email._watch)."""
 
     CASES = [  # (explanation, watch-for, explanation shown?, watch-for shown?)
         ("", "", False, False),

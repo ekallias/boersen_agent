@@ -169,6 +169,18 @@ class BriefRowTests(unittest.TestCase):
         plain = brief_email._action(self.card(), labels)
         self.assertNotIn("↺", plain)
 
+    def test_a_broken_row_with_the_recovery_pill_never_also_shows_the_breach_pill(self):
+        labels = brief._labels()
+        row = self.card(recovery_text=brief.recovery_text(self.LIVE), breach_level=24.68, breach_weeks_ago=0,
+                        run_date="2026-07-22T10:00:00")
+        for html in (brief.action_row(row, labels), brief_email._action(row, labels)):
+            self.assertIn("↺ Back at or above", html)
+            self.assertNotIn("✕ 9-month low", html)
+        row["recovery_text"] = None
+        for html in (brief.action_row(row, labels), brief_email._action(row, labels)):
+            self.assertIn("✕ 9-month low 24.68 broken", html)
+            self.assertNotIn("↺", html)
+
     def test_pill_colours_are_the_green_of_the_brief(self):
         self.assertEqual((brief.RECOVERY_BG, brief.RECOVERY_FG), ("#DCEBE2", "#14502F"))
 

@@ -13,11 +13,11 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import i18n, pricechart
+from . import badges, i18n, pricechart
 from .config import DEFAULT_MARKET_ITEMS
 from .i18n import _, action, date_long, date_short, num, reason
 from .names import nice_name
-from .stop_view import recovery_shown, shown_stop, stop_caption
+from .stop_view import breach_weeks, recovery_shown, shown_stop, stop_caption
 
 # --- design tokens -----------------------------------------------------------------
 PAPER, INK, MUTED, RULE, TRACK = "#F6F4EE", "#14171C", "#5B616B", "#CFCABB", "#E4E0D5"
@@ -145,26 +145,80 @@ def recovery_text(live: dict) -> str | None:
         level=level)
 
 
+# --- action-row bar and pills (#196) ----------------------------------------------
+ZERO_AT = 60.0        # the zero mark, in percent from the left of the track
+PCT_SCALE = 2.0       # percent of the track width per percentage point
+MIN_FILL = 2.0        # smallest fill of a non-zero distance, in percent of the track
+BREACH_BG, BREACH_FG = "#F4DAD7", "#8C1A13"  # the red "9-month low broken" pill
+PILL_STYLE = "padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600"
+
+
+def bar_plan(a: dict) -> dict:
+    """Where the action row's bar fills (#196). `start` and `length` are percents of the track width; `colour` is the
+    fill and `tone` the colour of the shown value. An unknown distance has no fill; so has a distance of zero."""
+    is_sell = a["action"].upper() == "SELL"
+    broken = bool(a.get("stop_broken"))
+    pct, _shown = stop_distance(a.get("above_stop_pct"))
+    if pct is None:
+        return {"start": ZERO_AT, "length": 0.0, "colour": None, "tone": MUTED, "pct": None}
+    if broken:
+        colour = tone = RED if pct < 0 else GREEN
+    elif is_sell:
+        colour = tone = RED
+    elif pct < 15:
+        colour, tone = AMBER, "#8A5700"
+    else:
+        colour, tone = NAVY, INK
+    if pct == 0:
+        length = 0.0
+    else:
+        room = ZERO_AT if pct < 0 else 100 - ZERO_AT
+        length = min(max(abs(pct) * PCT_SCALE, MIN_FILL), room)
+    return {"start": ZERO_AT - length if pct < 0 else ZERO_AT, "length": length, "colour": colour, "tone": tone,
+            "pct": pct}
+
+
+def breach_text(a: dict) -> str | None:
+    """The red pill of a broken row (#196), or None: shown only for a broken row without the recovery pill, with a
+    known broken level, breach age and run date."""
+    if not a.get("stop_broken") or a.get("recovery_text"):
+        return None
+    if a.get("breach_level") is None or a.get("breach_weeks_ago") is None or not a.get("run_date"):
+        return None
+    first, last = breach_weeks(a["run_date"], a["breach_weeks_ago"])
+    return _("✕ 9-month low {level} broken · week {w1} · signal until week {w2}").format(
+        level=num(a["breach_level"], 2), w1=first, w2=last)
+
+
+def pill_html(text: str, bg: str, fg: str) -> str:
+    return (f'<div style="align-self: flex-start; {PILL_STYLE}; background: {bg}; color: {fg}">{esc(text)}</div>')
+
+
+def bar_html(plan: dict) -> str:
+    """The PDF bar: an 8 px track with a 2 px dark zero mark (12 px high) at 60% and the fill beside it."""
+    fill = ""
+    if plan["length"] > 0:
+        fill = (f'<div style="position: absolute; left: {plan["start"]:.2f}%; width: {plan["length"]:.2f}%; '
+                f'top: 0; height: 8px; background: {plan["colour"]}"></div>')
+    return (f'<div style="position: relative; height: 8px; margin: 6px 0">'
+            f'<div style="position: absolute; left: 0; right: 0; top: 0; height: 8px; background: {TRACK}; '
+            f'border-radius: 4px; overflow: hidden">{fill}</div>'
+            f'<div style="position: absolute; left: {ZERO_AT:g}%; margin-left: -1px; top: -2px; width: 2px; '
+            f'height: 12px; background: {INK}"></div></div>')
+
+
 def action_row(a: dict, labels: dict) -> str:
     is_sell = a["action"].upper() == "SELL"
-    broken = bool(a.get("stop_broken"))  # a broken 9-month low (#173): red distance, unfilled bar
+    broken = bool(a.get("stop_broken"))  # a broken 9-month low (#173)
     pct, shown = stop_distance(a.get("above_stop_pct"))
     if is_sell:
-        fill, tone = RED, RED
-        badge_bg, badge_fg = RED, "#FFFFFF"
+        fill = RED
     elif pct is not None and pct < 15 and not broken:
-        fill, tone = AMBER, "#8A5700"
-        badge_bg, badge_fg = "#F1DFB8", "#5E3C00"
+        fill = AMBER
     else:
-        fill, tone = NAVY, INK
-        badge_bg, badge_fg = "#F1DFB8", "#5E3C00"
-    if broken:
-        tone, bar = RED, ""
-    elif pct is None:
-        tone, bar = MUTED, ""
-    else:
-        width = max(2.0, min(pct / 40 * 100, 100))
-        bar = f'<div style="width: {width:.2f}%; height: 8px; background: {fill}"></div>'
+        fill = NAVY
+    plan = bar_plan(a)
+    tone = plan["tone"]
     if a.get("closes"):
         label = (f'{labels["weekly_closes"]} {a["name"]}, {num(a["closes"][-1], 2)}, '
                  f'{labels["stop"]} {num(a["stops"][-1], 2)}')
@@ -175,8 +229,8 @@ def action_row(a: dict, labels: dict) -> str:
         f'<div style="display: grid; grid-template-columns: 120px {ACTION_MID:g}px 230px; gap: 24px; break-inside: avoid; '
         f'padding: 16px 0; border-bottom: 1px solid {RULE}; align-items: start">'
         f'<div style="display: flex; flex-direction: column; gap: 6px">'
-        f'<div style="display: inline-flex; align-self: flex-start; padding: 4px 12px; background: {badge_bg}; '
-        f'color: {badge_fg}; font-size: 12px; font-weight: 600; letter-spacing: 0.1em">{esc(action(a["action"]).upper())}</div>'
+        f'<div style="display: inline-flex; align-self: flex-start; {badges.inline_style(a["action"])}; '
+        f'font-size: 12px; font-weight: 600; letter-spacing: 0.1em">{esc(action(a["action"]).upper())}</div>'
         f'<div style="font-size: 12px; color: {MUTED}">{esc(labels["confidence"])} <span style="font-weight: 600; color: {INK}">{esc(a["confidence"])}</span></div>'
         f"</div>"
         f'<div style="display: flex; flex-direction: column; gap: 3px">'
@@ -184,15 +238,14 @@ def action_row(a: dict, labels: dict) -> str:
         f'<div style="font-size: 12px; color: {MUTED}">{esc(fmt_minus(a["sub"]))}</div>'
         + (f'<div style="color: {RED}; font-size: 12px; font-weight: 600">⚠ {esc(a["override"])}</div>' if a.get("override") else "")
         + f'<div style="color: {BODY}">{esc(a["text"])}</div>'
-        + (f'<div style="align-self: flex-start; padding: 0 8px; line-height: 1.4; background: {RECOVERY_BG}; color: {RECOVERY_FG}; '
-           f'font-size: 11px; font-weight: 600">{esc(a["recovery_text"])}</div>' if a.get("recovery_text") else "")
+        + (pill_html(a["recovery_text"], RECOVERY_BG, RECOVERY_FG) if a.get("recovery_text") else "")
+        + (pill_html(breach_text(a), BREACH_BG, BREACH_FG) if breach_text(a) else "")
         + f"</div>"
         f'<div style="display: flex; flex-direction: column; gap: 6px">'
         f"{spark}"
         f'<div style="display: flex; justify-content: space-between; font-size: 12px">'
         f'<span style="color: {MUTED}">{esc(labels["from_broken_low"] if broken else labels["above_stop"])}</span><span style="font-weight: 600; color: {tone}">{shown}</span></div>'
-        f'<div style="height: 8px; background: {TRACK}; border-radius: 4px; overflow: hidden">'
-        f'{bar}</div>'
+        f'{bar_html(plan)}'
         f'<div style="font-size: 12px; color: {MUTED}">{esc(a["caption"])}</div>'
         f"</div>"
         f"</div>")
@@ -200,7 +253,7 @@ def action_row(a: dict, labels: dict) -> str:
 
 def news_line_filled(text) -> bool:
     """A market-news line (explanation or watch-for) is printed only when it has text; empty or spaces-only text
-    is left out, with no empty element or gap (#192). Shared by the PDF brief, the e-mail and the weekly report."""
+    is left out, with no empty element or gap (#192). Shared by the daily brief, the e-mail and the weekly report."""
     return bool(text and str(text).strip())
 
 
@@ -485,6 +538,8 @@ def daily_data(ctx, analysis, now, items, closes_for, targets: dict, shown_total
             "action": code, "confidence": confidence, "name": nice_name(s.name), "sub": sub,
             "text": text, "override": override, "above_stop_pct": round(dist, 1) if dist is not None else None,
             "stop_broken": view["stop_broken"], "recovery_text": recovery_text(live),
+            "breach_level": live.get("breach_level"), "breach_weeks_ago": live.get("breach_weeks_ago"),
+            "run_date": now.isoformat(),
             "caption": caption, "today": price if closes else None,
             "closes": closes, "stops": stops, "dates": dates, "averages": pricechart.window_averages(full, CHART_WEEKS) if full else None, "key": s.key,
         })

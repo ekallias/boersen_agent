@@ -548,6 +548,14 @@ below `kbv_fair_max`) (`basis` `criteria`): the criteria of the pipeline's new c
 in `screen`, never both. Order: `newsletter_k` first, then `global_rank` ascending (no rank last), then name. A screen
 item has no `confidence` and no `action`: it is not a call of the agent.
 
+### `GET /recommendations?show=&sort=&sector=&page=` (the page, #284)
+A signed-in HTML page (not under `/api`; no session: `303` to `/login`), read-only. It shows the rows of
+`GET /api/recommendations` with no filter, so its agent and criteria counts equal that endpoint's. `show` is `all`
+(default), `not-held`, `new` or `strong`; `sort` is `confidence` (default), `rs` or `name`; `sector` is a sector present
+in today's list (empty: all); `page` is a whole number from 1, 25 rows a page. Any other value falls back to the default
+(an unknown `sector` shows an empty list, an out-of-range `page` the last page). Unreadable data answers `200` with an
+error notice, never a traceback.
+
 ### `GET /api/stocks/{key}`
 `key` is the stock's `items[].key`: the ISIN for a Dispo stock, `rs-<hash>` for an RS-only stock.
 `404 not_found` if the key is not in the latest issue.

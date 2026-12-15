@@ -329,7 +329,7 @@ CURRENT_ITEM_JS = ("Array.from(document.querySelectorAll('header nav a[aria-curr
                    ".map(a => a.textContent.trim())")
 # #73: the item of the current page is marked; daily, issue and security pages mark none (by design).
 CURRENT_ITEM = {
-    "overview": ["Overview"], "positions": ["Positions"], "positions-whatif": ["Positions"],
+    "overview": ["Overview"], "positions": ["Positions"], "positions-whatif": ["Positions"], "recommendations": ["Recommendations"],
     "stocks": ["Stocks"], "stock": ["Stocks"], "stock-long-name": ["Stocks"], "archive": ["Archive"],
     "settings": ["Settings"], "daily": [], "issue": [], "security": [],
 }
@@ -351,6 +351,22 @@ class HeaderNavigationBrowserTests(BrowserTestCase):
                 self.assertEqual(page.evaluate(CURRENT_ITEM_JS), CURRENT_ITEM[name])
                 context.close()
 
+    def test_tablet_header_keeps_its_one_row_height_and_never_scrolls_sideways(self):
+        """#284: with six navigation items the header stays one row (61 px as before) from 641 px up."""
+        pages = [(n, p) for n, p in SIGNED_IN_PAGES if n in ("overview", "positions", "stocks", "archive", "settings", "recommendations")]
+        for width in (641, 700, 768, 850, 900, 901, 930, 1000, 1100):
+            context, seen = self.open_context(width, 900)
+            page = context.new_page()
+            self.watch(page, seen)
+            self.sign_in(page)
+            for name, path in pages:
+                with self.subTest(width=width, page=name):
+                    page.goto(self.server.url + path)
+                    page.wait_for_load_state("networkidle")
+                    self.assertLessEqual(page.evaluate("document.querySelector('header').getBoundingClientRect().height"), 62)
+                    self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+            context.close()
+
     def test_phone_keeps_every_item_and_sign_out_inside_the_screen(self):
         context, seen = self.open_context(PHONE_WIDTH, PHONE_HEIGHT)
         page = context.new_page()
@@ -359,7 +375,7 @@ class HeaderNavigationBrowserTests(BrowserTestCase):
         page.goto(f"{self.server.url}/positions")
         page.wait_for_load_state("networkidle")
         nav = page.locator("header nav").bounding_box()
-        for label in ["Overview", "Positions", "Stocks", "Archive", "Sign out"]:
+        for label in ["Overview", "Positions", "Recommendations", "Stocks", "Archive", "Sign out"]:
             with self.subTest(item=label):
                 selector = "header .signout" if label == "Sign out" else f"header nav a:text-is('{label}')"
                 box = page.locator(selector).bounding_box()

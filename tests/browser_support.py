@@ -32,6 +32,7 @@ SIGNED_IN_PAGES = [
     ("positions", "/positions"),
     ("positions-whatif", WHATIF_PATH),
     ("security", f"/securities/{STOCK_ISIN}"),
+    ("recommendations", "/recommendations"),
     ("stocks", "/stocks"),
     ("stock", f"/stocks/{STOCK_ISIN}"),
     ("stock-long-name", f"/stocks/{LONG_ISIN}"),

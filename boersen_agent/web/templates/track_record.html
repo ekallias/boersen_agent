@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block eyebrow %}{{ _("Track record") }}{% endblock %}
+{% block content %}
+<h1>{{ _("Track record") }}</h1>
+<p class="muted">{{ _("Calls of the daily run, scored 4 and 12 weeks later. A repeated action counts once.") }}</p>
+{% if tr.empty %}
+<p class="track-empty">{{ _("Not enough history yet: the first result comes after 4 weeks.") }}</p>
+{% else %}
+<table class="track-table">
+  <thead>
+    <tr><th scope="col">{{ _("Source") }}</th>{% for h in tr.horizons %}<th scope="col">{{ h.label }}</th>{% endfor %}</tr>
+  </thead>
+  <tbody>
+  {% for fig, name in [("ai", _("AI")), ("rules", _("Rules"))] %}
+    <tr>
+      <th scope="row">{{ name }}</th>
+      {% for h in tr.horizons %}{% set s = h[fig] %}
+      <td>
+        {% if s.rate is none %}–{% else %}{{ (s.rate * 100) | round | int }} %{% endif %}
+        <br><span class="muted">{{ s.hits }} / {{ s.scored }} {{ _("right") }}{% if s.small_sample and s.scored %} ({{ _("too few calls to judge") }}){% endif %}</span>
+        {% if s.open %}<br><span class="muted">{{ _("open") }}: {{ s.open }}</span>{% endif %}
+      </td>
+      {% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<h2>{{ _("Where AI and rules differ") }}</h2>
+<table class="track-table">
+  <thead>
+    <tr><th scope="col">{{ _("Result") }}</th>{% for h in tr.horizons %}<th scope="col">{{ h.label }}</th>{% endfor %}</tr>
+  </thead>
+  <tbody>
+  {% for key, name in [("ai_right", _("AI right")), ("rules_right", _("Rules right")), ("both_right", _("Both right")), ("neither_right", _("Neither right")), ("rules_no_call", _("Rules had no scored call")), ("open", _("Open"))] %}
+    <tr>
+      <th scope="row">{{ name }}</th>
+      {% for h in tr.horizons %}<td>{{ h.deviation[key] }}</td>{% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="muted">{{ _("Runs from") }} {{ tr.first_run }} {{ _("to") }} {{ tr.last_run }}.</p>
+{% endif %}
+<p class="muted">{{ _("Price return in quote currency, without dividends. Hold, watch and review calls are not scored.") }}</p>
+{% endblock %}

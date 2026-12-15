@@ -331,7 +331,7 @@ CURRENT_ITEM_JS = ("Array.from(document.querySelectorAll('header nav a[aria-curr
 CURRENT_ITEM = {
     "overview": ["Overview"], "positions": ["Positions"], "positions-whatif": ["Positions"], "recommendations": ["Recommendations"],
     "stocks": ["Stocks"], "stock": ["Stocks"], "stock-long-name": ["Stocks"], "archive": ["Archive"],
-    "settings": ["Settings"], "daily": [], "issue": [], "security": [],
+    "track-record": ["Track record"], "settings": ["Settings"], "daily": [], "issue": [], "security": [],
 }
 
 

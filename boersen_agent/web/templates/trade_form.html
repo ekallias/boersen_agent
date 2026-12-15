@@ -48,17 +48,18 @@
 
   <h2>{{ _("Trade") }}</h2>
   <p><label for="quantity">{{ _("Quantity") }}</label><br>
-  <input class="input" id="quantity" name="quantity" type="text" inputmode="decimal" value="{{ fields.get("quantity", "") }}"></p>
+  <input class="input" id="quantity" name="quantity" type="text" inputmode="decimal" aria-describedby="quantity-echo" value="{{ fields.get("quantity", "") }}"><span class="number-echo" id="quantity-echo" aria-live="polite"></span></p>
   <p><label for="price">{{ _("Price per unit") }}</label><br>
-  <input class="input" id="price" name="price" type="text" inputmode="decimal" value="{{ fields.get("price", "") }}"></p>
+  <input class="input" id="price" name="price" type="text" inputmode="decimal" aria-describedby="price-echo" value="{{ fields.get("price", "") }}"><span class="number-echo" id="price-echo" aria-live="polite"></span></p>
   <p><label for="currency">{{ _("Currency") }}</label><br>
   <input class="input" id="currency" name="currency" type="text" maxlength="3" value="{{ fields.get("currency", "EUR") }}"></p>
   <p><label for="fee">{{ _("Fee") }}</label><br>
-  <input class="input" id="fee" name="fee" type="text" inputmode="decimal" value="{{ fields.get("fee", "0") }}"></p>
+  <input class="input" id="fee" name="fee" type="text" inputmode="decimal" aria-describedby="fee-echo" value="{{ fields.get("fee", "0") }}"><span class="number-echo" id="fee-echo" aria-live="polite"></span></p>
   <p><label for="date">{{ _("Date") }}</label><br>
   <input class="input" id="date" name="date" type="date" max="{{ today }}" value="{{ fields.get("date", today) }}"></p>
 
   <p><button type="submit" class="btn-primary">{{ _("Review change") if mode == "edit" else _("Review trade") }}</button></p>
 </form>
+<script src="/static/trade_form.js" defer></script>
 <p><a href="/trades">{{ _("Back to trades") }}</a></p>
 {% endblock %}

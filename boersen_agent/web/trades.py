@@ -7,6 +7,7 @@ Writes open the existing database for writing (never created here); a locked dat
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 import sqlite3
 import threading
@@ -14,7 +15,7 @@ import time
 from datetime import datetime
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .. import i18n, trades
 from ..portfolio import holdings_from, same_security
@@ -229,6 +230,45 @@ def record_form(request: Request):
         return RedirectResponse("/login", status_code=303)
     fields = {"kind": "buy", "security": "new", "currency": "EUR", "fee": "0", "date": _today().isoformat()}
     return _form_page(request, mode="record", fields=fields, errors=[])
+
+
+READ_NUMBER_MAX = 40   # longer text is answered as "not a number" without reading it
+
+
+def _group(value: float) -> str:
+    """A number as the form reads it (#202), grouped for the report language: at most 8 decimals, no trailing zeros."""
+    text = f"{value:,.8f}".rstrip("0").rstrip(".")
+    text = "0" if text in ("-0", "") else text
+    return text.translate(str.maketrans(",.", ".,")) if i18n.is_de() else text
+
+
+def number_echo(raw: str) -> dict:
+    """How the form reads one typed number (#202): {"state": "ok" | "ambiguous" | "error" | "empty", "text": ...}.
+    The reading is trades._number, the rule the submit uses, so page and form cannot drift. Reads and writes nothing."""
+    text = raw.strip() if len(raw) <= READ_NUMBER_MAX else raw
+    if not text:
+        return {"state": "empty", "text": ""}
+    if len(raw) > READ_NUMBER_MAX:
+        return {"state": "error", "text": i18n._("✗ Not a number")}
+    try:
+        value = trades._number({"value": text}, "value", "Value")
+    except trades.TradeError:
+        if not trades.AMBIGUOUS_RE.fullmatch(text):
+            return {"state": "error", "text": i18n._("✗ Not a number")}
+        sign = text[0] if text[0] in "+-" else ""
+        integer, digits = re.split(r"[.,]", text.lstrip("+-"))
+        return {"state": "ambiguous", "text": i18n._("? Ambiguous: {decimal} or {large}?").format(
+            decimal=_group(float(f"{sign}{integer}.{digits}")), large=_group(float(f"{sign}{integer}{digits}")))}
+    return {"state": "ok", "text": i18n._("✓ read as {number}").format(number=_group(value))}
+
+
+@router.get("/trades/read-number")
+def read_number(request: Request, value: str = ""):
+    """The live reading under a number field (#202). Needs the sign-in; no database, no token, no write."""
+    headers = {"Cache-Control": "no-store"}
+    if not pages._authed(request):
+        return JSONResponse({"error": "unauthorized", "message": "Sign in first."}, status_code=401, headers=headers)
+    return JSONResponse(number_echo(value), headers=headers)
 
 
 @router.post("/trades/record/review", response_class=HTMLResponse)

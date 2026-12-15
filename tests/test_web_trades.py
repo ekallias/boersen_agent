@@ -6,6 +6,7 @@ import re
 import sqlite3
 import unittest
 from datetime import date
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
@@ -13,6 +14,7 @@ from boersen_agent import i18n
 from boersen_agent.portfolio import record_split, record_trade
 from boersen_agent.store import Store
 from boersen_agent.web import auth
+from boersen_agent.web import trades as web_trades
 from boersen_agent.web.app import create_app
 from tests import web_support as ws
 
@@ -510,6 +512,128 @@ class WebNumberTests(TradeWebBase):
                 self.assertEqual(save.headers["location"], "/trades?notice=edited")
                 after = next(r for r in self.rows() if r["id"] == bid)
                 self.assertEqual((after["quantity"], after["price"], after["fee"]), (12.345, 1.234, 1.125))
+
+
+class NumberEchoRouteTests(TradeWebBase):
+    """#202: GET /trades/read-number gives the live reading under the number fields. It uses trades._number, the rule
+    the submit uses. Generated values and a throwaway database only."""
+    READ = [("1.234,56", "1,234.56", "1.234,56"), ("12,5", "12.5", "12,5"), ("12.5", "12.5", "12,5"),
+            ("1000", "1,000", "1.000"), ("0,125", "0.125", "0,125"), ("1.2340", "1.234", "1,234"),
+            ("1.234.567", "1,234,567", "1.234.567"), ("-5", "-5", "-5"), ("0", "0", "0")]
+    AMBIGUOUS = [("1,000", "1 or 1,000", "1 oder 1.000"), ("1.000", "1 or 1,000", "1 oder 1.000"),
+                 ("1,234", "1.234 or 1,234", "1,234 oder 1.234"), ("1.234", "1.234 or 1,234", "1,234 oder 1.234"),
+                 ("12,345", "12.345 or 12,345", "12,345 oder 12.345")]
+    ERRORS = ["abc", "1,234.56", "12.5,3", "nan", "inf", "-inf", "1,234,567", "1e999", "<b>1</b>", "12 5", "--1"]
+
+    def tearDown(self):
+        i18n.set_lang("en")
+        super().tearDown()
+
+    def german(self):
+        return WebNumberTests.german_client(self)
+
+    def read(self, value, client=None):
+        return (client or self.client).get("/trades/read-number", params={"value": value})
+
+    def test_read_values_in_english_and_german(self):
+        german = self.german()
+        for typed, en, de in self.READ:
+            with self.subTest(typed=typed):
+                self.assertEqual(self.read(typed).json(), {"state": "ok", "text": f"✓ read as {en}"})
+                self.assertEqual(self.read(typed, german).json(), {"state": "ok", "text": f"✓ gelesen als {de}"})
+
+    def test_ambiguous_values_name_the_decimal_reading_first(self):
+        german = self.german()
+        for typed, en, de in self.AMBIGUOUS:
+            with self.subTest(typed=typed):
+                self.assertEqual(self.read(typed).json(), {"state": "ambiguous", "text": f"? Ambiguous: {en}?"})
+                self.assertEqual(self.read(typed, german).json(), {"state": "ambiguous", "text": f"? Mehrdeutig: {de}?"})
+
+    def test_not_a_number(self):
+        german = self.german()
+        for typed in self.ERRORS:
+            with self.subTest(typed=typed):
+                self.assertEqual(self.read(typed).json(), {"state": "error", "text": "✗ Not a number"})
+                self.assertEqual(self.read(typed, german).json(), {"state": "error", "text": "✗ Keine Zahl"})
+
+    def test_an_empty_value_has_no_text(self):
+        for typed in ("", "   "):
+            self.assertEqual(self.read(typed).json(), {"state": "empty", "text": ""})
+
+    def test_the_state_agrees_with_what_submit_does(self):
+        from boersen_agent import trades
+        values = [t for t, _, _ in self.READ + self.AMBIGUOUS] + self.ERRORS + ["1.234,5", "0,5", "+1,5", "1_000", "1e3"]
+        for typed in values:
+            with self.subTest(typed=typed):
+                state = self.read(typed).json()["state"]
+                try:
+                    trades._number({"q": typed}, "q", "Quantity")
+                    expected = "ok"
+                except trades.TradeError as e:
+                    expected = "ambiguous" if "ambiguous" in str(e) else "error"
+                self.assertEqual(state, expected)
+
+    def test_a_refusal_message_of_the_form_names_the_same_two_readings(self):
+        response = self.review(dict(NEW_BUY, quantity="1,234"))
+        self.assertIn("1,234 is ambiguous", response.text)
+        self.assertEqual(self.read("1,234").json()["text"], "? Ambiguous: 1.234 or 1,234?")
+
+    def test_needs_sign_in_and_gives_no_reading(self):
+        anonymous = TestClient(self.app)
+        response = anonymous.get("/trades/read-number", params={"value": "12"})
+        self.assertEqual(response.status_code, 401)
+        self.assertNotIn("read as", response.text)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertNotIn("state", response.json())
+
+    def test_the_answer_is_json_and_never_cached(self):
+        response = self.read("12")
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertTrue(response.headers["content-type"].startswith("application/json"))
+
+    def test_a_value_longer_than_40_characters_is_an_error(self):
+        self.assertEqual(self.read("1" * 41).json(), {"state": "error", "text": "✗ Not a number"})
+        self.assertEqual(self.read("1" * 40).json()["state"], "ok")
+
+    def test_no_database_access_no_write_and_no_review_token(self):
+        before = self.rows()
+        with mock.patch("sqlite3.connect", side_effect=AssertionError("database opened")), \
+             mock.patch.object(web_trades.Pending, "put", side_effect=AssertionError("token created")):
+            for typed, *_ in self.READ + self.AMBIGUOUS:
+                self.assertEqual(self.read(typed).status_code, 200)
+        self.assertEqual(self.rows(), before)
+
+    def test_a_value_with_html_is_returned_as_plain_text(self):
+        self.assertEqual(self.read("<b>1</b>").json()["text"], "✗ Not a number")
+
+    def test_the_form_pages_have_three_echo_elements_and_the_script(self):
+        edit_id = self.rows()[0]["id"]
+        for path in ("/trades/record", f"/trades/edit/{edit_id}"):
+            html = self.client.get(path).text
+            with self.subTest(path=path):
+                for name in ("quantity", "price", "fee"):
+                    self.assertRegex(html, rf'<input[^>]*id="{name}"[^>]*aria-describedby="{name}-echo"')
+                    self.assertIn(f'<span class="number-echo" id="{name}-echo" aria-live="polite"></span>', html)
+                self.assertEqual(html.count('<script src="/static/trade_form.js" defer></script>'), 1)
+
+    def test_other_pages_do_not_load_the_script(self):
+        for path in ("/trades", "/", "/positions"):
+            self.assertNotIn("trade_form.js", self.client.get(path).text)
+
+    def test_the_script_file_is_served_and_parses_nothing(self):
+        response = self.client.get("/static/trade_form.js")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.headers["content-type"].startswith("application/javascript"))
+        self.assertIn("/trades/read-number", response.text)
+        self.assertIn("textContent", response.text)
+        self.assertNotIn("innerHTML", response.text)
+        self.assertNotIn("parseFloat", response.text)
+
+    def test_the_form_without_the_script_posts_and_refuses_as_before(self):
+        refused = self.review(dict(NEW_BUY, quantity="1,000"))
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("1,000 is ambiguous", refused.text)
+        self.assertEqual(self.review(dict(NEW_BUY, quantity="1.234,5")).status_code, 200)
 
 
 class BondFeeReviewTests(TradeWebBase):

@@ -83,6 +83,15 @@ class ReadOnlyStore:
     def transaction(self, transaction_id: int) -> dict | None:
         return self._one("SELECT * FROM transactions WHERE id=?", (transaction_id,))
 
+    # ---------------------------------------------------------------- symbol queue (#208)
+    def unverified_symbols(self) -> list[dict]:
+        """Every symbol row still marked unverified, from both tables. kind 'isin' (key = ISIN) or 'name'
+        (key = name key, no ISIN). SELECT only."""
+        return self._rows(
+            "SELECT 'isin' AS kind, isin AS key, isin, name, symbol, source FROM symbols WHERE verified=0 "
+            "UNION ALL SELECT 'name', name_key, NULL, name, symbol, source FROM name_symbols WHERE verified=0 "
+            "ORDER BY name, key")
+
     # ---------------------------------------------------------------- run records (#83)
     def latest_run(self) -> dict | None:
         """The newest recorded run or finish attempt, or None when none is recorded. A database written before

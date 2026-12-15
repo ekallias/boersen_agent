@@ -11,8 +11,10 @@ Decisions behind it: LAN only, one owner account, English UI, desktop first, Pha
   Settings forms (`POST /settings`, `POST /settings/reset`, `POST /settings/models`, `POST /settings/split`, `POST /settings/rules`, see "Settings" below; the one
   exception to read-only, #68, #99),
   the notice acknowledgement (`POST /notices/acknowledge`, see "Notices" below; #269),
-  and the signed-in trade forms (`/trades/...` POST routes, see "Trades" below; the only writes to the portfolio, #69).
+  and the signed-in trade forms (`/trades/...` POST routes, see "Trades" below; the only writes to the portfolio, #69),
+  and the symbol queue forms (`POST /symbols/confirm`, `POST /symbols/change`, see "Symbol queue" below; #208).
   The web app never writes to config.toml or rules; the portfolio is written only by the two trade save paths.
+  The symbol queue writes only the two symbol tables, one row per save.
 - Auth: session cookie `ba_session` (HttpOnly, SameSite=Lax). Every endpoint except `/healthz`,
   `/api/session` and `/api/login` answers `401 {"error":"unauthorized"}` without it.
 - Dates are ISO `YYYY-MM-DD`; timestamps ISO 8601 with offset. Numbers are JSON numbers, never formatted strings;
@@ -659,3 +661,19 @@ a `breach_level` and a live price, the API reports:
 
 Every other security reports the stored values and `stop_broken` = false. The rule actions, reasons, confidence and the
 stored `live` numbers are the same as before. The dashed rolling-stop line in charts is unchanged.
+
+## Symbol queue (#208): page and forms, not part of the JSON API
+
+- `GET /symbols` (signed in): lists every `symbols` and `name_symbols` row with `verified = 0`: name, ISIN or "no ISIN",
+  stored symbol and source. With none, one sentence and no list. Read-only connection. The Stocks page links to it.
+- `POST /symbols/confirm`: form fields `csrf`, `kind` (`isin` or `name`), `key` (the ISIN or name key), `expected` (the
+  symbol the page showed). Sets `verified = 1` on that row and keeps its symbol, name, currency and source. `303` to
+  `/symbols`.
+- `POST /symbols/change`: as for confirm, plus `symbol`. A symbol is 1 to 20 letters, digits or `. ^ = - _` with no
+  space; it is stored in upper case with `source = 'user'` and `verified = 1`, and name and currency are kept. `303` to
+  `/symbols`. An invalid symbol: `400` with a short message, nothing written.
+- Both POST routes save only when the row still holds `expected` and is unverified. A changed, verified or missing row:
+  `409` with "This row changed. Reload the page.", nothing written. A wrong or missing `csrf`: `400`. A database that is
+  missing, read-only or locked: `409` with "The database could not be written. Nothing was saved.", no path shown.
+- The database is opened for writing only in these two handlers (`Store.open_existing`). A new symbol is first used by
+  the next daily run; the old price series stays unchanged. No provider call is made.

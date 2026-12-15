@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .. import __version__, i18n
-from . import api, auth, market_strip, notice_pages, pages, settings
+from . import api, auth, market_strip, notice_pages, pages, settings, symbol_queue
 from . import trades as web_trades
 
 log = logging.getLogger(__name__)
@@ -72,4 +72,5 @@ def create_app(cfg, password_hash: str | None = None, secret: bytes | None = Non
     app.include_router(settings.router)
     app.include_router(notice_pages.router)
     app.include_router(web_trades.router)
+    app.include_router(symbol_queue.router)
     return app

@@ -1,6 +1,7 @@
 """End-to-end: fake Paperless + CSV prices + synthetic rates -> both reports."""
 import html as html_mod
 import io
+import dataclasses
 import json
 import re
 import subprocess
@@ -1235,9 +1236,13 @@ def _issue_marking(marks: dict) -> Issue:
     return base
 
 
-def _newsletter_cell(word: str, code: str) -> str:
-    """The "Newsletter" cell as the report writes it: the word in the colour of REC_TAG for the mark."""
-    return f"<span style='color:{weekly.REC_TAG[code][1]};font-weight:600'>{word}</span>"
+def _newsletter_cell(word: str, code: str, detail: str | None = None) -> str:
+    """The "Newsletter" cell as the report writes it: the word in the colour of REC_TAG for the mark; with `detail`
+    a second, muted line under it (#199)."""
+    cell = f"<span style='color:{weekly.REC_TAG[code][1]};font-weight:600'>{word}</span>"
+    if detail:
+        cell += f"<br><span style='color:{weekly.MUTED};font-size:9.5px'>{detail}</span>"
+    return cell
 
 
 def _portfolio_newsletter_cells(page: str) -> dict:
@@ -1274,25 +1279,87 @@ class NewsletterColumnTests(AgentFixture):
 
     def test_rules_only_run_shows_buy_for_k_and_hold_for_h(self):
         cells = _portfolio_newsletter_cells(self.report(_issue_marking({})))
-        self.assertEqual(cells, {nice_name("Testwerk"): _newsletter_cell("BUY", "K"),
-                                 nice_name("Beispiel Corp"): _newsletter_cell("HOLD", "H")})
+        self.assertEqual(cells, {nice_name("Testwerk"): _newsletter_cell("BUY", "K", "K · RS rank 3"),
+                                 nice_name("Beispiel Corp"): _newsletter_cell("HOLD", "H", "H · RS rank 4")})
 
     def test_v_mark_shows_sell_next_to_the_ai_call_of_the_same_row(self):
         page = self.report(_issue_marking({BEISPIEL_ISIN: "V"}), ai=FakeAI())
         cells = _portfolio_newsletter_cells(page)
-        self.assertEqual(cells, {nice_name("Testwerk"): _newsletter_cell("BUY", "K"),
-                                 nice_name("Beispiel Corp"): _newsletter_cell("SELL", "V")})
+        self.assertEqual(cells, {nice_name("Testwerk"): _newsletter_cell("BUY", "K", "K · RS rank 3"),
+                                 nice_name("Beispiel Corp"): _newsletter_cell("SELL", "V", "V · RS rank 4")})
 
     def test_holding_not_on_the_list_keeps_a_dash_with_ai(self):
         cells = _portfolio_newsletter_cells(self.report(_issue_marking({BEISPIEL_ISIN: None}), ai=FakeAI()))
-        self.assertEqual(cells, {nice_name("Testwerk"): _newsletter_cell("BUY", "K"),
+        self.assertEqual(cells, {nice_name("Testwerk"): _newsletter_cell("BUY", "K", "K · RS rank 3"),
                                  nice_name("Beispiel Corp"): "–"})
 
     def test_german_rules_only_run_shows_kaufen_and_verkaufen(self):
         page = self.report(_issue_marking({BEISPIEL_ISIN: "V"}), language="de")
         cells = _portfolio_newsletter_cells(page)
-        self.assertEqual(cells, {nice_name("Testwerk"): _newsletter_cell("KAUFEN", "K"),
-                                 nice_name("Beispiel Corp"): _newsletter_cell("VERKAUFEN", "V")})
+        self.assertEqual(cells, {nice_name("Testwerk"): _newsletter_cell("KAUFEN", "K", "K · RS-Rang 3"),
+                                 nice_name("Beispiel Corp"): _newsletter_cell("VERKAUFEN", "V", "V · RS-Rang 4")})
+
+
+class WeeklyNewsletterCellTests(NewsletterColumnTests):
+    """#199: under the BUY / HOLD / SELL word the "Newsletter" cell of the portfolio table shows a second, muted line
+    `<letter> · RS rank <n>` (German `RS-Rang`), n = the holding's rank in the whole stock list. A marked holding
+    without a match in that list shows the letter alone; an unmarked one shows only a dash. The "Newsletter" column of
+    "Newsletter recommendations, checked" is unchanged. Generated data only."""
+
+    def check_cell(self, language, mark, word, rank_word, n):
+        cells = _portfolio_newsletter_cells(self.report(_issue_marking({TESTWERK_ISIN: mark}), language=language))
+        self.assertEqual(cells[nice_name("Testwerk")], _newsletter_cell(word, mark, f"{mark} · {rank_word} {n}"))
+
+    def test_k_first_line_and_rank_line(self):
+        self.check_cell("en", "K", "BUY", "RS rank", 3)
+
+    def test_h_first_line_and_rank_line(self):
+        self.check_cell("en", "H", "HOLD", "RS rank", 3)
+
+    def test_v_first_line_and_rank_line(self):
+        self.check_cell("en", "V", "SELL", "RS rank", 3)
+
+    def test_german_k_line_has_rs_rang(self):
+        self.check_cell("de", "K", "KAUFEN", "RS-Rang", 3)
+
+    def test_german_h_line_has_rs_rang(self):
+        self.check_cell("de", "H", "HALTEN", "RS-Rang", 3)
+
+    def test_german_v_line_has_rs_rang(self):
+        self.check_cell("de", "V", "VERKAUFEN", "RS-Rang", 3)
+
+    def test_marked_holding_without_a_match_in_the_stock_list_shows_the_letter_alone(self):
+        iss = _issue_marking({})
+        iss.universe = [r for r in iss.universe if r["name"] != "Beispiel Corp"]
+        cells = _portfolio_newsletter_cells(self.report(iss))
+        self.assertEqual(cells[nice_name("Beispiel Corp")], _newsletter_cell("HOLD", "H", "H"))
+
+    def test_unmarked_holding_shows_only_a_dash(self):
+        cells = _portfolio_newsletter_cells(self.report(_issue_marking({BEISPIEL_ISIN: None})))
+        self.assertEqual(cells[nice_name("Beispiel Corp")], "–")
+
+    def test_the_second_line_is_muted_and_smaller_than_the_first(self):
+        cell = _portfolio_newsletter_cells(self.report(_issue_marking({})))[nice_name("Testwerk")]
+        self.assertIn(f"color:{weekly.MUTED};font-size:9.5px", cell)
+        self.assertTrue(cell.startswith(f"<span style='color:{weekly.REC_TAG['K'][1]};font-weight:600'>BUY</span>"))
+
+    def test_the_picks_table_newsletter_column_is_unchanged(self):
+        iss = _issue_marking({})
+        iss.dispo.append({"isin": "DE0000000001", "name": "Fremd AG", "list": "DE", "sector": "Pharma",
+                          "rec_date": "2026-01-16", "rec_price": 100.0, "price_today": 60.0, "kgv": 20.0,
+                          "stop_9m": 90.0, "rec": "V", "new": False})
+        iss.universe.append({"list": "DE", "list_rank": 9, "name": "Fremd AG", "rs": 90.0, "ht": "T", "kuv": 1.0,
+                             "kbv": 2.0})
+        page = self.report(iss)
+        h = re.search(r"<h2[^>]*>Newsletter recommendations, checked</h2>(.*?)(?=<h2|\Z)", page, re.S)
+        self.assertTrue(h, "the report has the picks table")
+        cells = [re.findall(r"<td>(.*?)</td>", r, re.S) for r in re.findall(r"<tr>(.*?)</tr>", h.group(1), re.S)]
+        cells = [c[3] for c in cells if len(c) == 5]
+        self.assertEqual(len(cells), 1)
+        self.assertTrue(cells[0].startswith(f"<span style='color:{weekly.REC_TAG['V'][1]};font-weight:600'>SELL</span>"
+                                            "<br><span style='color:"), cells[0])
+        self.assertNotIn("RS rank", cells[0])
+        self.assertNotIn("9.5px", cells[0])
 
 
 def _issue_gesamt(gesamt: dict | None) -> Issue:
@@ -1334,23 +1401,53 @@ class GesamtsystemTileTests(AgentFixture):
     def html(self, paths) -> str:
         return paths[0].with_suffix(".html").read_text(encoding="utf-8")
 
+    def build_live(self, issue_obj, live, language="en"):
+        """Like build(), with the live Gesamtsystem score of the generated market state replaced by `live` (#199)."""
+        real = agent_mod.compute_market
+
+        def patched(*args, **kwargs):
+            return dataclasses.replace(real(*args, **kwargs), gesamt_score=live)
+
+        with mock.patch.object(agent_mod, "compute_market", side_effect=patched):
+            return self.build(issue_obj, language)
+
     def test_missing_score_shows_a_dash_unknown_and_the_neutral_colour(self):
-        paths = self.build(_issue_gesamt(None))
-        self.assertEqual(_gesamt_tile(self.html(paths)), ("–", "unknown", weekly.INK))
+        paths = self.build_live(_issue_gesamt(None), None)
+        self.assertEqual(_gesamt_tile(self.html(paths)), ("–", "unknown · live ?", weekly.INK))
         self.assertGreater(paths[0].stat().st_size, 0, "the PDF is written")
 
     def test_german_missing_score_shows_unbekannt(self):
-        paths = self.build(_issue_gesamt(None), language="de")
-        self.assertEqual(_gesamt_tile(self.html(paths)), ("–", "unbekannt", weekly.INK))
+        paths = self.build_live(_issue_gesamt(None), None, language="de")
+        self.assertEqual(_gesamt_tile(self.html(paths)), ("–", "unbekannt · aktuell ?", weekly.INK))
         self.assertGreater(paths[0].stat().st_size, 0, "the PDF is written")
 
+    def test_missing_printed_score_with_a_live_score_keeps_unknown(self):  # #199
+        paths = self.build_live(_issue_gesamt(None), (2, 3))
+        self.assertEqual(_gesamt_tile(self.html(paths)), ("–", "unknown · live 2:3", weekly.INK))
+
+    def test_german_missing_printed_score_with_a_live_score_keeps_unbekannt(self):  # #199
+        paths = self.build_live(_issue_gesamt(None), (2, 3), language="de")
+        self.assertEqual(_gesamt_tile(self.html(paths)), ("–", "unbekannt · aktuell 2:3", weekly.INK))
+
     def test_score_with_the_first_number_larger_is_positive_and_green(self):
-        paths = self.build(_issue_gesamt({"positive": True, "score": [2, 1]}))
-        self.assertEqual(_gesamt_tile(self.html(paths)), ("2:1", "positive", weekly.GREEN))
+        paths = self.build_live(_issue_gesamt({"positive": True, "score": [2, 1]}), (2, 3))
+        self.assertEqual(_gesamt_tile(self.html(paths)), ("2:1", "positive · live 2:3", weekly.GREEN))
 
     def test_score_with_the_first_number_smaller_is_negative_and_red(self):
-        paths = self.build(_issue_gesamt({"positive": False, "score": [1, 2]}))
-        self.assertEqual(_gesamt_tile(self.html(paths)), ("1:2", "negative", weekly.RED))
+        paths = self.build_live(_issue_gesamt({"positive": False, "score": [1, 2]}), None)
+        self.assertEqual(_gesamt_tile(self.html(paths)), ("1:2", "negative · live ?", weekly.RED))
+
+    def test_the_live_score_differs_from_the_printed_one_and_the_value_and_colour_stay_the_printed_ones(self):  # #199
+        paths = self.build_live(_issue_gesamt({"positive": True, "score": [3, 1]}), (1, 4))
+        self.assertEqual(_gesamt_tile(self.html(paths)), ("3:1", "positive · live 1:4", weekly.GREEN))
+
+    def test_german_live_score_differs_from_the_printed_one(self):  # #199
+        paths = self.build_live(_issue_gesamt({"positive": False, "score": [1, 3]}), (4, 1), language="de")
+        self.assertEqual(_gesamt_tile(self.html(paths)), ("1:3", "negativ · aktuell 4:1", weekly.RED))
+
+    def test_no_german_word_in_the_english_tile(self):  # #199
+        line = _gesamt_tile(self.html(self.build_live(_issue_gesamt({"positive": True, "score": [2, 1]}), (2, 1))))[1]
+        self.assertNotIn("aktuell", line)
 
 
 class NewsletterReportPathTests(AgentFixture):

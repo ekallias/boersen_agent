@@ -101,11 +101,15 @@ def render_issue(ctx, analysis, ai_error, now, changes: list[str], figs: dict, n
             f"<div class='sub'>{esc(_('Newsletter report · issue of {date}').format(date=date_short(iss['issue_date'])))}</div></div>"
             f"<div class='gen'>{esc(_('generated'))}<br><span class='genv'>{now:%d.%m.%Y %H:%M}</span></div></div>")
     # No score read from the issue: a dash, "unknown" and the neutral colour (#184), never "negative".
+    # The line below also shows the live score (ctx.market.gesamt_score) after "·" (#199); the state and the colour
+    # follow the printed score only.
+    live = ms.gesamt_score
+    live_text = f"{_('live')} {live[0]}:{live[1]}" if live else f"{_('live')} ?"
     if g:
-        gesamt = (f"{g[0]}:{g[1]}", _("positive" if g[0] > g[1] else "negative"),
+        gesamt = (f"{g[0]}:{g[1]}", f"{_('positive' if g[0] > g[1] else 'negative')} · {live_text}",
                   "green" if g[0] > g[1] else "red")
     else:
-        gesamt = ("–", _("unknown"), None)
+        gesamt = ("–", f"{_('unknown')} · {live_text}", None)
     kpis = ("<div class='kpis'>"
             + _kpi("Gesamtsystem", gesamt[0], gesamt[1], gesamt[2])
             + _kpi(_("Model portfolio"), f"{depot.get('stocks_pct', '?')}%",
@@ -157,6 +161,10 @@ def render_issue(ctx, analysis, ai_error, now, changes: list[str], figs: dict, n
         # the issue's own mark (K / H / V) in the same word and colour as the "Newsletter recommendations" table
         rec_code, rc = REC_TAG.get(s.newsletter_rec, (None, MUTED))
         rec = f"<span style='color:{rc};font-weight:600'>{esc(action(rec_code))}</span>" if rec_code else "–"
+        if rec_code:  # a second, small and muted line: the letter and the RS rank in the whole 700-stock list (#199)
+            rank = (s.universe or {}).get("global_rank")
+            detail = f"{s.newsletter_rec} · {_('RS rank')} {rank}" if rank is not None else str(s.newsletter_rec)
+            rec += f"<br><span style='color:{MUTED};font-size:9.5px'>{esc(detail)}</span>"
         rows.append([f"<b>{esc(nice_name(s.name))}</b>", ai, _tag(s.action, s.confidence), rec, why])
     portfolio_block = _h2(_("Your portfolio against this issue")) + (
         _table([_("Security"), _("AI call"), _("Rules"), _("Newsletter"), _("Rationale")], rows, [22, 14, 14, 12, 38])

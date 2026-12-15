@@ -18,6 +18,7 @@ from ..names import nice_name
 from ..stop_view import shown_stop, stop_broken, stop_caption
 from . import auth
 from .report_text import program_folders, served_text
+from .recommendations import SOURCES as RECOMMENDATION_SOURCES, recommendations_payload
 from .stocks import newsletter_stock, stock_payload, stocks_payload
 from .store_ro import ReadOnlyStore, database_ok
 
@@ -839,6 +840,14 @@ def security(key: str, store: ReadOnlyStore = Depends(get_store)):
 def stocks(q: str | None = None, list_name: str | None = Query(None, alias="list"),
            store: ReadOnlyStore = Depends(get_store)):
     return stocks_payload(store, q, list_name)
+
+
+@router.get("/api/recommendations", dependencies=[Depends(require_session)])
+def recommendations(request: Request, q: str | None = None, list_name: str | None = Query(None, alias="list"),
+                    source: str = "all", store: ReadOnlyStore = Depends(get_store)):
+    if source not in RECOMMENDATION_SOURCES:
+        raise ApiError("bad_request", "source must be one of all, agent, screen.")
+    return recommendations_payload(store, request.app.state.cfg, q, list_name, source)
 
 
 @router.get("/api/stocks/{key}", dependencies=[Depends(require_session)])

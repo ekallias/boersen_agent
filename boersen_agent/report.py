@@ -30,11 +30,13 @@ def market_section(ms, dash) -> list[str]:
     gn = _score(tuple(dash["gesamt"]["score"])) if dash and dash.get("gesamt") else "?"
     safe = ms.safety_core
     strict = " **(strict summer exit active)**" if ms.safety_strict else ""
+    state = "positive" if ms.gesamt_positive else "negative" if ms.gesamt_positive is False else "unknown"
+    season = "positive (Nov–Apr)" if ms.season_positive else "negative (May–Oct)"  # translated keys (#278)
     out += [
-        f"- **Gesamtsystem:** {g} {'positive' if ms.gesamt_positive else 'negative' if ms.gesamt_positive is False else 'unknown'}"
+        f"- **Gesamtsystem:** {g} {_(state)}"
         f" (newsletter: {gn})",
         f"- **Sicherheitssystem:** {SIGN[safe.state]} {safe.detail}{strict}",
-        f"- **Saisonfaktor:** {'positive (Nov–Apr)' if ms.season_positive else 'negative (May–Oct)'}",
+        f"- **Saisonfaktor:** {_(season)}",
         "",
         "| " + " | ".join(_(h) for h in ("Component", "Now", "Newsletter", "Source", "Rule", "Detail")) + " |",
         "|---|---|---|---|---|---|",
